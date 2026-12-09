@@ -4,16 +4,17 @@
 //   - keyboard: shared/kbdfield.js reports the focused text field; typed text
 //     comes back as kbd:apply (to the frame that reported focus);
 //   - every frame: turning a fullscreen video's picture (a button);
-//   - top frame only: swipe for back/forward, the scroll position after
+//   - top frame only: pinch zoom on, swipe for back/forward, the scroll position after
 //     Back, frame timing and media state when stats are on ([raf] and
 //     [media] lines), and a phone's navigator.userAgentData for page scripts.
 'use strict';
 
-const { ipcRenderer, contextBridge } = require('electron');
+const { ipcRenderer, contextBridge, webFrame } = require('electron');
 
 // @include ../shared/kbdfield.js
 
 const isTop = window === window.top;
+const PINCH_MAX = 5;   // as main/tabs.js
 let pcfg = { stats: false };
 
 // Myoni's own bits in pages are built with DOM calls, never innerHTML: pages
@@ -196,6 +197,17 @@ addEventListener('resize', () => {
   if (turn.v)
     turnApply();
 });
+
+// Pinch zoom: the tab turns it on (main/tabs.js, setVisualZoomLevelLimits,
+// kept in the tab's web preferences); each page sets it again here at once,
+// for a renderer that has not had the preferences yet.
+if (isTop) {
+  try {
+    webFrame.setVisualZoomLevelLimits(1, PINCH_MAX);
+  } catch (e) {
+    /* no webFrame (not Electron's preload): leave it */
+  }
+}
 
 if (isTop) {
   // Page scripts asking navigator.userAgentData see a phone, as the user

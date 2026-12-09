@@ -73,6 +73,20 @@ export async function tap(c, x, y) {
   await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
+// Two fingers on a vertical line through (x, y), their gap going from
+// `from` to `to` px in 15 moves: a pinch out when to > from, in when less.
+// Through Chromium's gesture recognizer, as a real touch screen.
+export async function pinch(c, x, y, from, to) {
+  const pts = (g) => [{ x, y: y - g / 2, id: 1 }, { x, y: y + g / 2, id: 2 }];
+  await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pts(from)[0]] });
+  await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(from) });
+  for (let i = 1; i <= 15; i++) {
+    await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(from + (to - from) * i / 15) });
+    await sleep(16);
+  }
+  await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
 export async function evalIn(c, expr) {
   const r = await c.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
   if (r.result && r.result.exceptionDetails)

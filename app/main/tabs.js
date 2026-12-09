@@ -17,6 +17,7 @@ const { log, cfg, mobileUA, desktopUA, WEB } = require('./util');
 const PRELOAD = path.join(__dirname, '..', 'preload', 'page.js');
 const UA = mobileUA(process.versions.chrome);
 const DESKTOP_UA = desktopUA(process.versions.chrome);
+const PINCH_MAX = 5;   // pinch zoom up to 5x (as preload/page.src.js)
 
 let nextId = 1;
 
@@ -67,6 +68,13 @@ class Tab {
     this.view.setBackgroundColor('#ffffffff');
     this.wc = this.view.webContents;
     this.wc.setUserAgent(UA);
+    // Pinch zoom, up to 5x as Chrome on Android. Electron starts every tab
+    // at 1-1 (no pinch). This stores the limits in the tab's web
+    // preferences, which go to every renderer the tab uses (a cross-site
+    // page gets a new one); the page preload sets them too. Pages' own
+    // viewport limits (user-scalable=no) don't count: desktop Chromium
+    // ignores the viewport tag, and pinching is the reader's way to big text.
+    Promise.resolve(this.wc.setVisualZoomLevelLimits(1, PINCH_MAX)).catch((e) => log(`pinch zoom: ${e.message}`));
     this.wire();
   }
 

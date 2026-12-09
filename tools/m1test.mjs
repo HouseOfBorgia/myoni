@@ -1,5 +1,5 @@
 // m1test.mjs -- M1 features on the PC, against a small local web server:
-// find in page, bookmark, history suggestions, swipe back, a permission
+// pinch zoom, find in page, bookmark, history suggestions, swipe back, a permission
 // question, an interrupted download resumed, ad blocking, settings.
 //
 //   node tools/m1test.mjs <electron> <app dir> <out dir>
@@ -9,7 +9,7 @@
 import http from 'node:http';
 import { writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { sleep, launch, targets, connect, evalIn, stepper, tap } from './cdp.mjs';
+import { sleep, launch, targets, connect, evalIn, stepper, tap, pinch } from './cdp.mjs';
 
 const [electron, appDir, out] = process.argv.slice(2);
 const SIZE = 4 * 1024 * 1024, CUT = 1536 * 1024;
@@ -135,6 +135,18 @@ try {
   const bar = (js) => evalIn(barC, js);
   const menuItem = (label) => bar(`buildMenu(); setMode('menu');
     [...document.querySelectorAll('#menu button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(); true`);
+
+  // ---- pinch zoom on a tab's first page (Electron starts tabs at 1-1;
+  // the first page once lost a preload-only fix), then back to 1x so the
+  // taps below land where they aim
+  await pinch(pageC, 200, 400, 80, 200);
+  await sleep(300);
+  const zoomed = await evalIn(pageC, 'visualViewport.scale');
+  check('pinch out zooms the page', zoomed > 1.8, `scale ${zoomed}`);
+  await pinch(pageC, 200, 400, 240, 40);
+  await sleep(300);
+  const unzoomed = await evalIn(pageC, 'visualViewport.scale');
+  check('pinch in goes back to 1x (no smaller)', Math.abs(unzoomed - 1) < 0.01, `scale ${unzoomed}`);
 
   // ---- ad blocking (the real ad host: blocked before any network use)
   const blocked = await bar('st.active.blocked');

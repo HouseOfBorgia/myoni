@@ -203,6 +203,8 @@ report() {
           len = 1000 * v["swaps"] / v["fps"]; ACT += len - v["paused_ms"]; P += v["pauses"]; if ("pauses" in v) NP = 1
           LO += v["late_ours"]; LC += v["late_comp"]; LG += v["late_gpu"]; W += v["work_avg"] * v["swaps"]; if (v["work_max"] + 0 > WM) WM = v["work_max"] + 0
           T += v["timed"]; GW += v["gpu_avg"] * v["timed"]; CW += v["cb_avg"] * v["timed"]; if (v["gpu_max"] + 0 > GM) GM = v["gpu_max"] + 0
+          TN += v["thr_n"]; TR += v["thr_run"] * v["thr_n"]; TQ += v["thr_rq"] * v["thr_n"]
+          LN += v["late_n"]; LGP += v["late_gap"] * v["late_n"]; LR += v["late_run"] * v["late_n"]; LQ += v["late_rq"] * v["late_n"]
           if (v["call_max"] + 0 > CM) CM = v["call_max"] + 0; fps[n] = v["fps"] + 0 }
         if (!n) { print "none"; exit }
         for (i = 2; i <= n; i++) { x = fps[i]; j = i - 1; while (j > 0 && fps[j] > x) { fps[j + 1] = fps[j]; j-- } fps[j + 1] = x }
@@ -214,7 +216,10 @@ report() {
           1000 * LO / ACT, 1000 * LG / ACT, 1000 * LC / ACT, W / S, WM
         if (T) printf "inside the swap: waiting for our GPU work avg %.2f ms (max %.1f), for lipstick'"'"'s frame callback avg %.2f ms (%.0f%% of swaps timed)\n",
           GW / T, GM, CW / T, 100 * T / S
-        if (B) printf "phase lock: %.0f%% of swaps waited for a frame callback, avg phase error %.2f ms\n", 100 * B / S, PE / B }'
+        if (B) printf "phase lock: %.0f%% of swaps waited for a frame callback, avg phase error %.2f ms\n", 100 * B / S, PE / B
+        if (TN) printf "Chromium'"'"'s GPU thread between swaps: on a CPU avg %.1f ms, waiting for a CPU avg %.2f ms\n", TR / TN, TQ / TN
+        if (LN) printf "in the %d Chromium-late gaps (avg %.1f ms): on a CPU %.1f ms, waiting for a CPU %.1f ms, idle %.1f ms (waiting for the page or the frame clock)\n",
+          LN, LGP / LN, LR / LN, LQ / LN, (LGP - LR - LQ) / LN }'
   fi
   if grep -q '^\[eglswap\]' "$L" && grep -q '^\[raf\]' "$L"; then
     # Each 2 s swap window goes with the page frame window after it: did

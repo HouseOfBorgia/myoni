@@ -41,7 +41,11 @@
  *       M1.5; arm nsa leaves it out) the GPU wait moves to that library's
  *       helper thread: the shim calls its myoni_swap_begin/end around each
  *       real swap and makes no fences (the swap only waits for the frame
- *       callback; GPU times are in the "[swapahead]" lines)
+ *       callback; GPU times are in the "[swapahead]" lines). thr_run/thr_rq:
+ *       per gap between swaps, ms the swapping thread (Chromium's GPU
+ *       thread) was on a CPU / runnable but waiting for one; late_gap,
+ *       late_run, late_rq the same for the late_ours gaps only (the rest
+ *       of a gap it had nothing to do: waiting for the page or the clock)
  *
  * Frame clock (EGLSHIM_FRAME_HZ=<rate>, off by default). Lipstick has no
  * wp_presentation and ANGLE's EGL backend passes no sync control through, so
@@ -75,6 +79,7 @@
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <math.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -451,7 +456,34 @@ static struct Surf {
   uint64_t swap_id[NRING];
   int blocked;                /* swaps in this window that fed the lock */
   double err_sum;             /* sum of |phase error| (ms) */
+  /* the swapping thread between swaps (ms): on a CPU, waiting for one */
+  int shave;                  /* sr/sq valid */
+  double sr, sq;              /* its times at the last swap's end */
+  int sn, late_n;             /* gaps measured; of them Chromium-late */
+  double run_sum, rq_sum, late_run, late_rq, late_gap;
 } surfs[NSURF];
+
+/* This thread's scheduler times (ms): on a CPU, and runnable but waiting
+ * for one. /proc/thread-self/schedstat, kept open per thread; 0 if not
+ * readable. */
+static __thread int sched_fd = -2;
+static int thread_sched(double* run, double* rq) {
+  if (sched_fd == -2)
+    sched_fd = open("/proc/thread-self/schedstat", O_RDONLY | O_CLOEXEC);
+  if (sched_fd < 0)
+    return 0;
+  char b[96];
+  ssize_t n = pread(sched_fd, b, sizeof b - 1, 0);
+  if (n <= 0)
+    return 0;
+  b[n] = 0;
+  unsigned long long a, w;
+  if (sscanf(b, "%llu %llu", &a, &w) != 2)
+    return 0;
+  *run = a / 1e6;
+  *rq = w / 1e6;
+  return 1;
+}
 
 /* A swap that waited this long returned on a frame callback. */
 #define BLOCKED_MS 1.0
@@ -486,9 +518,13 @@ static void lock_update(struct Surf* f, double t) {
   f->err_sum += fabs(e);
 }
 
-/* gpu_done: when the GPU finished the frame (fence_end). */
-static void count_swap(EGLSurface s, double start, double gpu_done, double end) {
+/* gpu_done: when the GPU finished the frame (fence_end). sok/run0/rq0:
+ * thread_sched() just before the swap. */
+static void count_swap(EGLSurface s, double start, double gpu_done, double end,
+                       int sok, double run0, double rq0) {
   struct Surf* f = surf(s);
+  double run1 = 0, rq1 = 0;
+  int sok1 = sok && thread_sched(&run1, &rq1);
   f->frames++;
   f->swap_end[f->frames % NRING] = end;
   f->swap_id[f->frames % NRING] = f->frames;
@@ -518,21 +554,37 @@ static void count_swap(EGLSurface s, double start, double gpu_done, double end) 
       f->g12 += gap > 12.5;
       f->g17 += gap > 17.5;
       f->g33 += gap > 33.5;
+      int ours = 0;
       if (gap > 17.5) {
         if (on_callback)
           f->late_comp++;
         else if (gpu_wait > BLOCKED_MS)
           f->late_gpu++;
         else
-          f->late_ours++;
+          ours = ++f->late_ours;
       }
       double work = start - f->last;
+      if (sok && f->shave) {
+        double run = run0 - f->sr, rq = rq0 - f->sq;
+        f->sn++;
+        f->run_sum += run;
+        f->rq_sum += rq;
+        if (ours) {
+          f->late_n++;
+          f->late_run += run;
+          f->late_rq += rq;
+          f->late_gap += work;
+        }
+      }
       f->work_sum += work;
       if (work > f->work_max)
         f->work_max = work;
     }
   }
   f->last = end;
+  f->shave = sok1;
+  f->sr = run1;
+  f->sq = rq1;
   f->n++;
   double call = end - start;
   f->call_sum += call;
@@ -545,7 +597,8 @@ static void count_swap(EGLSurface s, double start, double gpu_done, double end) 
               "[eglswap] surf=%d swaps=%d fps=%.1f call_avg=%.2f call_max=%.1f "
               "gap12=%d gap17=%d gap33=%d pauses=%d paused_ms=%.0f "
               "late_ours=%d late_comp=%d late_gpu=%d work_avg=%.2f work_max=%.1f "
-              "blocked=%d phase_err=%.2f gpu_avg=%.2f gpu_max=%.1f cb_avg=%.2f timed=%d\n",
+              "blocked=%d phase_err=%.2f gpu_avg=%.2f gpu_max=%.1f cb_avg=%.2f timed=%d "
+              "thr_n=%d thr_run=%.2f thr_rq=%.2f late_n=%d late_gap=%.2f late_run=%.2f late_rq=%.2f\n",
               (int)(f - surfs), f->n, f->n * 1000.0 / (end - f->t0),
               f->call_sum / f->n, f->call_max, f->g12, f->g17, f->g33,
               f->pauses, f->paused, f->late_ours, f->late_comp, f->late_gpu,
@@ -553,7 +606,10 @@ static void count_swap(EGLSurface s, double start, double gpu_done, double end) 
               f->work_max, f->blocked,
               f->blocked ? f->err_sum / f->blocked : 0.0,
               f->timed ? f->gpu_sum / f->timed : 0.0, f->gpu_max,
-              f->timed ? f->cb_sum / f->timed : 0.0, f->timed);
+              f->timed ? f->cb_sum / f->timed : 0.0, f->timed,
+              f->sn, f->sn ? f->run_sum / f->sn : 0.0, f->sn ? f->rq_sum / f->sn : 0.0,
+              f->late_n, f->late_n ? f->late_gap / f->late_n : 0.0,
+              f->late_n ? f->late_run / f->late_n : 0.0, f->late_n ? f->late_rq / f->late_n : 0.0);
     }
     f->t0 = end;
     f->n = f->g12 = f->g17 = f->g33 = f->blocked = f->pauses = 0;
@@ -561,39 +617,47 @@ static void count_swap(EGLSurface s, double start, double gpu_done, double end) 
     f->gpu_sum = f->gpu_max = f->cb_sum = 0;
     f->err_sum = f->paused = f->work_sum = f->work_max = 0;
     f->call_sum = f->call_max = 0;
+    f->sn = f->late_n = 0;
+    f->run_sum = f->rq_sum = f->late_run = f->late_rq = f->late_gap = 0;
   }
 }
 
 EGLAPI EGLBoolean EGLAPIENTRY eglSwapBuffers(EGLDisplay dpy, EGLSurface s) {
   EGLSyncKHR fence = real_SwapBuffers ? fence_begin(dpy) : EGL_NO_SYNC_KHR;
+  double r0 = 0, q0 = 0;
+  int sok = thread_sched(&r0, &q0);
   double t = now_ms();
   EGLBoolean ok = EGL_FALSE;
   if (real_SwapBuffers)
     REAL_SWAP(real_SwapBuffers(dpy, s));
   double end = now_ms();
-  count_swap(s, t, fence_end(dpy, fence), end);
+  count_swap(s, t, fence_end(dpy, fence), end, sok, r0, q0);
   return ok;
 }
 
 static EGLBoolean swapDamageKHR(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
   EGLSyncKHR fence = fence_begin(dpy);
+  double r0 = 0, q0 = 0;
+  int sok = thread_sched(&r0, &q0);
   double t = now_ms();
   EGLBoolean ok;
   REAL_SWAP(real_SwapDamageKHR(dpy, s, rects, n));
   double end = now_ms();
-  count_swap(s, t, fence_end(dpy, fence), end);
+  count_swap(s, t, fence_end(dpy, fence), end, sok, r0, q0);
   return ok;
 }
 
 static EGLBoolean swapDamageEXT(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
   EGLSyncKHR fence = fence_begin(dpy);
+  double r0 = 0, q0 = 0;
+  int sok = thread_sched(&r0, &q0);
   double t = now_ms();
   EGLBoolean ok;
   REAL_SWAP(real_SwapDamageEXT(dpy, s, rects, n));
   double end = now_ms();
-  count_swap(s, t, fence_end(dpy, fence), end);
+  count_swap(s, t, fence_end(dpy, fence), end, sok, r0, q0);
   return ok;
 }
 

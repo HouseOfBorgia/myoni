@@ -70,11 +70,11 @@ function render() {
     mode === 'grid' && gridPriv ? 'gridpriv' : '',
     a && a.priv ? 'priv' : '',
     a && a.loading ? 'loading' : '',
-    st && st.inset === 'c' && !FULL.has(mode) ? 'docked' : '',
+    a && a.dock && !FULL.has(mode) ? 'docked' : '',
   ].filter(Boolean).join(' ');
   if (!a)
     return;
-  if (st.inset === 'c')
+  if (a.dock)
     b.style.setProperty('--dock', a.theme || '#111');
   $('back').disabled = !a.canBack;
   $('reload').innerHTML = svg(a.loading ? 'stop' : 'reload');
@@ -138,7 +138,7 @@ $('backdrop').addEventListener('click', () => setMode('bar'));
 
 // The page's scrolling folds the bar into the pill and back.
 api.on('scroll', (s) => {
-  if (!st || st.inset === 'c' || FULL.has(mode))
+  if (!st || st.active.dock || st.collapse === false || FULL.has(mode))
     return;
   if (s.end || s.top || s.dir === 'up') {
     if (mode === 'collapsed')

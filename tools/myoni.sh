@@ -8,6 +8,7 @@
 # callbacks, page frame timing logged. Arms add to it:
 #   ia ib ic  content end above the bar: a inset (default), b shrink at the
 #             end, c docked (also switchable from the menu: "Bottom: ...")
+#   nc        the bar doesn't fold while scrolling (to test its cost)
 #   kp        keyboard word prediction on
 #   nk        no keyboard bridge
 #   n60       Chromium's own 60 Hz frame clock instead of the 90 Hz one
@@ -50,6 +51,7 @@ for a in "$@"; do
     ia)   export MYONI_INSET=a ;;
     ib)   export MYONI_INSET=b ;;
     ic)   export MYONI_INSET=c ;;
+    nc)   export MYONI_COLLAPSE=0 ;;
     kp)   export MYONI_KBD_PREDICT=1 ;;
     nk)   export MYONI_KBD=0 ;;
     n60)  unset EGLSHIM_FRAME_HZ EGLSHIM_FRAME_LOCK ;;
@@ -63,7 +65,7 @@ for a in "$@"; do
                   END { s = ""; for (i = 1; i <= NR; i++) if (cap[i] == cap[NR]) s = s (s ? "," : "") id[i]; print s }')
           command -v taskset >/dev/null || { echo "taskset not found (util-linux)"; exit 1; }
           PIN="taskset -c $BIG" ;;
-    *)    echo "unknown arm: $a (std ia ib ic kp nk n60 wsw fps big ns v)"; exit 1 ;;
+    *)    echo "unknown arm: $a (std ia ib ic nc kp nk n60 wsw fps big ns v)"; exit 1 ;;
   esac
 done
 FLAGS="$FLAGS --enable-features=$FEATURES"
@@ -177,7 +179,8 @@ echo "[run] arm=$ARM url=${MYONI_URL:-(session)} flags=$GFX $FLAGS" >> "$L"
 [ -n "$PIN" ] && echo "[run] pinned: $PIN" >> "$L"
 cd "$D" || exit 1
 # The subshell records how Myoni ended (139 = crashed with SIGSEGV,
-# 134 = abort, 143/0 = closed by this script or from the menu).
+# 134 = abort; 137 after "exit now" = Myoni's own quick exit, see
+# app/main/index.js).
 ( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" setsid $PIN "$EXE" $GFX $FLAGS < /dev/null
   echo "[run] browser exited, status $?" ) >> "$L" 2>&1 &
 sample >> "$L" 2>/dev/null &

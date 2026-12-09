@@ -94,10 +94,10 @@ if (isTop) {
     soon();
   });
 
-  // ---- the page's layout, once, 2 s after load: does the document scroll,
+  // ---- the page's layout, after load: does the document scroll,
   // are there inner scrollers filling the page, and fixed elements along the
   // bottom edge (which the floating bar would cover)?
-  addEventListener('load', () => setTimeout(() => {
+  const look = () => {
     const se = document.scrollingElement || document.documentElement;
     let inner = 0, fixedBottom = 0, n = 0;
     for (const el of document.querySelectorAll('body *')) {
@@ -114,8 +114,13 @@ if (isTop) {
           /(auto|scroll)/.test(st.overflowY))
         inner++;
     }
-    ipcRenderer.send('page:layout', { scrolls: se.scrollHeight > innerHeight + 4, inner, fixedBottom });
-  }, 2000));
+    // Our own inset (html::after, mode a) makes any page scroll a little:
+    // leave it out.
+    const ours = parseFloat(getComputedStyle(document.documentElement, '::after').height) || 0;
+    ipcRenderer.send('page:layout', { scrolls: se.scrollHeight - ours > innerHeight + 4, inner, fixedBottom });
+  };
+  // Soon after load, and again once late content has settled.
+  addEventListener('load', () => { setTimeout(look, 500); setTimeout(look, 2500); });
 
   // ---- frame timing, as the probes logged it (tools/myoni.sh reads it)
   function raf() {

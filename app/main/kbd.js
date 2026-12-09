@@ -70,13 +70,17 @@ class Kbd {
     });
   }
 
+  // Resolves when the helper has gone (at most 1.5 s).
   stop() {
     const h = this.helper;
     if (!h)
-      return;
+      return Promise.resolve();
     this.helper = null;
-    h.stdin.end();  // the helper resets and hides the keyboard, then exits
-    setTimeout(() => { try { h.kill(); } catch (e) { /* gone */ } }, 1500).unref();
+    return new Promise((done) => {
+      const t = setTimeout(() => { try { h.kill(); } catch (e) { /* gone */ } done(); }, 1500);
+      h.once('exit', () => { clearTimeout(t); done(); });
+      h.stdin.end();  // the helper resets and hides the keyboard, then exits
+    });
   }
 
   send(o) {

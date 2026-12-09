@@ -24,6 +24,7 @@ const cfg = {
   zoom: Math.min(5, Math.max(0.25, parseFloat(env('MYONI_ZOOM', '2.5')) || 2.5)),
   inset: /^[abc]$/.test(env('MYONI_INSET', 'a')) ? env('MYONI_INSET', 'a') : 'a',
   stats: envb('MYONI_STATS', false),               // page frame timing ([raf] lines)
+  collapse: envb('MYONI_COLLAPSE', true),          // the bar folds while scrolling down
   kbd: envb('MYONI_KBD', true),
   kbdPredict: envb('MYONI_KBD_PREDICT', false),
   verbose: envb('MYONI_VERBOSE', false),

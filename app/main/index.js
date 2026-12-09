@@ -9,13 +9,16 @@
 // Content must end above the bar. Three ways, chosen with MYONI_INSET or from
 // the menu while we measure them (PLAN.md, "day-1 spike"):
 //   a  inset    the page fills the window; a stylesheet adds bar-high room
-//               at the end of the document, so its end scrolls above the bar
+//               at the end of the document, so its end scrolls above the bar.
+//               Pages where that can't work (the document doesn't scroll, or
+//               something is fixed along the bottom edge) are docked instead,
+//               page by page (preload/page.js looks at the layout)
 //   b  shrink   the page fills the window until it is scrolled to its end
 //               (or doesn't scroll); then it ends above the bar
 //   c  docked   the page always ends above the bar
 'use strict';
 
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { log, cfg, fixup, displayHost, mobileUA } = require('./util');
@@ -49,13 +52,23 @@ function layout() {
   if (!win || !tabs || !tabs.active)
     return;
   const { width: W, height: H } = win.getContentBounds();
-  if (cfg.verbose) log(`layout: content ${W}x${H} bounds ${JSON.stringify(win.getBounds())}`);
+  // Window and screen size, whenever the window size changes: the window
+  // ought to cover the whole screen, notch area included.
+  const sizeNow = `${W}x${H}`;
+  if (sizeNow !== L.sizeLogged) {
+    L.sizeLogged = sizeNow;
+    const d = screen.getPrimaryDisplay();
+    log(`window ${sizeNow} at ${JSON.stringify(win.getBounds())}; screen ${d.bounds.width}x${d.bounds.height} ` +
+        `work area ${JSON.stringify(d.workArea)} scale ${d.scaleFactor}`);
+  }
   const z = cfg.zoom;
   const full = Math.round(BAR_CSS * z);
   let pageH = H;
-  if (!L.fullscreen && (L.inset === 'c' || (L.inset === 'b' && L.atEnd)))
+  const t = tabs.active;
+  if (!L.fullscreen && (L.inset === 'c' || (L.inset === 'a' && t.dock) || (L.inset === 'b' && L.atEnd)))
     pageH = Math.max(1, H - full);
-  tabs.active.view.setBounds({ x: 0, y: 0, width: W, height: pageH });
+  t.view.setBounds({ x: 0, y: 0, width: W, height: pageH });
+  if (cfg.verbose) log(`layout: page ${W}x${pageH} -> ${JSON.stringify(t.view.getBounds())}`);
   if (L.fullscreen) {
     bar.setVisible(false);
     return;
@@ -79,12 +92,15 @@ function insetCss(t) {
 function applyInset(t) {
   if (!t || t.wc.isDestroyed())
     return;
-  const want = L.inset === 'a' && !L.fullscreen;
+  const want = L.inset === 'a' && !L.fullscreen && !t.dock;
   if (want && !t.insetKey) {
+    // The tab may move on to a new document before this lands; then the
+    // key belongs to the old one and the new one still needs the CSS.
+    const doc = t.doc;
     t.insetKey = 'pending';
     t.wc.insertCSS(insetCss(t), { cssOrigin: 'user' })
-      .then((k) => { t.insetKey = k; })
-      .catch(() => { t.insetKey = null; });
+      .then((k) => { if (t.doc === doc) t.insetKey = k; })
+      .catch(() => { if (t.doc === doc) t.insetKey = null; });
   } else if (!want && t.insetKey && t.insetKey !== 'pending') {
     t.wc.removeInsertedCSS(t.insetKey).catch(() => {});
     t.insetKey = null;
@@ -140,8 +156,10 @@ function pushState() {
         priv: t.priv,
         desktop: t.desktop,
         theme: t.theme,
+        dock: L.inset === 'c' || (L.inset === 'a' && t.dock),
       },
       inset: L.inset,
+      collapse: cfg.collapse,
       fullscreen: L.fullscreen,
     });
   });
@@ -219,8 +237,16 @@ function setupIpc() {
     if (!t || !d || typeof d !== 'object')
       return;
     if (Array.isArray(d.vp)) {
-      if (e.senderFrame === e.sender.mainFrame)
+      if (e.senderFrame === e.sender.mainFrame) {
         log(`page viewport now ${d.vp[0] | 0}x${d.vp[1] | 0} CSS px${kbd.shown ? ' (keyboard up)' : ''}`);
+        // The page zoom is per site in Chromium: a page that comes up at
+        // the wrong zoom (as wide as the screen in pixels) gets it again.
+        const W = win.getContentBounds().width;
+        if ((d.vp[0] | 0) > W / t.zoom() * 1.3) {
+          log(`zoom lost on tab ${t.id}, setting it again`);
+          t.ensureZoom();
+        }
+      }
       return;
     }
     const frame = e.senderFrame;
@@ -248,9 +274,21 @@ function setupIpc() {
   });
   ipcMain.on('page:layout', (e, d) => {
     const t = activePage(e);
-    if (t && d && typeof d === 'object')
-      log(`page layout tab=${t.id} ${displayHost(t.url)}: root scrolls=${d.scrolls ? 1 : 0} ` +
-          `inner scrollers=${d.inner | 0} fixed at bottom=${d.fixedBottom | 0}`);
+    if (!t || !d || typeof d !== 'object')
+      return;
+    const seen = `root scrolls=${d.scrolls ? 1 : 0} inner scrollers=${d.inner | 0} fixed at bottom=${d.fixedBottom | 0}`;
+    if (seen === t.layoutSeen)
+      return;
+    t.layoutSeen = seen;
+    const dock = !d.scrolls || (d.fixedBottom | 0) > 0;
+    log(`page layout tab=${t.id} ${displayHost(t.url)}: ${seen}` +
+        (L.inset === 'a' && dock !== t.dock ? (dock ? ' -> docked' : ' -> inset') : ''));
+    if (dock !== t.dock) {
+      t.dock = dock;
+      applyInset(t);
+      layout();
+      pushState();
+    }
   });
 
   // ---- from the bar (preload/bar.js)
@@ -458,10 +496,27 @@ app.on('web-contents-created', (e, wc) => {
   wc.on('select-bluetooth-device', (ev, list, cb) => { ev.preventDefault(); cb(''); });
 });
 
-app.on('before-quit', () => {
+// Chromium's own shutdown hangs here (in the GPU or EGL teardown; it was
+// killed after 8 s every time), so Myoni saves what matters and then ends
+// its process at once: session, cookies and site data flushed, the keyboard
+// reset by sfoshelper. Child processes end with it.
+let quitting = false;
+app.on('before-quit', (e) => {
+  if (quitting)
+    return;
+  quitting = true;
+  e.preventDefault();
   if (tabs)
     tabs.saveNow();
-  kbd.stop();
+  const sessions = [session.defaultSession];
+  for (const s of sessions)
+    s.flushStorageData();
+  Promise.allSettled([kbd.stop(), ...sessions.map((s) => s.cookies.flushStore())])
+    .then(() => {
+      log('exit now');
+      process.kill(process.pid, 'SIGKILL');
+    });
+  setTimeout(() => process.kill(process.pid, 'SIGKILL'), 3000);
 });
 
 app.on('window-all-closed', () => app.quit());

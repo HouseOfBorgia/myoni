@@ -8,8 +8,8 @@ try {
   const bar = connect(l.find((t) => t.url.endsWith('ui/bar.html')).webSocketDebuggerUrl);
   const page = connect(l.find((t) => !t.url.endsWith('ui/bar.html') && t.type === 'page').webSocketDebuggerUrl);
   await bar.ready; await page.ready;
-  await evalIn(bar, `myoni.send('do', {op:'set', key:'adblock', value:${ab === 'on'}})`);
-  await evalIn(bar, `myoni.send('do', {op:'set', key:'thirdPartyCookies', value:${tpc === 'on'}})`);
+  await evalIn(bar, `myoni.send('do', {a:'set', key:'adblock', value:${ab === 'on'}})`);
+  await evalIn(bar, `myoni.send('do', {a:'set', key:'thirdPartyCookies', value:${tpc === 'on'}})`);
   page.onEvent = (m, p) => {
     if (m === 'Runtime.exceptionThrown') {
       const d = p.exceptionDetails, ex = d.exception || {};

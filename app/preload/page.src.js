@@ -3,6 +3,7 @@
 // page.src.js by tools/gen-preload.py, which inlines the include below.
 //   - keyboard: shared/kbdfield.js reports the focused text field; typed text
 //     comes back as kbd:apply (to the frame that reported focus);
+//   - every frame: turning a fullscreen video's picture (a button);
 //   - top frame only: swipe for back/forward, the scroll position after
 //     Back, frame timing and media state when stats are on ([raf] and
 //     [media] lines), and a phone's navigator.userAgentData for page scripts.
@@ -15,6 +16,83 @@ const { ipcRenderer, contextBridge } = require('electron');
 const isTop = window === window.top;
 let pcfg = { stats: false };
 
+// Myoni's own bits in pages are built with DOM calls, never innerHTML: pages
+// with Trusted Types (YouTube) make an innerHTML assignment throw, here too.
+function h(tag, attrs, kids) {
+  const svg = /^(svg|path)$/.test(tag);
+  const e = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {}))
+    e.setAttribute(k, v);
+  for (const k of kids || [])
+    e.append(k);
+  return e;
+}
+function styleEl(css) {
+  const st = document.createElement('style');
+  st.textContent = css;
+  return st;
+}
+// A theme icon (main/theme.js) as a white canvas, or null without the theme.
+function themeIcon(name) {
+  let ic = null;
+  try {
+    ic = ipcRenderer.sendSync('page:icon', name);
+  } catch (e) {
+    return null;
+  }
+  if (!ic || !ic.w || !ic.h || !ic.a)
+    return null;
+  const c = document.createElement('canvas');
+  c.width = ic.w;
+  c.height = ic.h;
+  const a = atob(ic.a);
+  const img = new ImageData(ic.w, ic.h);
+  for (let i = 0; i < a.length; i++) {
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 255;
+    img.data[i * 4 + 3] = a.charCodeAt(i);
+  }
+  c.getContext('2d').putImageData(img, 0, 0);
+  return c;
+}
+
+// ---- the screen in CSS pixels, as phone browsers report it. Myoni lays
+// pages out with page zoom (2.5x on the phone), and Chromium reports the
+// screen and the window's outer size in device pixels whatever the zoom:
+// 1032 px wide for a 413 px wide page. Pages that size things from the
+// screen got them 2.5x too big (YouTube's fullscreen put the video below the
+// bottom edge). devicePixelRatio includes the zoom. (CSS device-width media
+// queries still see device pixels.)
+try {
+  contextBridge.executeInMainWorld({
+    func: () => {
+      const css = (get) => function () { return Math.round(get.call(this) / (window.devicePixelRatio || 1)); };
+      for (const [o, keys] of [[Screen.prototype, ['width', 'height', 'availWidth', 'availHeight']],
+                               [window, ['outerWidth', 'outerHeight']]]) {
+        for (const k of keys) {
+          const d = Object.getOwnPropertyDescriptor(o, k);
+          if (d && d.get)
+            Object.defineProperty(o, k, { get: css(d.get), set: d.set, enumerable: d.enumerable, configurable: true });
+        }
+      }
+    },
+  });
+} catch (e) { /* device pixels then */ }
+
+// ---- the ad blocker's scriptlets (main/privacy.js), in the page's world
+// before any of the page's own scripts, as uBlock Origin runs them. Each
+// is self-contained; executeInMainWorld compiles it there itself, so the
+// page's Content-Security-Policy doesn't apply to it.
+try {
+  const scripts = ipcRenderer.sendSync('page:scriptlets', location.href);
+  if (Array.isArray(scripts)) {
+    for (const code of scripts) {
+      try {
+        contextBridge.executeInMainWorld({ func: new Function(String(code)) });
+      } catch (e) { /* one scriptlet failing doesn't stop the others */ }
+    }
+  }
+} catch (e) { /* no ad blocker */ }
+
 const kf = myoniKbdField((o) => {
   if (o && o.vp && !isTop)
     return;
@@ -22,6 +100,102 @@ const kf = myoniKbdField((o) => {
 });
 ipcRenderer.on('kbd:apply', (e, t, isPre, rs, rl) => kf.apply(String(t), !!isPre, rs | 0, rl | 0));
 ipcRenderer.on('kbd:closed', () => kf.closed());
+
+// ---- turning a fullscreen video's picture, to watch it sideways while the
+// phone's orientation lock stays on. Myoni's button for it is drawn by the
+// bar's view, shrunk to a disc over the page (main/index.js): a page can't
+// show one, as Chromium makes everything outside the fullscreen element
+// inert. Each tap there sends the angle (0, 90 or 270) to every frame;
+// the one with a fullscreen video turns its picture. Only the picture
+// turns, through the video's own rotate/scale/translate properties
+// (Chromium's fullscreen style pins `transform` on the fullscreen element,
+// not these). The site's controls stay as they are and work as before.
+// Touches in fullscreen bring the button back (page:fs-touch).
+const turn = { angle: 0, v: null, ro: null, touched: 0 };
+function turnVideo() {
+  const f = document.fullscreenElement;
+  if (!f)
+    return null;
+  if (f.tagName === 'VIDEO')
+    return f;
+  let best = null, area = 0;
+  for (const v of f.querySelectorAll('video')) {
+    const a = v.offsetWidth * v.offsetHeight;
+    if (a > area) {
+      best = v;
+      area = a;
+    }
+  }
+  return best;
+}
+function turnClear(v) {
+  for (const p of ['translate', 'rotate', 'scale'])
+    v.style.removeProperty(p);
+}
+// The picture turned and as large as fits, centred: worked out from where it
+// is upright (the box, and the picture inside it when letterboxed).
+function turnApply() {
+  const v = turn.v;
+  if (!v)
+    return;
+  turnClear(v);
+  if (!turn.angle || !v.isConnected)
+    return;
+  const r = v.getBoundingClientRect();
+  if (r.width < 2 || r.height < 2)
+    return;
+  let cw = r.width, ch = r.height;
+  const fit = getComputedStyle(v).objectFit;
+  if ((fit === 'contain' || fit === 'scale-down') && v.videoWidth && v.videoHeight) {
+    const k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+    cw = v.videoWidth * k;
+    ch = v.videoHeight * k;
+  }
+  const W = innerWidth, H = innerHeight;
+  const k = Math.min(W / ch, H / cw);
+  const tx = W / 2 - (r.left + r.width / 2), ty = H / 2 - (r.top + r.height / 2);
+  v.style.setProperty('translate', `${tx.toFixed(1)}px ${ty.toFixed(1)}px`, 'important');
+  v.style.setProperty('rotate', `${turn.angle}deg`, 'important');
+  v.style.setProperty('scale', k.toFixed(4), 'important');
+}
+function turnTo(v, angle) {
+  if (turn.v && turn.v !== v) {
+    turnClear(turn.v);
+    turn.v.removeEventListener('resize', turnApply);
+  }
+  if (turn.ro) {
+    turn.ro.disconnect();
+    turn.ro = null;
+  }
+  turn.v = v;
+  turn.angle = v ? angle : 0;
+  if (!v)
+    return;
+  // the site resizing its video, or a new one with another shape
+  turn.ro = new ResizeObserver(() => turnApply());
+  turn.ro.observe(v);
+  v.addEventListener('resize', turnApply);
+  turnApply();
+}
+ipcRenderer.on('page:turn', (e, angle) => {
+  const v = turnVideo();
+  if (v || turn.v)
+    turnTo(v, [0, 90, 270].includes(angle) ? angle : 0);
+});
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && turn.v)
+    turnTo(null, 0);
+}, true);
+addEventListener('touchstart', () => {
+  if (document.fullscreenElement && Date.now() - turn.touched > 500) {
+    turn.touched = Date.now();
+    ipcRenderer.send('page:fs-touch');
+  }
+}, { capture: true, passive: true });
+addEventListener('resize', () => {
+  if (turn.v)
+    turnApply();
+});
 
 if (isTop) {
   // Page scripts asking navigator.userAgentData see a phone, as the user
@@ -52,16 +226,18 @@ if (isTop) {
   // goes back, left goes forward, past a quarter of the width. Starting only
   // from the middle 60% keeps clear of Sailfish's edge swipes. Every listener
   // is passive: the site gets each touch as before. The gesture stays the
-  // site's when the site uses it: carousels calling preventDefault, elements
-  // whose touch-action leaves out pan-x (maps, sliders), sideways scrollers,
-  // fields, video, canvas, iframes, YouTube's progress bar; also a zoomed-in
-  // page, a text selection, two fingers. Chromium adds a case WebKit didn't
-  // have: once a touch has started scrolling, a carousel's later
-  // preventDefault is ignored, so nothing says it took the swipe. Hence
-  // Myoni also watches the elements under the finger: if one of them moves
-  // sideways during the swipe, or within 150 ms of the finger lifting (a
-  // carousel sliding to its next card), the swipe is the site's. The arrow is drawn here, in a closed
-  // shadow root, so following the finger costs no IPC.
+  // site's when the site uses it: elements whose touch-action leaves out
+  // pan-x (maps, sliders), sideways scrollers, fields, video, canvas,
+  // iframes, YouTube's progress bar; also a zoomed-in page, a text
+  // selection, two fingers. Changed from RooTitanium for Chromium and
+  // today's sites: preventDefault isn't taken as the site's claim (YouTube
+  // prevents every move below its player, sideways too, and a carousel's
+  // late preventDefault is ignored by Chromium anyway); instead, if an
+  // element under the finger moves sideways during the swipe, or within
+  // 150 ms of the finger lifting (a carousel sliding to its next card), the
+  // swipe is the site's. And the moves are followed in the capture phase,
+  // as pages may stop their propagation (YouTube does). The arrow is drawn
+  // here, in a closed shadow root, so following the finger costs no IPC.
   const nav = { back: false, fwd: false, swipe: true };
   ipcRenderer.on('page:nav', (e, n) => {
     if (n && typeof n === 'object')
@@ -81,24 +257,27 @@ if (isTop) {
       l.push(el);
     return l;
   }
+  const desc = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+    (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : '');
+  // Why the site keeps sideways moves under the finger; '' if it doesn't.
   function blocked(path) {
     if (!path.length)
-      return true;
+      return 'no element';
     for (const el of path) {
       if (el.matches(SKIP))
-        return true;
+        return `on ${desc(el)}`;
       const cs = getComputedStyle(el);
       const ta = cs.touchAction;
       // touch-action without pan-x: the site handles sideways moves itself
       if (ta && ta !== 'auto' && ta !== 'manipulation' && ta.indexOf('pan-x') < 0)
-        return true;
+        return `touch-action ${ta} on ${desc(el)}`;
       if (el !== document.documentElement && el !== document.body) {
         const ox = cs.overflowX;
         if ((ox === 'auto' || ox === 'scroll') && el.scrollWidth > el.clientWidth + 2)
-          return true;
+          return `sideways scroller ${desc(el)}`;
       }
     }
-    return false;
+    return '';
   }
   // Where the elements under the finger are across, page elements only (not
   // html, body, or anything as wide as the page scrolled with it).
@@ -111,25 +290,41 @@ if (isTop) {
     }
     return l;
   }
+  // The first element under the finger that has moved sideways, or null.
   function moved(l) {
     for (const [el, x] of l)
       if (el.isConnected && Math.abs(el.getBoundingClientRect().left - x) > 6)
-        return true;
-    return false;
+        return el;
+    return null;
   }
+  // Stats runs: what became of each sideways gesture ([swipe] lines).
+  function swipeLog(msg) {
+    if (pcfg.stats)
+      ipcRenderer.send('page:raf', `[swipe] ${location.host}: ${msg}`);
+  }
+  // The arrow: the theme's back and forward icons (drawn ones without it) on
+  // a dark disc that takes the ambience's highlight once the swipe will go.
   function makeArrow() {
     const host = document.createElement('div');
     host.style.cssText = 'all:initial;position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none';
     const root = host.attachShadow({ mode: 'closed' });
-    root.innerHTML = '<style>' +
-      '.a{position:fixed;top:50%;width:52px;height:52px;margin-top:-26px;border-radius:26px;' +
-      'background:#2a2a30;box-shadow:0 2px 8px rgba(0,0,0,.35);display:none;place-items:center;' +
-      'transition:background-color .12s;will-change:transform}' +
-      '.a.on{background:#3ec4ff}' +
-      'svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}' +
-      '</style><div class="a"><svg viewBox="0 0 24 24"><path d=""/></svg></div>';
+    const icons = {};
+    for (const [k, name, d] of [['back', 'icon-m-back', 'M19 12H5M11 6l-6 6 6 6'], ['fwd', 'icon-m-forward', 'M5 12h14M13 6l6 6-6 6']]) {
+      icons[k] = themeIcon(name) || h('svg', { viewBox: '0 0 24 24' }, [h('path', { d })]);
+      icons[k].classList.add('i');
+    }
+    const el = h('div', { class: 'a' }, [icons.back, icons.fwd]);
+    root.append(styleEl(
+      '.a{position:fixed;top:50%;width:52px;height:52px;margin-top:-26px;border-radius:26px;box-sizing:border-box;' +
+      'background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.18);box-shadow:0 2px 8px rgba(0,0,0,.35);' +
+      'display:none;place-items:center;transition:background-color .12s;will-change:transform}' +
+      `.a.on{background:${pcfg.hlbg || '#2f9be0'}}` +
+      '.i{grid-area:1/1;width:30px;height:30px;display:none}.a.back .i.back,.a.fwd .i.fwd{display:block}' +
+      'svg{fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}'), el);
+    icons.back.classList.add('back');
+    icons.fwd.classList.add('fwd');
     (document.documentElement || document).appendChild(host);
-    return { host, el: root.querySelector('.a'), path: root.querySelector('path'), dir: 0 };
+    return { host, el, dir: 0 };
   }
   // f: progress toward the threshold, > 0 back, < 0 forward; 0 hides.
   function show(f) {
@@ -145,7 +340,8 @@ if (isTop) {
     const w = 52, travel = w + 16;
     if (arrow.dir !== (back ? 1 : -1)) {
       arrow.dir = back ? 1 : -1;
-      arrow.path.setAttribute('d', back ? 'M19 12H5M11 6l-6 6 6 6' : 'M5 12h14M13 6l6 6-6 6');
+      arrow.el.classList.toggle('back', back);
+      arrow.el.classList.toggle('fwd', !back);
       arrow.el.style.left = back ? `${-w}px` : '';
       arrow.el.style.right = back ? '' : `${-w}px`;
     }
@@ -155,98 +351,165 @@ if (isTop) {
     arrow.el.classList.toggle('on', a >= 1);
   }
   function finish() {
-    removeEventListener('touchmove', onMove, { passive: true });
+    removeEventListener('touchmove', onMove, { capture: true, passive: true });
     const s = g;
     g = null;
     return s;
   }
-  function kill() {
+  function kill(why) {
     if (g && !g.dead) {
       g.dead = true;
+      g.why = why;
       show(0);
     }
   }
   function onMove(e) {
-    if (!g || g.dead)
+    if (!g)
       return;
     const p = e.touches && e.touches[0];
-    // the site took the gesture, or the page scrolled sideways: it's the site's
-    if (!p || e.touches.length !== 1 || e.defaultPrevented || window.scrollX !== g.sx) {
-      kill();
-      return;
+    if (p) {
+      g.dx = p.clientX - g.x;
+      g.dy = p.clientY - g.y;
     }
-    const dx = p.clientX - g.x, dy = p.clientY - g.y, ax = Math.abs(dx), ay = Math.abs(dy);
+    // This listener runs first (capture), so whether the page's handlers
+    // called preventDefault shows on the previous move, read now. Only noted:
+    // YouTube prevents every move below its player (its drag-to-minimise),
+    // sideways ones too, while nothing there slides. A site that really
+    // slides something sideways is caught by moved() below.
+    const prev = g.last;
+    g.last = e;
+    if (prev && prev.defaultPrevented)
+      g.prevented = true;
+    if (g.dead || g.why)
+      return;
+    if (!p || e.touches.length !== 1)
+      return kill('two fingers');
+    // the page scrolled sideways: the move is the site's
+    if (window.scrollX !== g.sx)
+      return kill(`the page scrolled sideways (${g.sx} -> ${window.scrollX})`);
+    if (g.blockedWhy)
+      return;
+    const dx = g.dx, dy = g.dy, ax = Math.abs(dx), ay = Math.abs(dy);
     if (!g.dir) {
       if (ax < 12 && ay < 12)
         return;
-      if (ay > ax * 0.7) {   // mostly vertical: a scroll
-        kill();
+      if (ay > ax * 0.7) {   // mostly vertical: a scroll (not logged)
+        g.dead = true;
+        g.why = 'vertical';
         return;
       }
       g.dir = 1;
-    } else if (++g.n % 2 === 0 && moved(g.at)) {   // the site is sliding something
-      kill();
-      return;
-    } else if (ay > Math.max(48, ax * 0.8)) {
-      kill();
-      return;
+    } else {
+      const m = ++g.n % 2 === 0 ? moved(g.at) : null;
+      if (m)                               // the site is sliding something
+        return kill(`${desc(m)} moved sideways`);
+      if (ay > Math.max(48, ax * 0.8))
+        return kill(`turned vertical (dx ${Math.round(dx)}, dy ${Math.round(dy)})`);
     }
     let f = dx / (g.w * 0.25);  // threshold: a quarter of the width
+    g.raw = f;
     if ((f > 0 && !nav.back) || (f < 0 && !nav.fwd))
       f = 0;
     g.f = f;
     show(f);
   }
+  // After a swipe is sent the arrow stays lit until the page changes:
+  // Back loads the page again (no back-forward cache), which takes a moment.
+  let pendingNav = 0;
+  function navStarted() {
+    clearTimeout(pendingNav);
+    pendingNav = 0;
+    show(0);
+  }
+  addEventListener('popstate', navStarted);
   addEventListener('touchstart', (e) => {
     if (g) {                     // a second finger, or a new gesture
-      kill();
+      kill('two fingers');
       finish();
     }
     if (!nav.swipe || !e.touches || e.touches.length !== 1)
       return;
-    const vv = window.visualViewport;
-    if (vv && vv.scale > 1.05)   // zoomed in: sideways moves are for panning
-      return;
     const p = e.touches[0], w = innerWidth;
-    if (p.clientX < w * 0.2 || p.clientX > w * 0.8)   // from the middle only
-      return;
+    // Why this touch can't become a swipe ('' if it can). In stats runs a
+    // blocked touch is still followed, to log the reason if it went sideways.
+    let why = '';
+    const vv = window.visualViewport;
     const sel = getSelection && getSelection();
-    if (sel && !sel.isCollapsed)  // selecting text: the handles need the moves
+    let path = null;
+    if (vv && vv.scale > 1.05)   // zoomed in: sideways moves are for panning
+      why = 'zoomed in';
+    else if (p.clientX < w * 0.2 || p.clientX > w * 0.8)   // from the middle only
+      why = `started at the edge (x ${Math.round(p.clientX)} of ${w})`;
+    else if (sel && !sel.isCollapsed)  // selecting text: the handles need the moves
+      why = 'text selected';
+    else if (document.fullscreenElement)  // a video's controls, not pages
+      why = 'fullscreen';
+    else
+      why = blocked(path = under(e));
+    if (why && !pcfg.stats)
       return;
-    const path = under(e);
-    if (blocked(path))
-      return;
-    g = { x: p.clientX, y: p.clientY, sx: window.scrollX, w, dir: 0, f: 0, n: 0, dead: false, at: lefts(path) };
-    // Added now, after the page's own handlers: each touchmove then shows
-    // whether one of them called preventDefault.
-    addEventListener('touchmove', onMove, { passive: true });
+    g = { x: p.clientX, y: p.clientY, sx: window.scrollX, w, dir: 0, f: 0, raw: 0, n: 0, dx: 0, dy: 0,
+          dead: false, why: '', blockedWhy: why, at: why ? [] : lefts(path), t0: performance.now() };
+    // In the capture phase: pages that stop the moves' propagation (YouTube)
+    // would hide them from a later listener.
+    addEventListener('touchmove', onMove, { capture: true, passive: true });
   }, { capture: true, passive: true });
   addEventListener('touchend', () => {
     const s = finish();
-    if (!s || s.dead)
+    if (!s)
       return;
-    if (!(s.dir && Math.abs(s.f) >= 1) || moved(s.at)) {
+    const sideways = Math.abs(s.dx) > 40 && Math.abs(s.dx) > Math.abs(s.dy);
+    if (s.blockedWhy) {
+      if (sideways)
+        swipeLog(`not a swipe, ${s.blockedWhy} (dx ${Math.round(s.dx)})`);
+      return;
+    }
+    if (s.last && s.last.defaultPrevented)   // the last move, read after the page's handlers
+      s.prevented = true;
+    if (s.dead) {
+      if (s.why !== 'vertical')
+        swipeLog(`stopped: ${s.why}`);
       show(0);
       return;
     }
-    // A carousel may slide only now, when the finger lifts: look again.
-    setTimeout(() => {
+    const bad = moved(s.at);
+    if (!(s.dir && Math.abs(s.f) >= 1) || bad) {
       show(0);
-      if (!moved(s.at))
-        ipcRenderer.send('page:swipe', { go: s.f > 0 ? 'back' : 'fwd' });
+      if (bad)
+        swipeLog(`stopped: ${desc(bad)} moved sideways`);
+      else if (sideways)
+        swipeLog(Math.abs(s.raw) >= 1 ? `no ${s.raw > 0 ? 'back' : 'forward'} page` :
+          `too short (${Math.round(Math.abs(s.raw) * 100)}% of the way)`);
+      return;
+    }
+    // A carousel may slide only now, when the finger lifts: look again.
+    const go = s.f > 0 ? 'back' : 'fwd';
+    setTimeout(() => {
+      const m = moved(s.at);
+      if (m) {
+        show(0);
+        swipeLog(`stopped: ${desc(m)} slid after release`);
+        return;
+      }
+      ipcRenderer.send('page:swipe', { go });
+      swipeLog(`${go === 'back' ? 'back' : 'forward'} (${Math.round(performance.now() - s.t0)} ms touch to sent` +
+               `${s.prevented ? '; the page prevented the moves, nothing slid' : ''})`);
+      pendingNav = setTimeout(navStarted, 3000);  // the arrow stays lit until then at most
     }, 150);
   }, { capture: true, passive: true });
-  addEventListener('touchcancel', () => { kill(); finish(); }, { capture: true, passive: true });
-  addEventListener('pagehide', () => { kill(); finish(); });
+  addEventListener('touchcancel', () => { kill('touch cancelled'); finish(); }, { capture: true, passive: true });
+  addEventListener('pagehide', () => { kill('page left'); finish(); navStarted(); });
 
   // ---- the scroll position after Back and Forward
   // Chromium keeps each history entry's offset and applies it while the page
   // loads. Electron has no back-forward cache, so Back loads the page again,
   // and content a script adds after the load event comes too late: the page
   // stays at the top. So the offset goes to the main process too (per tab
-  // and entry), and a page reached by Back or Forward that is still at the
-  // top when loaded is scrolled there once its content is tall enough. Not
-  // if the page or the user has moved it, and for 5 s at most.
+  // and entry), and a page reached by Back or Forward that isn't there once
+  // loaded is taken there. Feeds that load more as you near the bottom
+  // (Reddit) need scrolling to grow: it goes down to the bottom of what has
+  // loaded, step by step, until the offset is in reach. It stops at a touch,
+  // a key or the wheel, when the page jumps back up by itself, and after 8 s.
   let scrollTimer = 0;
   addEventListener('scroll', () => {
     clearTimeout(scrollTimer);
@@ -263,24 +526,49 @@ if (isTop) {
       return '';
     }
   }
+  function scrollLog(msg) {
+    if (pcfg.stats)
+      ipcRenderer.send('page:raf', `[scroll] ${location.host}: ${msg}`);
+  }
   if (navType() === 'back_forward') {
     const url = location.href;
     const want = ipcRenderer.invoke('page:scroll-get', url).catch(() => 0);
     const restore = () => want.then((y) => {
       y = Math.round(+y || 0);
-      if (y < 100 || touched || scrollY > 20 || location.href !== url)
+      const maxY = () => document.documentElement.scrollHeight - innerHeight;
+      const at = Math.round(scrollY);
+      if (y < 100 || location.href !== url)
         return;
+      if (touched)
+        return scrollLog(`not restored to ${y} px: touched while loading`);
+      if (Math.abs(at - y) <= 50)
+        return scrollLog(`at ${y} px already (Chromium)`);
+      // Somewhere else than the top or the bottom of what loaded: the page chose.
+      if (at > 20 && at < maxY() - 2)
+        return scrollLog(`not restored to ${y} px: the page put itself at ${at}`);
       const t0 = performance.now();
-      (function wait() {
-        if (touched || scrollY > 20 || location.href !== url || performance.now() - t0 > 5000)
+      let last = at, steps = 0;
+      (function step() {
+        const ms = Math.round(performance.now() - t0);
+        if (location.href !== url)
           return;
-        if (document.documentElement.scrollHeight - innerHeight >= y - 1) {
+        if (touched)
+          return scrollLog(`stopped at ${Math.round(scrollY)} of ${y} px: touched (${ms} ms)`);
+        if (scrollY < last - 300)
+          return scrollLog(`stopped: the page went back up to ${Math.round(scrollY)} (${ms} ms)`);
+        const max = maxY();
+        if (max >= y - 1) {
           scrollTo(0, y);
-          if (pcfg.stats)
-            ipcRenderer.send('page:raf', `[scroll] restored to ${y} px, ${Math.round(performance.now() - t0)} ms after loading`);
-          return;
+          return scrollLog(`restored to ${y} px, ${ms} ms after loading` + (steps ? `, ${steps} steps down` : ''));
         }
-        setTimeout(wait, 100);
+        if (ms > 8000)
+          return scrollLog(`gave up at ${Math.round(scrollY)} of ${y} px (page ${max + innerHeight} px tall)`);
+        if (max > scrollY + 50) {   // down to what has loaded, so the page loads more
+          scrollTo(0, max);
+          steps++;
+        }
+        last = Math.round(scrollY);
+        setTimeout(step, 150);
       })();
     });
     if (document.readyState === 'complete')

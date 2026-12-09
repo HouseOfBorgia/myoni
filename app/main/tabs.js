@@ -20,6 +20,19 @@ const DESKTOP_UA = desktopUA(process.versions.chrome);
 
 let nextId = 1;
 
+// Mouse events from the compositor kept from pages (Tab, before-mouse-event),
+// logged in 10 s batches.
+const dropped = {};
+let dropTimer = null;
+function reportDropped() {
+  dropTimer = null;
+  const l = Object.entries(dropped).map(([k, v]) => `${k} ${v}`).join(', ');
+  for (const k of Object.keys(dropped))
+    delete dropped[k];
+  if (l)
+    log(`mouse events from the compositor kept from pages: ${l}`);
+}
+
 class Tab {
   constructor(mgr, { url, priv }) {
     this.mgr = mgr;
@@ -137,6 +150,18 @@ class Tab {
         this.loading = false;
         changed();
       }
+    });
+    // A phone: pages get taps (Chromium makes their mouse events itself),
+    // not mouse events from the compositor. A pointer resting where the
+    // finger last was made elements under it look hovered as the page
+    // scrolled past. The wheel still passes; MYONI_MOUSE=1 lets all through.
+    wc.on('before-mouse-event', (e, m) => {
+      if (cfg.mouse || !m || m.type === 'mouseWheel')
+        return;
+      e.preventDefault();
+      dropped[m.type] = (dropped[m.type] || 0) + 1;
+      if (!dropTimer)
+        dropTimer = setTimeout(reportDropped, 10000);
     });
     wc.on('enter-html-full-screen', () => this.mgr.emit('fullscreen', this, true));
     wc.on('leave-html-full-screen', () => this.mgr.emit('fullscreen', this, false));

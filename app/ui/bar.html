@@ -10,7 +10,7 @@
 <body>
 <div id="backdrop" class="backdrop"></div>
 
-<div id="bar" class="bar">
+<div id="bar" class="bar glass">
   <button id="back" class="btn" aria-label="Back"></button>
   <div id="site" class="site" role="button" aria-label="Address">
     <span id="lock" class="lock"></span><span id="host"></span>
@@ -22,15 +22,15 @@
 </div>
 
 <div id="editor" class="editor">
-  <ul id="suggest" class="suggest"></ul>
-  <div class="editrow">
+  <ul id="suggest" class="suggest glass"></ul>
+  <div class="editrow glass">
     <input id="addr" type="text" inputmode="url" autocomplete="off" autocapitalize="off"
            spellcheck="false" placeholder="Search or enter address">
-    <button id="cancel" class="textbtn">Cancel</button>
+    <button id="cancel" class="btn" aria-label="Cancel"></button>
   </div>
 </div>
 
-<div id="find" class="findrow">
+<div id="find" class="findrow glass">
   <input id="findtext" type="search" autocomplete="off" autocapitalize="off" spellcheck="false"
          placeholder="Find in page">
   <span id="findcount" class="findcount"></span>
@@ -39,17 +39,20 @@
   <button id="findclose" class="btn" aria-label="Close find"></button>
 </div>
 
-<div id="menu" class="menu"></div>
+<div id="menu" class="menu glass">
+  <div id="menulist" class="menulist"></div>
+  <div id="menufoot" class="menufoot"></div>
+</div>
 
-<div id="panel" class="panel">
+<div id="panel" class="panel glass">
   <div class="panelhead">
+    <button id="paneldone" class="btn" aria-label="Back"></button>
     <span id="paneltitle" class="paneltitle"></span>
-    <button id="paneldone" class="textbtn">Done</button>
   </div>
   <div id="panelbody" class="panelbody"></div>
 </div>
 
-<div id="prompt" class="prompt">
+<div id="prompt" class="prompt glass">
   <div id="prompttext" class="prompttext"></div>
   <div class="promptbtns">
     <button id="promptno" class="pbtn">Block</button>
@@ -57,13 +60,17 @@
   </div>
 </div>
 
-<div id="grid" class="grid">
+<div id="grid" class="grid glass">
   <div id="cards" class="cards"></div>
   <div class="gridbar">
-    <button id="gridpriv" class="textbtn">Private</button>
+    <button id="gridpriv" class="btn" aria-label="Private tabs"></button>
     <button id="gridnew" class="btn" aria-label="New tab"></button>
-    <button id="griddone" class="textbtn">Done</button>
+    <button id="griddone" class="btn" aria-label="Back to the page"></button>
   </div>
+</div>
+
+<div id="turn" class="turn">
+  <button id="turnbtn" class="turnbtn" aria-label="Turn the video"></button>
 </div>
 
 <script src="../shared/kbdfield.js"></script>

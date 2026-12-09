@@ -15,7 +15,9 @@ export function launch(electron, appDir, out, url, extraEnv = {}, port = 9333) {
     MYONI_WINDOW: `${W}x${H}`, MYONI_ZOOM: '1', MYONI_KBD: '0', MYONI_URL: url,
     HOME: out, XDG_CONFIG_HOME: join(out, 'config'),
   }, extraEnv);
-  const child = spawn(electron, ['--ozone-platform=headless', '--touch-events=enabled',
+  // MYONI_TEST_ARGS: extra Chromium switches, space-separated
+  const extra = (process.env.MYONI_TEST_ARGS || '').split(' ').filter(Boolean);
+  const child = spawn(electron, ['--ozone-platform=headless', '--touch-events=enabled', ...extra,
     `--remote-debugging-port=${port}`, appDir], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => { log += d; });
@@ -61,6 +63,14 @@ export function connect(wsUrl) {
     close() { ws.close(); },
   };
   return c;
+}
+
+// A finger tap (Myoni keeps the compositor's mouse events from pages, so
+// test taps are touches, as on the phone).
+export async function tap(c, x, y) {
+  await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await sleep(50);
+  await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
 export async function evalIn(c, expr) {

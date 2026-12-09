@@ -87,7 +87,7 @@ function fillPanel() {
         body.append(el('div', 'empty', 'No bookmarks yet. Menu > Bookmark adds the page you are on.'));
       for (const b of list)
         body.append(row({ title: b.title || shortUrl(b.url), sub: shortUrl(b.url), onTap: () => openUrl(b.url),
-          buttons: [{ icon: 'close', label: 'Remove bookmark', go: () => { api.send('do', { a: 'unbookmark', url: b.url }); setTimeout(fillPanel, 100); } }] }));
+          buttons: [{ icon: 'delete', label: 'Remove bookmark', go: () => { api.send('do', { a: 'unbookmark', url: b.url }); setTimeout(fillPanel, 100); } }] }));
     });
   } else if (kind === 'history') {
     api.invoke('get', { what: 'history' }).then((list) => {
@@ -104,7 +104,7 @@ function fillPanel() {
             : new Date(h.last).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })));
         }
         body.append(row({ title: h.title || shortUrl(h.url), sub: shortUrl(h.url), onTap: () => openUrl(h.url),
-          buttons: [{ icon: 'close', label: 'Remove from history', go: () => { api.send('do', { a: 'forget', url: h.url }); setTimeout(fillPanel, 100); } }] }));
+          buttons: [{ icon: 'delete', label: 'Remove from history', go: () => { api.send('do', { a: 'forget', url: h.url }); setTimeout(fillPanel, 100); } }] }));
       }
     });
   } else if (kind === 'downloads') {
@@ -135,7 +135,9 @@ function fillPanel() {
       body.textContent = '';
       const set = (key, value) => { api.send('do', { a: 'set', key, value }); setTimeout(fillPanel, 100); };
       const toggle = (title, sub, key, on) => {
+        // Silica's TextSwitch: the whole row toggles, the indicator on the left
         const r = row({ title, sub, buttons: [] });
+        r.classList.add('toggle');
         const sw = el('button', 'switch' + (on ? ' on' : ''));
         sw.setAttribute('role', 'switch');
         sw.setAttribute('aria-checked', on ? 'true' : 'false');

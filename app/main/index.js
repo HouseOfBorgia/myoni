@@ -28,8 +28,7 @@ const { Store } = require('./store');
 const { Privacy } = require('./privacy');
 const { Perms } = require('./perms');
 const { Downloads } = require('./downloads');
-
-const BAR_CSS = 52;  // the bar's height in CSS px; ui/bar.css keeps the same
+const { Theme } = require('./theme');
 
 // Search engines the settings offer (%s = the words).
 const SEARCH = [
@@ -43,6 +42,12 @@ const SEARCH = [
 
 app.setName('myoni');
 const store = new Store(app.getPath('userData'));
+const theme = new Theme(cfg.zoom);
+// The bar's height in CSS px: Atlantic's toolbar, 108 Silica units (the bar
+// sets its own CSS from the same theme).
+function barCss() {
+  return Math.max(44, Math.min(100, Math.round(108 * theme.unit())));
+}
 if (!process.env.MYONI_SEARCH)
   cfg.search = store.settings.search;
 // Third-party cookies off: Chromium's own blocking too (cookies set from
@@ -50,6 +55,15 @@ if (!process.env.MYONI_SEARCH)
 // Takes effect at the next start.
 if (!store.settings.thirdPartyCookies)
   app.commandLine.appendSwitch('test-third-party-cookie-phaseout');
+// Phone scrollbars: Android's overlay ones, which take no width and show only
+// while scrolling. (The OverlayScrollbar feature does nothing on Linux any
+// more: pages had a 15 px desktop scrollbar.)
+// (Added to any blink-settings given on the command line: a second switch
+// would replace them.)
+{
+  const given = app.commandLine.getSwitchValue('blink-settings');
+  app.commandLine.appendSwitch('blink-settings', [given, 'forceAndroidOverlayScrollbar=true'].filter(Boolean).join(','));
+}
 app.enableSandbox();  // every renderer, whatever its webPreferences say
 app.userAgentFallback = mobileUA(process.versions.chrome);
 // Chromium's popup and dialog toolkits would be GTK here, which is a stand-in.
@@ -70,7 +84,58 @@ const downloads = new Downloads({ store, helper: kbd, toast: (t) => toast(t), ch
 const L = {
   full: false,       // the bar covers the window (editor, menu, tab grid)
   fullscreen: false, // a page is in HTML fullscreen (video)
+  placed: '',        // the bar's place last sent to it (placeBar)
+  turn: 0,           // the fullscreen video's picture turned by (0, 90, 270)
+  turnShown: false,  // the turn button shown over the fullscreen page
+  turnTimer: null,
 };
+
+// ---- the button that turns a fullscreen video's picture (preload/page.js
+// does the turning). In fullscreen the bar's view shrinks to the button, a
+// disc at the top left, for 3 s after entering and after each touch: a page
+// can't show it itself (Chromium makes all outside the fullscreen element
+// inert). The angle goes to every frame: the one with a fullscreen video
+// turns it.
+const TURN_CSS = 52, TURN_MARGIN = 16;
+function sendTurn(t) {
+  if (!t || t.wc.isDestroyed())
+    return;
+  for (const f of t.wc.mainFrame.framesInSubtree) {
+    try {
+      f.send('page:turn', L.turn);
+    } catch (e) { /* frame gone */ }
+  }
+}
+function showTurn() {
+  if (!L.fullscreen)
+    return;
+  clearTimeout(L.turnTimer);
+  if (!L.turnShown) {
+    L.turnShown = true;
+    layout();
+  }
+  uiSend('turn', { angle: L.turn, shown: true });
+  L.turnTimer = setTimeout(() => {
+    uiSend('turn', { angle: L.turn, shown: false });   // fades out
+    L.turnTimer = setTimeout(() => {
+      L.turnShown = false;
+      layout();
+    }, 300);
+  }, 3000);
+}
+function endTurn() {
+  clearTimeout(L.turnTimer);
+  L.turn = 0;
+  L.turnShown = false;
+  uiSend('turn', null);
+}
+
+// A new ambience: new colours and glass for the bar.
+theme.on('changed', () => {
+  uiSend('theme', themeForUi());
+  L.placed = '';
+  layout();
+});
 
 // ------------------------------------------------------------------ layout
 
@@ -87,22 +152,48 @@ function layout() {
     log(`window ${sizeNow} at ${JSON.stringify(win.getBounds())}; screen ${d.bounds.width}x${d.bounds.height} ` +
         `work area ${JSON.stringify(d.workArea)} scale ${d.scaleFactor}`);
   }
-  const barH = Math.min(H, Math.round(BAR_CSS * cfg.zoom));
+  const barH = Math.min(H, Math.round(barCss() * cfg.zoom));
   const pageH = L.fullscreen ? H : Math.max(1, H - barH);
   tabs.active.view.setBounds({ x: 0, y: 0, width: W, height: pageH });
   if (L.fullscreen) {
-    bar.setVisible(false);
+    if (L.turnShown) {
+      const z = cfg.zoom, s = Math.round(TURN_CSS * z), m = Math.round(TURN_MARGIN * z);
+      bar.setBounds({ x: m, y: m, width: s, height: s });
+      bar.setVisible(true);
+    } else {
+      bar.setVisible(false);
+    }
     return;
   }
   bar.setVisible(true);
-  if (L.full)
-    bar.setBounds({ x: 0, y: 0, width: W, height: H });
-  else
-    bar.setBounds({ x: 0, y: H - barH, width: W, height: barH });
+  const top = L.full ? 0 : H - barH;
+  bar.setBounds({ x: 0, y: top, width: W, height: H - top });
+  placeBar(H, top);
+}
+
+// Where the bar's view is on the screen, in its CSS px: its glass samples
+// the wallpaper there. The window's own place isn't known on Wayland; it
+// ends at the screen's bottom edge, give or take the rounded corners.
+function placeBar(H, top) {
+  const b = screen.getPrimaryDisplay().bounds;
+  const { width: W } = win.getContentBounds();
+  // (a screen smaller than the window: a PC test run's 1x1 headless screen)
+  const d = { width: Math.max(b.width, W), height: Math.max(b.height, H) };
+  const z = cfg.zoom;
+  const p = { top: Math.round((d.height - H + top) / z), w: Math.round(d.width / z), h: Math.round(d.height / z) };
+  const k = JSON.stringify(p);
+  if (k !== L.placed) {
+    L.placed = k;
+    uiSend('place', p);
+  }
+}
+
+function themeForUi() {
+  return Object.assign(theme.forUi(), { barH: barCss() });
 }
 
 function pageCfg() {
-  return { stats: cfg.stats };
+  return { stats: cfg.stats, hl: theme.colors.highlightColor, hlbg: theme.colors.highlightBackgroundColor };
 }
 
 // Back/forward state and the swipe setting, for the page's swipe gesture.
@@ -191,6 +282,10 @@ function activePage(e) {
 function setupIpc() {
   // ---- from web pages (preload/page.js)
   ipcMain.handle('page:cfg', () => pageCfg());
+  // A theme icon's coverage, for the page's own controls (the rotate button).
+  ipcMain.on('page:icon', (e, name) => {
+    e.returnValue = typeof name === 'string' ? theme.alpha(name) : null;
+  });
   ipcMain.on('page:kbd', (e, d) => {
     const t = activePage(e);
     if (!t || !d || typeof d !== 'object')
@@ -215,6 +310,10 @@ function setupIpc() {
       closed: () => { try { frame.send('kbd:closed'); } catch (err) { /* frame gone */ } },
     }, d, 'the page');
   });
+  ipcMain.on('page:fs-touch', (e) => {
+    if (L.fullscreen && tabs.active && tabs.byWebContents(e.sender) === tabs.active)
+      showTurn();
+  });
   ipcMain.on('page:swipe', (e, d) => {
     const t = activePage(e);
     if (!t || !d || e.senderFrame !== e.sender.mainFrame || !store.settings.swipeNav)
@@ -226,7 +325,7 @@ function setupIpc() {
       h.goForward();
   });
   ipcMain.on('page:raf', (e, line) => {
-    if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll)\] /.test(line))
+    if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe)\] /.test(line))
       process.stderr.write(line.slice(0, 400) + '\n');
   });
   // Scroll offsets per history entry (page.src.js): Back reloads the page
@@ -333,6 +432,7 @@ function setupIpc() {
       case 'downloads': return downloads.list();
       case 'settings': return settingsView();
       case 'perms': return perms.list();
+      case 'theme': L.placed = ''; setImmediate(layout); return themeForUi();
     }
     return null;
   });
@@ -408,6 +508,13 @@ function setupIpc() {
         }
         break;
       }
+      case 'turn':            // the fullscreen video's picture, a quarter on
+        if (L.fullscreen) {
+          L.turn = { 0: 90, 90: 270, 270: 0 }[L.turn] || 0;
+          sendTurn(t);
+          showTurn();
+        }
+        break;
     }
   });
   ipcMain.on('bar:menu', (e, d) => {
@@ -536,8 +643,11 @@ function createWindow() {
       return;
     L.fullscreen = on;
     log(`fullscreen ${on ? 'on' : 'off'}`);
+    endTurn();
     layout();
     pushState();
+    if (on)
+      showTurn();
   });
 
   win.on('resize', layout);
@@ -568,6 +678,7 @@ app.on('before-quit', (e) => {
     return;
   quitting = true;
   e.preventDefault();
+  theme.stop();
   if (tabs)
     tabs.saveNow();
   const s = session.defaultSession;

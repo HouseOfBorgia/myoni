@@ -9,7 +9,7 @@
 import http from 'node:http';
 import { writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { sleep, launch, targets, connect, evalIn, stepper } from './cdp.mjs';
+import { sleep, launch, targets, connect, evalIn, stepper, tap } from './cdp.mjs';
 
 const [electron, appDir, out] = process.argv.slice(2);
 const SIZE = 4 * 1024 * 1024, CUT = 1536 * 1024;
@@ -49,8 +49,22 @@ const server = http.createServer((req, res) => {
       '<a id="l" href="/b" style="position:fixed;top:0;left:0;padding:20px;background:#ff0">to Beta</a><div id="box"></div><script>' +
       'addEventListener("load",()=>setTimeout(()=>{for(let i=0;i<80;i++){const d=document.createElement("div");' +
       'd.style.height="100px";d.textContent="row "+i;box.append(d)}},800))</script></body>');
+  // A feed that loads 20 more rows (2000 px) when the bottom comes near, as Reddit's does.
+  if (u.pathname === '/feed')
+    return html('<title>Feed</title><body style="margin:0;font:18px sans-serif">' +
+      '<a id="l" href="/b" style="position:fixed;top:0;left:0;padding:20px;background:#ff0">to Beta</a><div id="box"></div><script>' +
+      'let n=0,busy=false;function more(){busy=true;setTimeout(()=>{for(let i=0;i<20;i++){const d=document.createElement("div");' +
+      'd.style.height="100px";d.textContent="post "+(n++);box.append(d)}busy=false},200)}' +
+      'addEventListener("load",more);addEventListener("scroll",()=>{if(!busy&&scrollY+innerHeight>document.documentElement.scrollHeight-300)more()})' +
+      '</script></body>');
+  // Like YouTube's watch page: a container that stops and prevents every
+  // touchmove, while nothing slides.
+  if (u.pathname === '/stop')
+    return html('<title>Stop</title><body style="margin:0;font:18px sans-serif"><div id="w" style="height:1600px">below the player</div><script>' +
+      'w.addEventListener("touchmove",e=>{e.stopPropagation();e.preventDefault()},{passive:false})</script></body>');
   if (u.pathname === '/b')
-    return html('<title>Beta page</title><body style="font:18px sans-serif;padding:12px;height:1400px">Beta</body>');
+    return html('<title>Beta page</title><body style="font:18px sans-serif;padding:12px;height:1400px">Beta ' +
+      '<a id="s" href="/stop" style="display:inline-block;padding:10px">to Stop</a></body>');
   if (u.pathname === '/geo')
     return html('<title>Where</title><body style="font:18px sans-serif;padding:12px"><p id=r>asking</p><script>' +
       'navigator.geolocation.getCurrentPosition(()=>r.textContent="got",e=>r.textContent="error "+e.code)</script></body>');
@@ -141,8 +155,7 @@ try {
   // A real tap: entries added without a user gesture are skipped by Back.
   const r = await evalIn(pageC, `(() => { const b = document.querySelector('a').getBoundingClientRect();
     return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await pageC.send('Input.dispatchMouseEvent', { type, x: r[0], y: r[1], button: 'left', clickCount: 1 });
+  await tap(pageC, r[0], r[1]);
   await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Beta page');
   await sleep(600);
   const touch = (type, x, y) => pageC.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -166,8 +179,7 @@ try {
   const c = await evalIn(pageC, `(() => { const e = document.getElementById('c'); e.scrollIntoView({ block: 'center' });
     const b = e.getBoundingClientRect();
     return [b.left + 10, b.top + b.height / 2]; })()`);
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await pageC.send('Input.dispatchMouseEvent', { type, x: c[0], y: c[1], button: 'left', clickCount: 1 });
+  await tap(pageC, c[0], c[1]);
   await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Carousel');
   await sleep(600);
   const swipeAt = async (y) => {
@@ -189,8 +201,7 @@ try {
   await waitFor(async () => (await evalIn(pageC, 'document.querySelectorAll("#box div").length')) === 80);
   await evalIn(pageC, 'scrollTo(0, 3000)');
   await sleep(500);
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await pageC.send('Input.dispatchMouseEvent', { type, x: 40, y: 30, button: 'left', clickCount: 1 });
+  await tap(pageC, 40, 30);
   await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Beta page');
   await sleep(300);
   await bar(`nav('back')`);
@@ -202,6 +213,39 @@ try {
     return v === 3000;
   }, 4000);
   check('Back restores the scroll position on a late page', ys[ys.length - 1] === 3000, ys.join(' -> '));
+
+  // ---- Back to a feed that only grows as you scroll: 6000 px down needs 3 more loads
+  await evalIn(pageC, `location.href = '/feed'`);
+  await waitFor(async () => (await evalIn(pageC, 'document.querySelectorAll("#box div").length')) >= 20);
+  for (let i = 0; i < 6 && (await evalIn(pageC, 'document.documentElement.scrollHeight')) < 7500; i++) {
+    await evalIn(pageC, 'scrollTo(0, document.documentElement.scrollHeight)');
+    await sleep(500);
+  }
+  await evalIn(pageC, 'scrollTo(0, 6000)');
+  await sleep(500);
+  await tap(pageC, 40, 30);
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Beta page');
+  await sleep(300);
+  await bar(`nav('back')`);
+  const fy = [];
+  await waitFor(async () => {
+    const v = await evalIn(pageC, 'document.title === "Feed" ? Math.round(scrollY) : -1');
+    if (fy[fy.length - 1] !== v)
+      fy.push(v);
+    return v === 6000;
+  }, 6000);
+  check('Back restores the position in a growing feed', fy[fy.length - 1] === 6000, fy.join(' -> '));
+
+  // ---- a swipe on a page that stops and prevents its touchmoves (YouTube): back
+  // (real taps: Back skips entries left by script without a user gesture)
+  await tap(pageC, 40, 30);
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Beta page');
+  await sleep(500);
+  const sl = await evalIn(pageC, `(() => { const b = document.getElementById('s').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+  await tap(pageC, sl[0], sl[1]);
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Stop');
+  await sleep(800);
+  check('swipe back where the page prevents its moves', (await swipeAt(400)) === 'Beta page');
 
   // ---- history and bookmark suggestions in the address editor
   await bar(`$('site').click()`);

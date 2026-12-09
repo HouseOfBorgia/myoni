@@ -40,7 +40,6 @@ export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 # the input region on Wayland), page zoom 2.5x instead: pages lay out 413 CSS
 # px wide. GTK is a stand-in: Chromium's fallback toolkit instead.
 FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
-FEATURES="OverlayScrollbar"
 GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
 PIN="" WL=""
 _ifs=$IFS; IFS=+; set -f; set -- $ARM; set +f; IFS=$_ifs
@@ -64,7 +63,6 @@ for a in "$@"; do
     *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v)"; exit 1 ;;
   esac
 done
-FLAGS="$FLAGS --enable-features=$FEATURES"
 
 # Every 10 s: CPU ticks (100/s) and RSS of each process, by type.
 # Once at 20 s: is each process sandboxed (own pid/user namespace, seccomp)?
@@ -101,6 +99,18 @@ report() {
     grep '^\[media\]\|^\[scroll\]' "$L" | awk '
       { k = $0; gsub(/t=[0-9.]+ /, "", k); gsub(/frames=[0-9]+ dropped=[0-9]+/, "", k)
         if (k != last || ++n % 15 == 0) { print; n = 0 } last = k }' | cut -c1-400 | head -40
+  fi
+  if grep -q 'theme:' "$L"; then
+    echo "-- Sailfish theme as Myoni read it (dconf; sizes and colours of the bar)"
+    grep 'theme:' "$L" | sed 's/^\[myoni\] t=[0-9.]* theme: //' | cut -c1-700 | head -8
+  fi
+  if grep -q 'kept from pages' "$L"; then
+    echo "-- mouse events from the compositor (kept from pages; touch only)"
+    grep 'kept from pages' "$L" | sed 's/.*kept from pages: //' | head -5
+  fi
+  if grep -q '^\[swipe\]' "$L"; then
+    echo "-- swipe gestures (sideways moves only)"
+    grep '^\[swipe\]' "$L" | cut -c1-260 | head -50
   fi
   echo "-- page animation frames ([raf], 2 s windows; scrolling = scroll position changed)"
   grep '^\[raf\]' "$L" | awk '

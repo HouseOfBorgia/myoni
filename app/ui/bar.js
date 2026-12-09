@@ -7,6 +7,11 @@
 // permission: panels.js). The main process sizes the view from our 'size'
 // messages and sends 'state' whenever the shown tab changes. Everything goes
 // through window.myoni (preload/bar.js).
+//
+// The look is Silica's (bar.css): the theme's icons, colours and wallpaper
+// come from main/theme.js ('theme'), and where this view sits on the screen
+// ('place') lines its glass up with the wallpaper. In fullscreen the view
+// is only the button that turns the video's picture ('turn').
 'use strict';
 
 const api = window.myoni;
@@ -40,9 +45,82 @@ const ICONS = {
   globe: '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2.5 2.5 2.5 12.5 0 15M12 4.5c-2.5 2.5-2.5 12.5 0 15"/>',
 };
 
+// Myoni's icon names: the theme's icon for each (main/theme.js sends them).
+const THEME_ICON = {
+  back: 'icon-m-back', forward: 'icon-m-forward', reload: 'icon-m-refresh', stop: 'icon-m-reset',
+  tabs: 'icon-m-tabs', menu: 'icon-m-menu', lock: 'icon-s-outline-secure', warn: 'icon-s-warning',
+  plus: 'icon-m-add', newtab: 'icon-m-tab-new', close: 'icon-m-clear', closetab: 'icon-m-tab-close',
+  cancel: 'icon-m-cancel', copy: 'icon-m-link', desktop: 'icon-m-computer', mobile: 'icon-m-phone',
+  mask: 'icon-m-incognito-new', priv: 'icon-m-incognito', privOn: 'icon-m-incognito-selected',
+  power: 'icon-m-dismiss', star: 'icon-m-favorite', starOn: 'icon-m-favorite-selected',
+  find: 'icon-m-search-on-page', books: 'icon-m-favorite', clock: 'icon-m-history',
+  down: 'icon-m-downloads', gear: 'icon-m-setting', up: 'icon-m-up', dn: 'icon-m-down',
+  globe: 'icon-m-website', search: 'icon-m-search', delete: 'icon-m-delete', turn: 'icon-m-rotate-right',
+};
+const DRAWN_AS = { newtab: 'plus', closetab: 'close', cancel: 'close', priv: 'mask', privOn: 'mask',
+                   delete: 'close', search: 'find', turn: 'reload' };
+let themeIcons = {};
+
+// An icon as HTML: the theme's (a mask in the text colour, bar.css .ic),
+// else a drawn one. Small ones (icon-s-*) get the small size.
 function svg(name) {
-  return `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  const t = THEME_ICON[name];
+  if (t && themeIcons[t])
+    return `<span class="ic ic-${t}${t.startsWith('icon-s-') ? ' s' : ''}" aria-hidden="true"></span>`;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS[DRAWN_AS[name]] || ''}</svg>`;
 }
+
+// ------------------------------------------------------------- theme
+
+let lightScheme = false;
+let turnOn = false;
+const iconSheet = new CSSStyleSheet();
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, iconSheet];
+
+function applyTheme(t) {
+  if (!t || typeof t !== 'object')
+    return;
+  const r = document.documentElement.style;
+  if (t.unit > 0)
+    r.setProperty('--u', `${t.unit}px`);
+  if (t.dev > 0)
+    r.setProperty('--dev', `${t.dev}px`);
+  if (t.barH > 0)
+    r.setProperty('--bar-h', `${t.barH}px`);
+  const c = t.colors || {};
+  for (const [k, v] of [['--primary', c.primaryColor], ['--secondary', c.secondaryColor], ['--hl', c.highlightColor],
+                        ['--hl2', c.secondaryHighlightColor], ['--hlbg', c.highlightBackgroundColor],
+                        ['--dimmer', c.highlightDimmerColor]])
+    if (typeof v === 'string' && v)
+      r.setProperty(k, v);
+  if (t.wallpaper)
+    r.setProperty('--wall', `url("${t.wallpaper}")`);
+  else
+    r.removeProperty('--wall');
+  r.setProperty('--tex', t.texture ? `url("${t.texture}") repeat` : 'none');
+  lightScheme = !!t.light;
+  themeIcons = t.icons && typeof t.icons === 'object' ? t.icons : {};
+  iconSheet.replaceSync(Object.entries(themeIcons)
+    .filter(([n, u]) => /^icon-[a-z0-9-]+$/.test(n) && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(u))
+    .map(([n, u]) => `.ic-${n}{--m:url("${u}")}`).join('\n'));
+  staticIcons();
+  render();
+  if (mode === 'menu')
+    buildMenu();
+  if (mode === 'grid')
+    refreshGrid();
+}
+api.invoke('get', { what: 'theme' }).then(applyTheme).catch(() => {});
+api.on('theme', applyTheme);
+// Where this view is on the screen: its glass samples the wallpaper there.
+api.on('place', (p) => {
+  if (!p)
+    return;
+  const r = document.documentElement.style;
+  r.setProperty('--view-top', `${p.top | 0}px`);
+  r.setProperty('--scr-w', `${p.w | 0}px`);
+  r.setProperty('--scr-h', `${p.h | 0}px`);
+});
 
 let st = null;          // the last state from the main process
 let mode = 'bar';
@@ -74,6 +152,9 @@ function render() {
   const b = document.body;
   const a = st && st.active;
   b.className = [
+    lightScheme ? 'light' : '',
+    st && st.fullscreen ? 'fs' : '',
+    turnOn ? 'turnon' : '',
     FULL.has(mode) ? 'full' : '',
     mode === 'editor' ? 'editing' : '',
     mode === 'menu' ? 'menuopen' : '',
@@ -107,10 +188,21 @@ function nav(a) {
   api.send('nav', { a });
 }
 
-$('back').innerHTML = svg('back');
-$('tabsbtn').insertAdjacentHTML('afterbegin', svg('tabs'));
-$('menubtn').innerHTML = svg('menu');
-$('gridnew').innerHTML = svg('plus');
+// The icons that don't change with the state (again when the theme comes).
+function staticIcons() {
+  $('back').innerHTML = svg('back');
+  $('tabsbtn').innerHTML = svg('tabs') + '<span id="count"></span>';
+  $('menubtn').innerHTML = svg('menu');
+  $('gridnew').innerHTML = svg('newtab');
+  $('griddone').innerHTML = svg('back');
+  $('cancel').innerHTML = svg('cancel');
+  $('findprev').innerHTML = svg('up');
+  $('findnext').innerHTML = svg('dn');
+  $('findclose').innerHTML = svg('cancel');
+  $('paneldone').innerHTML = svg('back');
+  $('turnbtn').innerHTML = svg('turn');
+}
+staticIcons();
 
 $('back').addEventListener('click', () => nav('back'));
 $('reload').addEventListener('click', () => nav(st && st.active.loading ? 'stop' : 'reload'));
@@ -160,6 +252,13 @@ api.on('toast', (text) => {
   $('lock').innerHTML = '';
   toastTimer = setTimeout(() => { toastTimer = null; render(); }, 1800);
 });
+
+// Fullscreen: the view is the turn button, shown for a while after each touch.
+api.on('turn', (t) => {
+  turnOn = !!(t && t.shown);
+  render();
+});
+$('turnbtn').addEventListener('click', () => api.send('do', { a: 'turn' }));
 
 api.on('open', (what) => {
   if (what === 'editor')
@@ -222,31 +321,38 @@ function suggest() {
     return;
   const items = [];
   if (looksLikeAddress(q))
-    items.push({ kind: 'Go to', text: q, go: () => api.send('nav', { a: 'go', url: q }) });
+    items.push({ kind: 'Go to', icon: 'globe', text: q, go: () => api.send('nav', { a: 'go', url: q }) });
   for (const r of stored.slice(0, 5))
-    items.push({ kind: r.bookmark ? 'Bookmark' : 'History', text: r.title || r.url, sub: r.url,
+    items.push({ kind: r.bookmark ? 'Bookmark' : 'History', icon: r.bookmark ? 'books' : 'clock', text: r.title || r.url, sub: r.url,
                  go: () => api.send('do', { a: 'open', url: r.url }) });
-  items.push({ kind: 'Search', text: q, go: () => api.send('nav', { a: 'go', url: q, search: true }) });
+  items.push({ kind: 'Search', icon: 'search', text: q, go: () => api.send('nav', { a: 'go', url: q, search: true }) });
   const lq = q.toLowerCase();
   for (const t of tabList) {
     if (t.active || items.length >= 7)
       continue;
     if ((t.title || '').toLowerCase().includes(lq) || (t.url || '').toLowerCase().includes(lq))
-      items.push({ kind: 'Switch to tab', text: t.title || t.url, go: () => api.send('tab', { a: 'activate', id: t.id }) });
+      items.push({ kind: 'Switch to tab', icon: 'tabs', text: t.title || t.url, go: () => api.send('tab', { a: 'activate', id: t.id }) });
   }
   // The field sits at the bottom: the best match goes nearest to it.
   for (const it of items.reverse()) {
     const li = document.createElement('li');
+    li.innerHTML = svg(it.icon);
+    const txt = document.createElement('span');
+    txt.className = 'txt';
     const k = document.createElement('span');
-    k.className = 'kind';
-    k.textContent = it.kind;
-    li.append(k, document.createTextNode(it.text));
+    k.className = 'vh';
+    k.textContent = it.kind + ' ';
+    const title = document.createElement('span');
+    title.className = 'title';
+    title.textContent = it.text;
+    txt.append(k, title);
     if (it.sub && it.sub !== it.text) {
       const u = document.createElement('span');
       u.className = 'sub';
       u.textContent = it.sub.replace(/^https?:\/\/(www\.)?/, '');
-      li.append(u);
+      txt.append(u);
     }
+    li.append(txt);
     li.addEventListener('click', () => { it.go(); setMode('bar'); });
     ul.append(li);
   }
@@ -268,40 +374,72 @@ $('cancel').addEventListener('click', () => setMode('bar'));
 
 // ------------------------------------------------------------- menu
 
-function menuItems() {
+// Atlantic's pop-up menu: groups of rows (the page's, tabs, the library,
+// which is nearest the thumb), over a row of icon buttons.
+function menuGroups() {
   const a = st.active;
   const web = !!a.host;
   return [
+    [
+      { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
+        on: web, go: () => api.send('menu', { a: 'desktop' }) },
+      { icon: 'find', label: 'Find in page', on: web, go: openFind },
+      { icon: 'copy', label: 'Copy link', on: web, go: () => api.send('menu', { a: 'copy' }) },
+    ],
+    [
+      { icon: 'mask', label: 'Private tab', go: () => api.send('tab', { a: 'newPrivate' }) },
+    ],
+    [
+      { icon: 'books', label: 'Bookmarks', go: () => openPanel('bookmarks') },
+      { icon: 'clock', label: 'History', go: () => openPanel('history') },
+      { icon: 'down', label: 'Downloads', go: () => openPanel('downloads') },
+      { icon: 'gear', label: 'Settings', go: () => openPanel('settings') },
+      { icon: 'power', label: 'Quit', go: () => api.send('menu', { a: 'quit' }) },
+    ],
+  ];
+}
+function menuFooter() {
+  const a = st.active;
+  const web = !!a.host;
+  return [
+    { icon: 'newtab', label: 'New tab', go: () => api.send('tab', { a: 'new' }) },
+    { icon: 'closetab', label: 'Close tab', go: () => api.send('tab', { a: 'close' }) },
     { icon: 'forward', label: 'Forward', on: a.canFwd, go: () => nav('forward') },
     { icon: a.bookmarked ? 'starOn' : 'star', label: a.bookmarked ? 'Bookmarked' : 'Bookmark',
       on: web && !a.priv, go: () => api.send('do', { a: 'bookmark' }) },
-    { icon: 'find', label: 'Find in page', on: web, go: openFind },
-    { icon: 'copy', label: 'Copy link', on: web, go: () => api.send('menu', { a: 'copy' }) },
-    { icon: 'books', label: 'Bookmarks', go: () => openPanel('bookmarks') },
-    { icon: 'clock', label: 'History', go: () => openPanel('history') },
-    { icon: 'down', label: 'Downloads', go: () => openPanel('downloads') },
-    { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
-      on: web, go: () => api.send('menu', { a: 'desktop' }) },
-    { icon: 'plus', label: 'New tab', go: () => api.send('tab', { a: 'new' }) },
-    { icon: 'mask', label: 'Private tab', go: () => api.send('tab', { a: 'newPrivate' }) },
-    { icon: 'close', label: 'Close tab', go: () => api.send('tab', { a: 'close' }) },
-    { icon: 'gear', label: 'Settings', go: () => openPanel('settings') },
-    { icon: 'power', label: 'Quit', go: () => api.send('menu', { a: 'quit' }) },
   ];
 }
 
+function menuButton(it, labelled) {
+  const b = document.createElement('button');
+  b.innerHTML = svg(it.icon);
+  const l = document.createElement('span');
+  if (!labelled)
+    l.className = 'vh';
+  l.textContent = it.label;
+  b.append(l);
+  if (!labelled)
+    b.setAttribute('aria-label', it.label);
+  b.disabled = it.on === false;
+  // The item's own mode (find, a panel) replaces the menu; others close it.
+  b.addEventListener('click', () => { setMode('bar'); it.go(); });
+  return b;
+}
+
 function buildMenu() {
-  const m = $('menu');
-  m.textContent = '';
-  for (const it of menuItems()) {
-    const b = document.createElement('button');
-    b.innerHTML = svg(it.icon);
-    b.append(document.createTextNode(it.label));
-    b.disabled = it.on === false;
-    // The item's own mode (find, a panel) replaces the menu; others close it.
-    b.addEventListener('click', () => { setMode('bar'); it.go(); });
-    m.append(b);
+  const list = $('menulist');
+  const foot = $('menufoot');
+  list.textContent = '';
+  foot.textContent = '';
+  for (const g of menuGroups()) {
+    const box = document.createElement('div');
+    box.className = 'menugroup';
+    for (const it of g)
+      box.append(menuButton(it, true));
+    list.append(box);
   }
+  for (const it of menuFooter())
+    foot.append(menuButton(it, false));
 }
 
 // ------------------------------------------------------------- find in page
@@ -338,9 +476,6 @@ function find(next, back) {
   api.send('do', { a: 'find', text: t, next, back });
 }
 
-$('findprev').innerHTML = svg('up');
-$('findnext').innerHTML = svg('dn');
-$('findclose').innerHTML = svg('close');
 $('findtext').addEventListener('input', () => find(false, false));
 $('findtext').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
@@ -367,6 +502,7 @@ function openGrid() {
 }
 
 function refreshGrid() {
+  $('gridpriv').innerHTML = svg(gridPriv ? 'privOn' : 'priv');
   api.invoke('tabs').then((list) => {
     tabList = list;
     const box = $('cards');

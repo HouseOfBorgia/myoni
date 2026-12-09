@@ -28,6 +28,7 @@ const cfg = {
   verbose: envb('MYONI_VERBOSE', false),
   window: env('MYONI_WINDOW', ''),                 // WxH, for runs on a PC
   search: env('MYONI_SEARCH', 'https://duckduckgo.com/?q=%s'),
+  mouse: envb('MYONI_MOUSE', false),               // let real mouse events reach pages
 };
 
 // Pages see a phone. The Android token gets the mobile layouts Chromium's

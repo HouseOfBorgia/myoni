@@ -7,6 +7,15 @@
 // Electron allows one handler per webRequest event, so this file owns them
 // and calls Ghostery's from its own.
 //
+// Scriptlets (small scripts from the lists that change a page's own code,
+// such as taking the ads out of YouTube's video data) must run before the
+// page's scripts, as uBlock Origin runs them. Ghostery's Electron part
+// runs them late, after a message round trip, and on YouTube that broke
+// the player (black, or no player, when a video was opened from within
+// YouTube). So the page preload asks for them synchronously at document
+// start (page:scriptlets) and runs them in the page's world; Ghostery's
+// own preload still asks for the element-hiding CSS.
+//
 // The filter engine ships with the app, compiled on the PC at build time
 // (tools/adblock-engine.mjs -> resources/app/adblock.bin), so the phone only
 // loads it. A copy in <userData>/adblock.bin is refreshed in a worker thread
@@ -52,6 +61,7 @@ class Privacy {
     this.blocked = new Map();  // webContents id -> count on the current page
     this.cachePath = path.join(app.getPath('userData'), 'adblock.bin');
     this.ipcReady = false;
+    this.scriptCache = new Map();  // host name -> scriptlets
   }
 
   // ---- the filter engine
@@ -64,6 +74,7 @@ class Privacy {
       try {
         const buf = fs.readFileSync(p);
         this.blocker = ghostery.ElectronBlocker.deserialize(new Uint8Array(buf));
+        this.scriptCache.clear();
         const age = Date.now() - fs.statSync(p).mtimeMs;
         log(`ad blocker: ${path.basename(path.dirname(p))}/${path.basename(p)} loaded in ` +
             `${Date.now() - t0} ms (${Math.round(buf.length / 1024)} kB, ${Math.round(age / 86400000)} days old)`);
@@ -88,6 +99,7 @@ class Privacy {
         log(`ad blocker: lists refreshed (${m.filters} filters, ${m.ms} ms)`);
         try {
           this.blocker = ghostery.ElectronBlocker.deserialize(new Uint8Array(fs.readFileSync(this.cachePath)));
+          this.scriptCache.clear();
         } catch (e) {
           log(`ad blocker: new engine unreadable: ${e.message}`);
         }
@@ -114,8 +126,8 @@ class Privacy {
       s.registerPreloadScript({ type: 'frame', filePath: require.resolve('@ghostery/adblocker-electron-preload') });
       if (!this.ipcReady) {
         this.ipcReady = true;
-        ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (e, url, msg) =>
-          this.on() ? this.blocker.onInjectCosmeticFilters(e, url, msg) : undefined);
+        ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (e, url, msg) => this.cosmetics(e, url, msg));
+        ipcMain.on('page:scriptlets', (e, url) => { e.returnValue = this.scriptlets(url); });
         ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', () =>
           this.on() ? this.blocker.config.enableMutationObserver : false);
       }
@@ -172,6 +184,51 @@ class Privacy {
       else
         done({});
     });
+  }
+
+  // Element hiding for Ghostery's preload: its onInjectCosmeticFilters
+  // without the scriptlets (those come from scriptlets() at document start).
+  cosmetics(e, url, msg) {
+    if (!this.on() || typeof url !== 'string')
+      return;
+    const p = tldts ? tldts.parse(url) : { hostname: '', domain: '' };
+    const first = msg === undefined;  // later calls bring the page's classes, ids, links
+    const { active, styles } = this.blocker.getCosmeticsFilters({
+      domain: p.domain || '', hostname: p.hostname || '', url,
+      classes: msg && msg.classes, hrefs: msg && msg.hrefs, ids: msg && msg.ids,
+      getBaseRules: first, getInjectionRules: false, getExtendedRules: false,
+      getRulesFromHostname: first, getRulesFromDOM: !first,
+      callerContext: { frameId: e.frameId, processId: e.processId, lifecycle: msg && msg.lifecycle },
+    });
+    if (active !== false && styles.length > 0)
+      e.sender.insertCSS(styles, { cssOrigin: 'user' });
+  }
+
+  // The scriptlets for a frame's address (the page preload, synchronously).
+  scriptlets(url) {
+    if (!this.on() || typeof url !== 'string' || !/^https?:/i.test(url))
+      return [];
+    const p = tldts ? tldts.parse(url) : null;
+    const host = (p && p.hostname) || '';
+    if (!host)
+      return [];
+    let l = this.scriptCache.get(host);
+    if (!l) {
+      try {
+        l = this.blocker.getCosmeticsFilters({
+          domain: p.domain || '', hostname: host, url,
+          getBaseRules: false, getInjectionRules: true, getExtendedRules: false,
+          getRulesFromHostname: true, getRulesFromDOM: false,
+        }).scripts || [];
+      } catch (err) {
+        log(`ad blocker: scriptlets for ${host} failed: ${err.message}`);
+        l = [];
+      }
+      this.scriptCache.set(host, l);
+      if (this.scriptCache.size > 40)
+        this.scriptCache.delete(this.scriptCache.keys().next().value);
+    }
+    return l;
   }
 
   // A request to another site than the tab's page (subresources and frames).

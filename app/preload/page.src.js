@@ -3,8 +3,9 @@
 // page.src.js by tools/gen-preload.py, which inlines the include below.
 //   - keyboard: shared/kbdfield.js reports the focused text field; typed text
 //     comes back as kbd:apply (to the frame that reported focus);
-//   - top frame only: swipe for back/forward, frame timing when stats are
-//     on ([raf] lines), and a phone's navigator.userAgentData for page scripts.
+//   - top frame only: swipe for back/forward, the scroll position after
+//     Back, frame timing and media state when stats are on ([raf] and
+//     [media] lines), and a phone's navigator.userAgentData for page scripts.
 'use strict';
 
 const { ipcRenderer, contextBridge } = require('electron');
@@ -54,7 +55,12 @@ if (isTop) {
   // site's when the site uses it: carousels calling preventDefault, elements
   // whose touch-action leaves out pan-x (maps, sliders), sideways scrollers,
   // fields, video, canvas, iframes, YouTube's progress bar; also a zoomed-in
-  // page, a text selection, two fingers. The arrow is drawn here, in a closed
+  // page, a text selection, two fingers. Chromium adds a case WebKit didn't
+  // have: once a touch has started scrolling, a carousel's later
+  // preventDefault is ignored, so nothing says it took the swipe. Hence
+  // Myoni also watches the elements under the finger: if one of them moves
+  // sideways during the swipe, or within 150 ms of the finger lifting (a
+  // carousel sliding to its next card), the swipe is the site's. The arrow is drawn here, in a closed
   // shadow root, so following the finger costs no IPC.
   const nav = { back: false, fwd: false, swipe: true };
   ipcRenderer.on('page:nav', (e, n) => {
@@ -65,14 +71,22 @@ if (isTop) {
                '[role=slider],[role=scrollbar],yt-progress-bar,.ytp-progress-bar,.ytPlayerProgressBarDragContainer';
   let g = null;
   let arrow = null;
-  function blocked(t) {
-    if (t && t.nodeType !== 1)
-      t = t.parentElement;
-    if (!t)
+  // The elements under the finger, innermost first, through open shadow roots.
+  function under(e) {
+    const p = (e.composedPath ? e.composedPath() : []).filter((n) => n && n.nodeType === 1);
+    if (p.length)
+      return p;
+    const l = [];
+    for (let el = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement); el; el = el.parentElement)
+      l.push(el);
+    return l;
+  }
+  function blocked(path) {
+    if (!path.length)
       return true;
-    if (t.closest(SKIP))
-      return true;
-    for (let el = t; el && el.nodeType === 1; el = el.parentElement) {
+    for (const el of path) {
+      if (el.matches(SKIP))
+        return true;
       const cs = getComputedStyle(el);
       const ta = cs.touchAction;
       // touch-action without pan-x: the site handles sideways moves itself
@@ -84,6 +98,23 @@ if (isTop) {
           return true;
       }
     }
+    return false;
+  }
+  // Where the elements under the finger are across, page elements only (not
+  // html, body, or anything as wide as the page scrolled with it).
+  function lefts(path) {
+    const l = [];
+    for (const el of path) {
+      if (el === document.documentElement || el === document.body || l.length >= 16)
+        break;
+      l.push([el, el.getBoundingClientRect().left]);
+    }
+    return l;
+  }
+  function moved(l) {
+    for (const [el, x] of l)
+      if (el.isConnected && Math.abs(el.getBoundingClientRect().left - x) > 6)
+        return true;
     return false;
   }
   function makeArrow() {
@@ -153,6 +184,9 @@ if (isTop) {
         return;
       }
       g.dir = 1;
+    } else if (++g.n % 2 === 0 && moved(g.at)) {   // the site is sliding something
+      kill();
+      return;
     } else if (ay > Math.max(48, ax * 0.8)) {
       kill();
       return;
@@ -179,9 +213,10 @@ if (isTop) {
     const sel = getSelection && getSelection();
     if (sel && !sel.isCollapsed)  // selecting text: the handles need the moves
       return;
-    if (blocked(e.target))
+    const path = under(e);
+    if (blocked(path))
       return;
-    g = { x: p.clientX, y: p.clientY, sx: window.scrollX, w, dir: 0, f: 0, dead: false };
+    g = { x: p.clientX, y: p.clientY, sx: window.scrollX, w, dir: 0, f: 0, n: 0, dead: false, at: lefts(path) };
     // Added now, after the page's own handlers: each touchmove then shows
     // whether one of them called preventDefault.
     addEventListener('touchmove', onMove, { passive: true });
@@ -190,12 +225,119 @@ if (isTop) {
     const s = finish();
     if (!s || s.dead)
       return;
-    show(0);
-    if (s.dir && Math.abs(s.f) >= 1)
-      ipcRenderer.send('page:swipe', { go: s.f > 0 ? 'back' : 'fwd' });
+    if (!(s.dir && Math.abs(s.f) >= 1) || moved(s.at)) {
+      show(0);
+      return;
+    }
+    // A carousel may slide only now, when the finger lifts: look again.
+    setTimeout(() => {
+      show(0);
+      if (!moved(s.at))
+        ipcRenderer.send('page:swipe', { go: s.f > 0 ? 'back' : 'fwd' });
+    }, 150);
   }, { capture: true, passive: true });
   addEventListener('touchcancel', () => { kill(); finish(); }, { capture: true, passive: true });
   addEventListener('pagehide', () => { kill(); finish(); });
+
+  // ---- the scroll position after Back and Forward
+  // Chromium keeps each history entry's offset and applies it while the page
+  // loads. Electron has no back-forward cache, so Back loads the page again,
+  // and content a script adds after the load event comes too late: the page
+  // stays at the top. So the offset goes to the main process too (per tab
+  // and entry), and a page reached by Back or Forward that is still at the
+  // top when loaded is scrolled there once its content is tall enough. Not
+  // if the page or the user has moved it, and for 5 s at most.
+  let scrollTimer = 0;
+  addEventListener('scroll', () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => ipcRenderer.send('page:scroll', { url: location.href, y: scrollY }), 250);
+  }, { passive: true });
+  let touched = false;
+  for (const ev of ['touchstart', 'wheel', 'keydown', 'mousedown'])
+    addEventListener(ev, () => { touched = true; }, { capture: true, passive: true });
+  function navType() {
+    try {
+      const n = performance.getEntriesByType('navigation')[0];
+      return n ? n.type : '';
+    } catch (e) {
+      return '';
+    }
+  }
+  if (navType() === 'back_forward') {
+    const url = location.href;
+    const want = ipcRenderer.invoke('page:scroll-get', url).catch(() => 0);
+    const restore = () => want.then((y) => {
+      y = Math.round(+y || 0);
+      if (y < 100 || touched || scrollY > 20 || location.href !== url)
+        return;
+      const t0 = performance.now();
+      (function wait() {
+        if (touched || scrollY > 20 || location.href !== url || performance.now() - t0 > 5000)
+          return;
+        if (document.documentElement.scrollHeight - innerHeight >= y - 1) {
+          scrollTo(0, y);
+          if (pcfg.stats)
+            ipcRenderer.send('page:raf', `[scroll] restored to ${y} px, ${Math.round(performance.now() - t0)} ms after loading`);
+          return;
+        }
+        setTimeout(wait, 100);
+      })();
+    });
+    if (document.readyState === 'complete')
+      restore();
+    else
+      addEventListener('load', restore, { once: true });
+  }
+
+  // ---- media state when stats are on: [media] lines every 2 s while a
+  // video plays or changes (decoded frames, size, error, the stream's codecs).
+  function mediaStats() {
+    const codecs = [];
+    addEventListener('myoni-mse', (e) => {
+      const c = typeof e.detail === 'string' ? e.detail.replace(/\s+/g, '') : '';
+      if (c && codecs.indexOf(c) < 0 && codecs.length < 6)
+        codecs.push(c);
+    });
+    try {
+      contextBridge.executeInMainWorld({
+        func: () => {
+          for (const MS of [window.MediaSource, window.ManagedMediaSource]) {
+            if (!MS || MS.prototype.__myoniWrapped)
+              continue;
+            const real = MS.prototype.addSourceBuffer;
+            Object.defineProperty(MS.prototype, '__myoniWrapped', { value: true });
+            MS.prototype.addSourceBuffer = function (type) {
+              try { dispatchEvent(new CustomEvent('myoni-mse', { detail: String(type) })); } catch (e) { /* only stats */ }
+              return real.apply(this, arguments);
+            };
+          }
+        },
+      });
+    } catch (e) { /* no codecs then */ }
+    let lastKey = '';
+    setInterval(() => {
+      const vs = document.querySelectorAll('video');
+      if (!vs.length)
+        return;
+      const parts = [];
+      vs.forEach((v, i) => {
+        if (i > 2)
+          return;
+        const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+        parts.push(`v${i} rs=${v.readyState} ${v.paused ? 'paused' : 'playing'} t=${v.currentTime.toFixed(1)} ` +
+          `${v.videoWidth}x${v.videoHeight} frames=${q ? q.totalVideoFrames : '?'} dropped=${q ? q.droppedVideoFrames : '?'}` +
+          (v.error ? ` error=${v.error.code}:${String(v.error.message || '').slice(0, 120)}` : '') +
+          ` src=${(v.currentSrc || '').split(':')[0] || '-'}`);
+      });
+      const line = parts.join(' | ') + (codecs.length ? ` | codecs ${codecs.join(' ')}` : '');
+      // while playing, every time; otherwise when something besides the clock changed
+      const key = line.replace(/t=[\d.]+ /g, '').replace(/frames=\d+ dropped=\d+/g, '');
+      if (key !== lastKey || [...vs].some((v) => !v.paused)) {
+        ipcRenderer.send('page:raf', '[media] ' + line);
+        lastKey = key;
+      }
+    }, 2000);
+  }
 
   // ---- frame timing, as the probes logged it (tools/myoni.sh reads it)
   function raf() {
@@ -228,6 +370,7 @@ if (isTop) {
     if (c.stats && !rafOn) {
       rafOn = true;
       raf();
+      mediaStats();
     }
   }
   ipcRenderer.invoke('page:cfg').then(setCfg).catch(() => {});

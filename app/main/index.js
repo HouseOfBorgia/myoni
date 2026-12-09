@@ -226,8 +226,32 @@ function setupIpc() {
       h.goForward();
   });
   ipcMain.on('page:raf', (e, line) => {
-    if (cfg.stats && activePage(e) && typeof line === 'string' && line.startsWith('[raf] '))
-      process.stderr.write(line.slice(0, 200) + '\n');
+    if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll)\] /.test(line))
+      process.stderr.write(line.slice(0, 400) + '\n');
+  });
+  // Scroll offsets per history entry (page.src.js): Back reloads the page
+  // (Electron has no back-forward cache), and content a script adds after
+  // loading comes too late for Chromium's own restore. Keyed by the entry's
+  // index and URL, checked against the page's committed URL.
+  const entryKey = (t, url) => (t.wc.getURL() === url ? `${t.wc.navigationHistory.getActiveIndex()} ${url}` : null);
+  ipcMain.on('page:scroll', (e, d) => {
+    const t = tabOf(e.sender);
+    if (!t || e.senderFrame !== e.sender.mainFrame || !d || typeof d.url !== 'string')
+      return;
+    const k = entryKey(t, d.url);
+    if (!k)
+      return;
+    t.scrolls.delete(k);  // newest last: the oldest go first past 200
+    t.scrolls.set(k, Math.max(0, Math.round(+d.y || 0)));
+    if (t.scrolls.size > 200)
+      t.scrolls.delete(t.scrolls.keys().next().value);
+  });
+  ipcMain.handle('page:scroll-get', (e, url) => {
+    const t = tabOf(e.sender);
+    if (!t || e.senderFrame !== e.sender.mainFrame || typeof url !== 'string')
+      return 0;
+    const k = entryKey(t, url);
+    return (k && t.scrolls.get(k)) || 0;
   });
   // ---- from the bar (preload/bar.js)
   ipcMain.on('bar:nav', (e, d) => {
@@ -285,10 +309,18 @@ function setupIpc() {
       return;
     L.full = full;
     L.barFocus = focus;
-    if (focus)
+    if (focus) {
       bar.webContents.focus();
-    else if (tabs.active)
-      tabs.active.wc.focus();
+    } else {
+      // The bar's fields are gone: its keyboard goes now, not when the
+      // field's blur report arrives (after Enter on a new tab it didn't).
+      if (kbd.target && kbd.target.wc === bar.webContents) {
+        bar.webContents.send('ui:kbd-closed');
+        kbd.forget(bar.webContents, 'bar closed');
+      }
+      if (tabs.active)
+        tabs.active.wc.focus();
+    }
     layout();
   });
   ipcMain.handle('bar:get', (e, d) => {

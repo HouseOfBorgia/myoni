@@ -33,6 +33,7 @@ class Tab {
     this.theme = null;
     this.thumb = null;
     this.status = 0;
+    this.scrolls = new Map();  // history entry ("index url") -> scroll offset, for Back
     this.view = new WebContentsView({
       webPreferences: {
         session: priv ? mgr.privateSession() : session.defaultSession,

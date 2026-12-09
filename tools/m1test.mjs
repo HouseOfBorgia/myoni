@@ -27,8 +27,28 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/a')
     return html('<title>Alpha needle page</title><body style="font:18px sans-serif;margin:0;padding:12px">' +
       '<p>needle one</p><p>a needle two</p><p>needle three</p><p><a href="/b">to Beta</a></p>' +
+      '<p><a id="c" href="/c">to Carousel</a></p>' +
       '<div style="height:1200px"></div>' +
       '<script src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script></body>');
+  // Two carousels with passive listeners, no touch-action, no preventDefault:
+  // #c1 follows the finger, #c2 slides only when the finger lifts.
+  if (u.pathname === '/c')
+    return html('<title>Carousel</title><body style="margin:0;font:18px sans-serif">' +
+      '<div style="overflow:hidden;height:150px"><div id="c1" style="height:150px;background:#c84">follows</div></div>' +
+      '<div style="overflow:hidden;height:150px"><div id="c2" style="height:150px;background:#48c;transition:transform .3s">slides</div></div>' +
+      '<div style="height:1400px">plain</div><script>' +
+      'let x0=0;c1.addEventListener("touchstart",e=>{x0=e.touches[0].clientX},{passive:true});' +
+      'c1.addEventListener("touchmove",e=>{c1.style.transform="translateX("+(e.touches[0].clientX-x0)+"px)"},{passive:true});' +
+      'let y0=0;c2.addEventListener("touchstart",e=>{y0=e.touches[0].clientX},{passive:true});' +
+      'c2.addEventListener("touchend",e=>{if(e.changedTouches[0].clientX-y0>50)c2.style.transform="translateX(100%)"},{passive:true});' +
+      '</script></body>');
+  // Content a script adds 0.8 s after the load event (too late for
+  // Chromium's own scroll restore on Back), a link pinned to the top.
+  if (u.pathname === '/late')
+    return html('<title>Late</title><body style="margin:0;font:18px sans-serif">' +
+      '<a id="l" href="/b" style="position:fixed;top:0;left:0;padding:20px;background:#ff0">to Beta</a><div id="box"></div><script>' +
+      'addEventListener("load",()=>setTimeout(()=>{for(let i=0;i<80;i++){const d=document.createElement("div");' +
+      'd.style.height="100px";d.textContent="row "+i;box.append(d)}},800))</script></body>');
   if (u.pathname === '/b')
     return html('<title>Beta page</title><body style="font:18px sans-serif;padding:12px;height:1400px">Beta</body>');
   if (u.pathname === '/geo')
@@ -142,6 +162,46 @@ try {
   await touch('touchEnd');
   await sleep(600);
   check('vertical drag does not navigate', (await evalIn(pageC, 'document.title')) === 'Alpha needle page');
+  // swipes on carousels stay the site's; beside them, Back
+  const c = await evalIn(pageC, `(() => { const e = document.getElementById('c'); e.scrollIntoView({ block: 'center' });
+    const b = e.getBoundingClientRect();
+    return [b.left + 10, b.top + b.height / 2]; })()`);
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await pageC.send('Input.dispatchMouseEvent', { type, x: c[0], y: c[1], button: 'left', clickCount: 1 });
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Carousel');
+  await sleep(600);
+  const swipeAt = async (y) => {
+    await touch('touchStart', 120, y);
+    for (let x = 130; x <= 320; x += 10) {
+      await touch('touchMove', x, y + 1);
+      await sleep(16);
+    }
+    await touch('touchEnd');
+    await sleep(700);
+    return evalIn(pageC, 'document.title');
+  };
+  check('swipe on a carousel that follows the finger stays', (await swipeAt(75)) === 'Carousel');
+  check('swipe on a carousel that slides on release stays', (await swipeAt(225)) === 'Carousel');
+  check('swipe beside the carousels goes back', (await swipeAt(500)) === 'Alpha needle page');
+
+  // ---- Back to a page whose content comes after loading: same place again
+  await evalIn(pageC, `location.href = '/late'`);
+  await waitFor(async () => (await evalIn(pageC, 'document.querySelectorAll("#box div").length')) === 80);
+  await evalIn(pageC, 'scrollTo(0, 3000)');
+  await sleep(500);
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await pageC.send('Input.dispatchMouseEvent', { type, x: 40, y: 30, button: 'left', clickCount: 1 });
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Beta page');
+  await sleep(300);
+  await bar(`nav('back')`);
+  const ys = [];
+  await waitFor(async () => {
+    const v = await evalIn(pageC, 'document.title === "Late" ? Math.round(scrollY) : -1');
+    if (ys[ys.length - 1] !== v)
+      ys.push(v);
+    return v === 3000;
+  }, 4000);
+  check('Back restores the scroll position on a late page', ys[ys.length - 1] === 3000, ys.join(' -> '));
 
   // ---- history and bookmark suggestions in the address editor
   await bar(`$('site').click()`);

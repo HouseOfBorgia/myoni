@@ -318,8 +318,9 @@ function openFind() {
   }, 60);
 }
 
-function stopFind() {
-  $('findtext').blur();
+function stopFind(keepField) {
+  if (!keepField)
+    $('findtext').blur();
   if (findActive) {
     findActive = false;
     api.send('do', { a: 'find', stop: true });
@@ -329,7 +330,7 @@ function stopFind() {
 function find(next, back) {
   const t = $('findtext').value;
   if (!t) {
-    stopFind();
+    stopFind(true);   // the field emptied: keep it, and the keyboard
     $('findcount').textContent = '';
     return;
   }

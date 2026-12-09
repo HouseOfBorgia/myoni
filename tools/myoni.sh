@@ -94,6 +94,14 @@ report() {
   m=$(grep -c "^\[$NAME\].*media started playing" "$L")
   [ "$m" -gt 0 ] && echo "(media started playing $m times)"
   grep '^\[xfer\]' "$L" | sort | uniq -c | head -5
+  if grep -q '^\[media\]\|^\[scroll\]' "$L"; then
+    # [media]: one line per change (besides the clock and frame counts), and
+    # every 15th while playing, to show the frames count going up or not.
+    echo "-- video (every 2 s while playing) and scroll restores after Back"
+    grep '^\[media\]\|^\[scroll\]' "$L" | awk '
+      { k = $0; gsub(/t=[0-9.]+ /, "", k); gsub(/frames=[0-9]+ dropped=[0-9]+/, "", k)
+        if (k != last || ++n % 15 == 0) { print; n = 0 } last = k }' | cut -c1-400 | head -40
+  fi
   echo "-- page animation frames ([raf], 2 s windows; scrolling = scroll position changed)"
   grep '^\[raf\]' "$L" | awk '
     { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }

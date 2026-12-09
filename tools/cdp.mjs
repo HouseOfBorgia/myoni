@@ -45,11 +45,14 @@ export function connect(wsUrl) {
     if (d.id && wait.has(d.id)) {
       wait.get(d.id)(d);
       wait.delete(d.id);
+    } else if (d.method && c.onEvent) {
+      c.onEvent(d.method, d.params);
     }
   };
   const ready = new Promise((r) => { ws.onopen = r; });
-  return {
+  const c = {
     ready,
+    onEvent: null,  // (method, params) for protocol events
     send(method, params = {}) {
       const i = ++id;
       ws.send(JSON.stringify({ id: i, method, params }));
@@ -57,6 +60,7 @@ export function connect(wsUrl) {
     },
     close() { ws.close(); },
   };
+  return c;
 }
 
 export async function evalIn(c, expr) {

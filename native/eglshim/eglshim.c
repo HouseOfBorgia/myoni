@@ -37,7 +37,11 @@
  *       those two waits. work_avg/work_max is the time between the end of
  *       one swap and the start of the next (Chromium producing a frame).
  *       Without the fence extension every wait counts as late_comp (as
- *       before)
+ *       before). With libswapahead.so preloaded (myoni.sh default since
+ *       M1.5; arm nsa leaves it out) the GPU wait moves to that library's
+ *       helper thread: the shim calls its myoni_swap_begin/end around each
+ *       real swap and makes no fences (the swap only waits for the frame
+ *       callback; GPU times are in the "[swapahead]" lines)
  *
  * Frame clock (EGLSHIM_FRAME_HZ=<rate>, off by default). Lipstick has no
  * wp_presentation and ANGLE's EGL backend passes no sync control through, so
@@ -196,8 +200,15 @@ struct shim_sync_file_info {
 
 static double now_ms(void);
 
+/* Swap-ahead (native/preload/swapahead.c), when preloaded: told when a
+ * real swap starts and ends, on the swapping thread. */
+static void (*swap_begin_hook)(void);
+static void (*swap_end_hook)(void);
+
 /* A native fence after the frame's last GPU command (before the swap). */
 static EGLSyncKHR fence_begin(EGLDisplay dpy) {
+  if (swap_begin_hook)
+    return EGL_NO_SYNC_KHR; /* swap-ahead: the swap no longer waits for the GPU */
   if (fence_state == 0) {
     const char* x = real_QueryString ? real_QueryString(dpy, EGL_EXTENSIONS) : NULL;
     const char* off = getenv("EGLSHIM_FENCE");
@@ -248,6 +259,15 @@ static double fence_end(EGLDisplay dpy, EGLSyncKHR sync) {
   return t;
 }
 
+#define REAL_SWAP(call)                           \
+  do {                                            \
+    if (swap_begin_hook)                          \
+      swap_begin_hook();                          \
+    ok = (call);                                  \
+    if (swap_end_hook)                            \
+      swap_end_hook();                            \
+  } while (0)
+
 __attribute__((constructor)) static void shim_init(void) {
   const char* path = getenv("EGLSHIM_REAL");
   if (!path || !*path)
@@ -285,6 +305,12 @@ __attribute__((constructor)) static void shim_init(void) {
   const char* any = getenv("EGLSHIM_LOCK_ANY");
   lock_any = any && *any && *any != '0';
   LOG("loaded %s", path);
+  swap_begin_hook = (void (*)(void))dlsym(RTLD_DEFAULT, "myoni_swap_begin");
+  swap_end_hook = (void (*)(void))dlsym(RTLD_DEFAULT, "myoni_swap_end");
+  if (!swap_begin_hook || !swap_end_hook)
+    swap_begin_hook = swap_end_hook = NULL;
+  else
+    LOG("swap-ahead: libswapahead.so preloaded, swaps no longer wait for the GPU");
   const char* hz = getenv("EGLSHIM_FRAME_HZ");
   double rate = hz ? atof(hz) : 0;
   if (rate >= 20 && rate <= 240) {
@@ -541,7 +567,9 @@ static void count_swap(EGLSurface s, double start, double gpu_done, double end) 
 EGLAPI EGLBoolean EGLAPIENTRY eglSwapBuffers(EGLDisplay dpy, EGLSurface s) {
   EGLSyncKHR fence = real_SwapBuffers ? fence_begin(dpy) : EGL_NO_SYNC_KHR;
   double t = now_ms();
-  EGLBoolean ok = real_SwapBuffers ? real_SwapBuffers(dpy, s) : EGL_FALSE;
+  EGLBoolean ok = EGL_FALSE;
+  if (real_SwapBuffers)
+    REAL_SWAP(real_SwapBuffers(dpy, s));
   double end = now_ms();
   count_swap(s, t, fence_end(dpy, fence), end);
   return ok;
@@ -551,7 +579,8 @@ static EGLBoolean swapDamageKHR(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
   EGLSyncKHR fence = fence_begin(dpy);
   double t = now_ms();
-  EGLBoolean ok = real_SwapDamageKHR(dpy, s, rects, n);
+  EGLBoolean ok;
+  REAL_SWAP(real_SwapDamageKHR(dpy, s, rects, n));
   double end = now_ms();
   count_swap(s, t, fence_end(dpy, fence), end);
   return ok;
@@ -561,7 +590,8 @@ static EGLBoolean swapDamageEXT(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
   EGLSyncKHR fence = fence_begin(dpy);
   double t = now_ms();
-  EGLBoolean ok = real_SwapDamageEXT(dpy, s, rects, n);
+  EGLBoolean ok;
+  REAL_SWAP(real_SwapDamageEXT(dpy, s, rects, n));
   double end = now_ms();
   count_swap(s, t, fence_end(dpy, fence), end);
   return ok;

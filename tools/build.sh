@@ -34,7 +34,7 @@ $HOME/.local/bin/sfdk -c target=$TARGET build-shell bash -c "
 set -e
 cmake -S '$OUT/src' -B '$OUT/build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUBS_DIR='$OUT/stubs-src'
 ninja -C '$OUT/build' -j\${NPROC:-10}
-strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so'
+strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so'
 " > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
 
 B="$OUT/bundle/myoni"
@@ -54,7 +54,7 @@ cp "$OUT/build/libpixbufstub.so" "$B/libgdk_pixbuf-2.0.so.0"
 cp "$OUT/reallibs/libatk-1.0.so.0" "$B/"
 cp "$OUT/build/libeglshim.so" "$B/libEGL.so.1"
 install -m 755 "$OUT/build/sfoshelper" "$B/sfoshelper"
-cp "$OUT/build/libcrashtrace.so" "$OUT/build/libgtkhide.so" "$B/"   # preloaded by myoni.sh
+cp "$OUT/build/libcrashtrace.so" "$OUT/build/libgtkhide.so" "$OUT/build/libswapahead.so" "$B/"   # preloaded by myoni.sh
 # The app. Preloads are generated (shared code inlined); the .src.js stays out.
 A="$B/resources/app"
 mkdir -p "$A"
@@ -77,7 +77,7 @@ tar -C "$OUT/bundle" -czf "$OUT/myoni-bundle.tar.gz" myoni
 (cd "$OUT/bundle" && { ls myoni/myoni.sh myoni/sfoshelper; find myoni/resources/app -type f
    sed 's|^|myoni/|' "$OUT/stubs-src/stubs.list" | grep .
    echo myoni/libgdk_pixbuf-2.0.so.0; echo myoni/libatk-1.0.so.0; echo myoni/libEGL.so.1
-   echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; } \
+   echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; echo myoni/libswapahead.so; } \
    | tar -czf "$OUT/myoni-update.tar.gz" -T -)
 du -sh "$B"; ls -l "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz"
 sha256sum "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$B/myoni"

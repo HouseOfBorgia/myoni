@@ -20,14 +20,20 @@
 #   cr        rasterize on the CPU instead of the GPU
 #   m0        no multisampling in GPU rasterization
 #   ni        Myoni at a lower CPU priority (nice 10) than lipstick
+#   nsa       no swap-ahead (on by default since M1.5: Chromium's swap does
+#             not wait for the GPU; a helper thread hands the finished frame
+#             to lipstick, so the next frame is drawn while the GPU finishes
+#             this one; libswapahead.so, Myoni only, nothing phone-wide)
 #   v         verbose (Chromium INFO log, page console messages)
 # Log: ~/myoni/logs/<arm>.log. Press Enter to stop; a report follows.
 # From the Electron probe's launcher (baltic-engine commit bde08a9).
 D=$(cd "$(dirname "$0")" && pwd)
 NAME=myoni EXE="$D/myoni"
 PAT="$D/myon[i] "   # Myoni and its subprocesses, not this script
-# Preloads: a stack trace if Myoni crashes; GTK hidden from Chromium.
+# Preloads: a stack trace if Myoni crashes; GTK hidden from Chromium;
+# swap-ahead (Chromium's swap does not wait for the GPU; arm nsa leaves it out).
 PRE="$D/libcrashtrace.so $D/libgtkhide.so"
+SA="$D/libswapahead.so"
 ARM="${1:-std}"
 [ "$(id -u)" = 0 ] && { echo "Run as defaultuser, not root (exit devel-su first)."; exit 1; }
 mkdir -p "$D/logs"
@@ -64,13 +70,15 @@ for a in "$@"; do
     cr)   FLAGS="$FLAGS --disable-gpu-rasterization" ;;
     m0)   FLAGS="$FLAGS --gpu-rasterization-msaa-sample-count=0" ;;
     ni)   NICE="nice -n 10" ;;
+    sa)   ;;   # the default now
+    nsa)  SA="" ;;
     big)  BIG=$(for c in /sys/devices/system/cpu/cpu[0-9]*; do
                   echo "$(cat "$c/cpu_capacity" 2>/dev/null || echo 0) ${c##*cpu}"
                 done | sort -n | awk '{ cap[NR] = $1; id[NR] = $2 }
                   END { s = ""; for (i = 1; i <= NR; i++) if (cap[i] == cap[NR]) s = s (s ? "," : "") id[i]; print s }')
           command -v taskset >/dev/null || { echo "taskset not found (util-linux)"; exit 1; }
           PIN="taskset -c $BIG" ;;
-    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v ol nf cr m0 ni)"; exit 1 ;;
+    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v ol nf cr m0 ni nsa)"; exit 1 ;;
   esac
 done
 
@@ -100,7 +108,18 @@ sample() {
 # threads (schedstat: ns on a CPU, ns waiting for one) and whatever GPU load
 # and clock files this phone lets a user read.
 fast() {
-  lp=$(pgrep -x lipstick | head -1)
+  # pgrep -x found nothing in the M1.4 runs: look in /proc too
+  lp=$(pgrep -x lipstick 2>/dev/null | head -1)
+  [ -n "$lp" ] || lp=$(for c in /proc/[0-9]*/comm; do
+    [ "$(cat "$c" 2>/dev/null)" = lipstick ] && { p=${c%/comm}; echo "${p#/proc/}"; break; }; done)
+  [ -n "$lp" ] || lp=$(for c in /proc/[0-9]*/cmdline; do
+    case "$(tr '\0' ' ' < "$c" 2>/dev/null | cut -d' ' -f1)" in
+      */lipstick|lipstick) p=${c%/cmdline}; echo "${p#/proc/}"; break ;; esac; done)
+  if [ -n "$lp" ]; then
+    echo "[lip] lipstick pid $lp ($(cat "/proc/$lp/comm" 2>/dev/null)), schedstat $([ -r "/proc/$lp/schedstat" ] && echo readable || echo NOT readable)"
+  else
+    echo "[lip] lipstick not found (pgrep -x, /proc/*/comm, /proc/*/cmdline)"
+  fi
   gs=""
   for f in /sys/kernel/ged/hal/gpu_utilization /sys/kernel/ged/hal/current_freqency \
            /sys/class/misc/mali0/device/utilization /proc/gpufreqv2/gpufreq_status; do
@@ -197,12 +216,47 @@ report() {
           GW / T, GM, CW / T, 100 * T / S
         if (B) printf "phase lock: %.0f%% of swaps waited for a frame callback, avg phase error %.2f ms\n", 100 * B / S, PE / B }'
   fi
+  if grep -q '^\[eglswap\]' "$L" && grep -q '^\[raf\]' "$L"; then
+    # Each 2 s swap window goes with the page frame window after it: did
+    # the page scroll (> 300 CSS px), move a little, or stay still (video,
+    # animation)? Misses while still are not scrolling stutter.
+    echo "-- frames handed to lipstick, by what the page did (2 s windows with >= 10 swaps)"
+    grep '^\[eglswap\]\|^\[raf\]' "$L" | awk '
+      /^\[eglswap\]/ { delete v; for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        have = v["swaps"] + 0 >= 10 && v["fps"] + 0 > 0
+        if (have) { ps = v["swaps"]; pg = v["gap17"]; p3 = v["gap33"]; po = v["late_ours"]; pc = v["late_comp"]; pt = 1000 * v["swaps"] / v["fps"] - v["paused_ms"] }
+        next }
+      /^\[raf\]/ { y = $NF; sub(/scrollY=/, "", y); d = y - last; if (d < 0) d = -d
+        k = !seen ? "" : d > 300 ? "scrolling" : d > 0 ? "small moves" : "still"; seen = 1; last = y
+        if (!have || k == "" || pt <= 0) next
+        n[k]++; S[k] += ps; G[k] += pg; G3[k] += p3; O[k] += po; C[k] += pc; T[k] += pt; have = 0 }
+      END { for (k in n) printf "%-11s %3d windows: %.1f swaps/s; missed one refresh %.2f/s, two or more %.2f/s; Chromium late %.2f/s, lipstick late %.2f/s\n",
+              k, n[k], 1000 * S[k] / T[k], 1000 * (G[k] - G3[k]) / T[k], 1000 * G3[k] / T[k], 1000 * O[k] / T[k], 1000 * C[k] / T[k] }'
+  fi
+  if grep -q '^\[swapahead\]' "$L"; then
+    echo "-- swap-ahead (the GPU wait moved off Chromium's thread)"
+    grep '^\[swapahead\] o[nf]' "$L" | head -1
+    grep '^\[swapahead\] swaps=' "$L" | awk '
+      { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        if (v["swaps"] + 0 < 10) next
+        n++; S += v["swaps"]; H += v["held"]; G += v["gpu_avg"] * v["held"]; LG += v["lag_avg"] * v["held"]
+        if (v["gpu_max"] + 0 > GM) GM = v["gpu_max"] + 0; if (v["lag_max"] + 0 > LM) LM = v["lag_max"] + 0
+        D += v["drains"]; DM += v["drain_ms"]; X += v["direct"]; Y += v["syncs"] }
+      END { if (!n || !S) { print "no swapping seen"; exit }
+        printf "%d windows: %d swaps, %.0f%% handed to the helper; it waited for the GPU avg %.2f ms (max %.1f), sent the commit avg %.2f ms after hybris made it (max %.1f)\n",
+          n, S, 100 * H / S, H ? G / H : 0, GM, H ? LG / H : 0, LM
+        printf "swaps that waited for the helper: %d (%.1f ms in all); other surface requests inside swaps: %d; display syncs inside swaps: %d (%s)\n",
+          D, DM, X, Y, (Y > S / 2 ? "swap interval 0: paced by roundtrips, not frame callbacks" : "swap interval 1: paced by frame callbacks") }'
+    grep -c 'render fence not done' "$L" | awk '$1 > 0 { print "render fence not done after 2 s: " $1 " times" }'
+  fi
   if grep -q '^\[lip\]\|^\[gpu\]' "$L"; then
     echo "-- lipstick and the GPU (2 s samples; drawing = Myoni swapping >= 40/s)"
     grep '^\[gpu\] sources' "$L" | head -1 | cut -c1-300
+    grep '^\[lip\] l\|^\[lip\] not' "$L" | head -1
     grep '^\[eglswap\]\|^\[lip\]\|^\[gpu\]' "$L" | grep -v 'sources' | awk '
       /^\[eglswap\]/ { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
         drawing = (v["swaps"] + 0 >= 10 && v["fps"] + 0 >= 40); next }
+      /^\[lip\] (lipstick|not)/ { next }
       /^\[lip\]/ { for (i = 2; i <= NF; i++) { split($i, kv, "="); w[kv[1]] = kv[2] }
         split(w["main"], a, ","); split(w["render"], b, ",")
         if (seen && w["rtid"] == rt && a[1] >= m1 && b[1] >= r1) { k = drawing ? "drawing" : "idle"
@@ -270,7 +324,7 @@ cd "$D" || exit 1
 # wl: libwayland logs every message; the ones sent each frame or for each
 # touch are left out, the window's own (xdg_*, wl_output, configure) kept.
 WLNOISE='wl_surface@[0-9]+\.(frame|attach|damage|damage_buffer|commit|set_buffer_scale)|wl_callback@[0-9]+\.done|wl_display@1\.delete_id|wl_buffer@[0-9]+\.release|wl_touch@|wl_pointer@|wp_presentation|zwp_linux_buffer|zwp_linux_dmabuf|wl_region@|wl_callback#|wl_buffer#|wl_shm_pool'
-( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" setsid $NICE $PIN "$EXE" $GFX $FLAGS < /dev/null
+( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE${SA:+ $SA}" setsid $NICE $PIN "$EXE" $GFX $FLAGS < /dev/null
   echo "[run] browser exited, status $?" ) 2>&1 |
   if [ -n "$WL" ]; then grep -E -v "$WLNOISE"; else cat; fi >> "$L" &
 sample >> "$L" 2>/dev/null &

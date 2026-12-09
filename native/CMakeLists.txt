@@ -8,7 +8,9 @@
 #     frame clock;
 #   - sfoshelper, the Sailfish side (keyboard bridge, Transfers) (sfoshelper/);
 #   - libcrashtrace.so, preloaded to print a stack on a crash (preload/);
-#   - libgtkhide.so, preloaded so Chromium never loads GTK (preload/).
+#   - libgtkhide.so, preloaded so Chromium never loads GTK (preload/);
+#   - libswapahead.so, preloaded (arm nsa leaves it out): swaps stop waiting
+#     for the GPU, a helper thread hands the frame to lipstick (preload/).
 # Copied from the Electron probe (baltic-engine commit bde08a9, baltic/eprobe
 # and baltic/cefprobe).
 cmake_minimum_required(VERSION 3.21)
@@ -50,6 +52,11 @@ add_library(gtkhide SHARED preload/gtkhide.c)
 set_target_properties(gtkhide PROPERTIES NO_SONAME TRUE)
 target_compile_options(gtkhide PRIVATE -O2 -Wall)
 target_link_libraries(gtkhide PRIVATE dl)
+
+add_library(swapahead SHARED preload/swapahead.c)
+set_target_properties(swapahead PROPERTIES NO_SONAME TRUE)
+target_compile_options(swapahead PRIVATE -O2 -Wall)
+target_link_libraries(swapahead PRIVATE dl pthread)
 
 add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp sfoshelper/xfer.cpp)
 target_compile_options(sfoshelper PRIVATE -std=c++17 -fPIC -O2 -Wall)

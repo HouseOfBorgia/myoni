@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Myoni bar</title>
+<link rel="stylesheet" href="bar.css">
+</head>
+<body>
+<div id="dock" class="dock"></div>
+<div id="backdrop" class="backdrop"></div>
+
+<div id="bar" class="bar">
+  <button id="back" class="btn" aria-label="Back"></button>
+  <div id="site" class="site" role="button" aria-label="Address">
+    <span id="lock" class="lock"></span><span id="host"></span>
+  </div>
+  <button id="reload" class="btn" aria-label="Reload"></button>
+  <button id="tabsbtn" class="btn tabsbtn" aria-label="Tabs"><span id="count">1</span></button>
+  <button id="menubtn" class="btn" aria-label="Menu"></button>
+  <div class="progress"></div>
+</div>
+
+<div id="pill" class="pill" role="button" aria-label="Show the bar">
+  <span id="pilllock" class="lock"></span><span id="pillhost"></span>
+</div>
+
+<div id="editor" class="editor">
+  <ul id="suggest" class="suggest"></ul>
+  <div class="editrow">
+    <input id="addr" type="text" inputmode="url" autocomplete="off" autocapitalize="off"
+           spellcheck="false" placeholder="Search or enter address">
+    <button id="cancel" class="textbtn">Cancel</button>
+  </div>
+</div>
+
+<div id="menu" class="menu"></div>
+
+<div id="grid" class="grid">
+  <div id="cards" class="cards"></div>
+  <div class="gridbar">
+    <button id="gridpriv" class="textbtn">Private</button>
+    <button id="gridnew" class="btn" aria-label="New tab"></button>
+    <button id="griddone" class="textbtn">Done</button>
+  </div>
+</div>
+
+<script src="../shared/kbdfield.js"></script>
+<script src="bar.js"></script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+#!/bin/sh
+# myoni.sh -- run Myoni on the phone for a test, as defaultuser, and report.
+# POSIX sh (BusyBox). Unpack the bundle in ~ so this sits in ~/myoni/.
+#   sh ~/myoni/myoni.sh [<arm>[+<arm>...]] [address]
+# With no address Myoni reopens the last session. The default arm "std" is
+# the probe's best setup: Chromium's own Wayland window on the GPU (ANGLE on
+# GLES), the EGL adapter's 90 Hz frame clock locked to lipstick's frame
+# callbacks, page frame timing logged. Arms add to it:
+#   ia ib ic  content end above the bar: a inset (default), b shrink at the
+#             end, c docked (also switchable from the menu: "Bottom: ...")
+#   kp        keyboard word prediction on
+#   nk        no keyboard bridge
+#   n60       Chromium's own 60 Hz frame clock instead of the 90 Hz one
+#   wsw       software drawing instead of the GPU
+#   fps       Chromium's on-screen FPS meter
+#   big       run on the big cores only
+#   ns        sandbox off
+#   v         verbose (Chromium INFO log, page console messages)
+# Log: ~/myoni/logs/<arm>.log. Press Enter to stop; a report follows.
+# From the Electron probe's launcher (baltic-engine commit bde08a9).
+D=$(cd "$(dirname "$0")" && pwd)
+NAME=myoni EXE="$D/myoni"
+PAT="$D/myon[i] "   # Myoni and its subprocesses, not this script
+# Preloads: a stack trace if Myoni crashes; GTK hidden from Chromium.
+PRE="$D/libcrashtrace.so $D/libgtkhide.so"
+ARM="${1:-std}"
+[ "$(id -u)" = 0 ] && { echo "Run as defaultuser, not root (exit devel-su first)."; exit 1; }
+mkdir -p "$D/logs"
+L="$D/logs/$ARM.log"
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/100000}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/100000/dbus/user_bus_socket}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-../../display/wayland-0}"
+export QT_QPA_PLATFORM=wayland
+export NO_AT_BRIDGE=1
+export MYONI_URL="${2:-}" MYONI_STATS=1 MYONI_ZOOM=2.5 MYONI_KBD=1
+export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
+
+# Scale 1 (lipstick sends no fractional scale; a forced device scale breaks
+# the input region on Wayland), page zoom 2.5x instead: pages lay out 413 CSS
+# px wide. GTK is a stand-in: Chromium's fallback toolkit instead.
+FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
+FEATURES="OverlayScrollbar"
+GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
+PIN=""
+_ifs=$IFS; IFS=+; set -f; set -- $ARM; set +f; IFS=$_ifs
+for a in "$@"; do
+  case "$a" in
+    std)  ;;
+    ia)   export MYONI_INSET=a ;;
+    ib)   export MYONI_INSET=b ;;
+    ic)   export MYONI_INSET=c ;;
+    kp)   export MYONI_KBD_PREDICT=1 ;;
+    nk)   export MYONI_KBD=0 ;;
+    n60)  unset EGLSHIM_FRAME_HZ EGLSHIM_FRAME_LOCK ;;
+    wsw)  GFX="--ozone-platform=wayland --disable-gpu" ;;
+    fps)  FLAGS="$FLAGS --show-fps-counter" ;;
+    ns)   FLAGS="$FLAGS --no-sandbox" ;;
+    v)    export MYONI_VERBOSE=1 ;;
+    big)  BIG=$(for c in /sys/devices/system/cpu/cpu[0-9]*; do
+                  echo "$(cat "$c/cpu_capacity" 2>/dev/null || echo 0) ${c##*cpu}"
+                done | sort -n | awk '{ cap[NR] = $1; id[NR] = $2 }
+                  END { s = ""; for (i = 1; i <= NR; i++) if (cap[i] == cap[NR]) s = s (s ? "," : "") id[i]; print s }')
+          command -v taskset >/dev/null || { echo "taskset not found (util-linux)"; exit 1; }
+          PIN="taskset -c $BIG" ;;
+    *)    echo "unknown arm: $a (std ia ib ic kp nk n60 wsw fps big ns v)"; exit 1 ;;
+  esac
+done
+FLAGS="$FLAGS --enable-features=$FEATURES"
+
+# Every 10 s: CPU ticks (100/s) and RSS of each process, by type.
+# Once at 20 s: is each process sandboxed (own pid/user namespace, seccomp)?
+sample() {
+  t=0; me=$(readlink /proc/self/ns/user)
+  while sleep 10; do
+    t=$((t + 10))
+    for p in $(pgrep -f "$PAT"); do
+      ty=$(tr '\000' ' ' < /proc/$p/cmdline 2>/dev/null | grep -o -- '--type=[a-z-]*' | head -1)
+      ty=${ty#--type=}; ty=${ty:-browser}
+      tk=$(awk '{ r = $0; sub(/^.*\) /, "", r); split(r, f, " "); print f[12] + f[13] }' /proc/$p/stat 2>/dev/null)
+      rs=$(awk '/^VmRSS/ { print int($2 / 1024) }' /proc/$p/status 2>/dev/null)
+      echo "[proc] t=$t pid=$p type=$ty ticks=${tk:-0} rssMB=${rs:-0}"
+      if [ "$t" = 20 ]; then
+        ns=$(awk '/^NSpid:/ { $1 = ""; sub(/^ /, ""); gsub(/[ \t]+/, "/"); print }' /proc/$p/status 2>/dev/null)
+        sc=$(awk '/^Seccomp:/ { print $2 }' /proc/$p/status 2>/dev/null)
+        un=same; [ "$(readlink /proc/$p/ns/user 2>/dev/null)" = "$me" ] || un=own
+        echo "[sandbox] pid=$p type=$ty nspid=${ns:-?} userns=$un seccomp=${sc:-?}"
+      fi
+    done
+  done
+}
+
+report() {
+  echo "== $NAME $ARM report"
+  grep -E "^\[$NAME\].*(browser process|window created|bar ready|tab [0-9]+ (opened|closed)|session|load (end|error)|failed|inset|page layout|fullscreen|gpu|media|process gone|helper|permission|popup|download|refused)" "$L" | cut -c1-260 | head -50
+  echo "-- page animation frames ([raf], 2 s windows; scrolling = scroll position changed)"
+  grep '^\[raf\]' "$L" | awk '
+    { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+      w++; f = v["fps"] + 0; if (f > top) top = f
+      if (w > 1 && v["scrollY"] != last) { n++; F += v["frames"]; L12 += v["late12"]; L17 += v["late17"]; L33 += v["late33"]; fps[n] = f }
+      last = v["scrollY"] }
+    END { if (!w) { print "none"; exit }
+      printf "windows %d, highest fps %.0f (the frame clock)\n", w, top
+      if (!n) { print "no scrolling seen"; exit }
+      for (i = 2; i <= n; i++) { x = fps[i]; j = i - 1; while (j > 0 && fps[j] > x) { fps[j + 1] = fps[j]; j-- } fps[j + 1] = x }
+      printf "scrolling: %d windows, fps median %.0f (lowest %.0f); gaps >12.5 ms %.1f%%, >17.5 ms %.1f%%, >33.5 ms %.1f%%\n",
+        n, fps[int((n + 1) / 2)], fps[1], 100 * L12 / F, 100 * L17 / F, 100 * L33 / F }'
+  if grep -q '^\[eglswap\]' "$L"; then
+    echo "-- frames handed to lipstick (eglSwapBuffers, busiest surface, 2 s windows with >= 10 swaps)"
+    grep '^\[eglswap\]' "$L" | awk '
+      { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        k = v["surf"]; tot[k] += v["swaps"]; line[NR] = $0; sf[NR] = k }
+      END { best = -1; for (k in tot) if (best < 0 || tot[k] > tot[best]) best = k
+        for (r = 1; r <= NR; r++) { if (sf[r] != best) continue
+          delete v; m = split(line[r], f, " "); for (i = 2; i <= m; i++) { split(f[i], kv, "="); v[kv[1]] = kv[2] }
+          if (v["swaps"] + 0 < 10) continue
+          n++; S += v["swaps"]; B += v["blocked"]; PE += v["phase_err"] * v["blocked"]; G12 += v["gap12"]; G17 += v["gap17"]; G33 += v["gap33"]; C += v["call_avg"] * v["swaps"]
+          len = 1000 * v["swaps"] / v["fps"]; ACT += len - v["paused_ms"]; P += v["pauses"]; if ("pauses" in v) NP = 1
+          LO += v["late_ours"]; LC += v["late_comp"]; W += v["work_avg"] * v["swaps"]; if (v["work_max"] + 0 > WM) WM = v["work_max"] + 0
+          if (v["call_max"] + 0 > CM) CM = v["call_max"] + 0; fps[n] = v["fps"] + 0 }
+        if (!n) { print "none"; exit }
+        for (i = 2; i <= n; i++) { x = fps[i]; j = i - 1; while (j > 0 && fps[j] > x) { fps[j + 1] = fps[j]; j-- } fps[j + 1] = x }
+        printf "%d windows, swaps/s median %.0f (lowest %.0f, highest %.0f); gaps >12.5 ms %.1f%%, >17.5 ms %.1f%%, >33.5 ms %.1f%%; time in swap call avg %.2f ms, max %.1f ms\n",
+          n, fps[int((n + 1) / 2)], fps[1], fps[n], 100 * G12 / S, 100 * G17 / S, 100 * G33 / S, C / S, CM
+        if (NP && ACT > 0) printf "while drawing (%.1f s, %d pauses >100 ms left out): %.1f swaps/s; one refresh missed (17.5-33.5 ms) %.2f/s, two or more (33.5-100 ms) %.2f/s\n",
+          ACT / 1000, P, 1000 * S / ACT, 1000 * (G17 - G33) / ACT, 1000 * G33 / ACT
+        if (NP && ACT > 0 && (LO + LC)) printf "late frames: Chromium late %.2f/s, lipstick late %.2f/s; Chromium time between swaps avg %.1f ms, max %.1f ms\n",
+          1000 * LO / ACT, 1000 * LC / ACT, W / S, WM
+        if (B) printf "phase lock: %.0f%% of swaps waited for a frame callback, avg phase error %.2f ms\n", 100 * B / S, PE / B }'
+  fi
+  if grep -q '^\[gpuinfo\]' "$L"; then
+    echo "-- chrome://gpu"
+    # The page text arrives with "|" for line breaks and "*   " before each
+    # feature; the info table runs its "key   :value" pairs together.
+    G=$(grep '^\[gpuinfo\]' "$L" | sed 's/^\[gpuinfo\] //' | tr -d '\n')
+    echo "$G" | tr '|' '\n' | sed 's/\*   /\n/g' | sed 's/^ *//; s/ *$//' \
+      | grep -E '^(Canvas|Compositing|Multiple Raster Threads|OpenGL|Rasterization|Skia Graphite|Video Decode|Video Encode|Vulkan|WebGL|WebGPU):' | head -15
+    K='GL_RENDERER|GL_VERSION|GL_VENDOR|GL_EXTENSIONS|Skia Backend|In-process GPU|Passthrough Command Decoder|Sandboxed|Display type|Disabled Extensions|Interfaces exposed by the Wayland compositor|Ozone platform|Direct rendering version'
+    echo "$G" | sed -E "s/($K) *:/\n\1: /g" | grep -E '^(GL_RENDERER|GL_VERSION|Skia Backend|In-process GPU|Interfaces exposed by the Wayland compositor):' \
+      | sed -E 's/(GL_RENDERER: ANGLE \([^)]*\)).*/\1/' | cut -c1-400
+  fi
+  if grep -q '^\[eglshim\]' "$L"; then
+    echo "-- egl adapter (first lines)"
+    grep '^\[eglshim\]' "$L" | cut -c1-400 | head -30
+  fi
+  if [ "$MYONI_KBD" != 0 ]; then
+    # Typed text is never logged, only counts.
+    echo "-- keyboard (Maliit bridge)"
+    grep -E "^\[kbd\]|^\[$NAME\].* (keyboard (show|hide)|page viewport)" "$L" | sed "s/^\[$NAME\] t=/t=/" | cut -c1-200 | head -40
+  fi
+  echo "-- sandbox"
+  grep '^\[sandbox\]' "$L" | head -12
+  echo "-- cpu (cores used, by process type) and memory"
+  grep '^\[proc\]' "$L" | awk '{ for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+      p = v["pid"]; if (!(p in t0)) { t0[p] = v["t"]; k0[p] = v["ticks"] } t1[p] = v["t"]; k1[p] = v["ticks"]; ty[p] = v["type"]; if (v["rssMB"] + 0 > mx[p]) mx[p] = v["rssMB"] + 0 }
+    END { for (p in ty) { d = t1[p] - t0[p]; c[ty[p]] += d > 0 ? (k1[p] - k0[p]) / d / 100 : 0; r[ty[p]] += mx[p]; n[ty[p]]++ }
+      for (x in c) printf "%s x%d: %.2f cores, max RSS %d MB\n", x, n[x], c[x], r[x] }'
+  # Chromium's own lines look like "[pid:tid:MMDD/HHMMSS.us:ERROR:file.cc(n)] msg".
+  echo "-- Chromium errors (most common)"
+  grep -E '^\[[0-9]+:[0-9]+:[0-9/.]+:(ERROR|FATAL)|Check failed|Received signal|vkCreateInstance' "$L" \
+    | sed 's/^\[[0-9]*:[0-9]*:[0-9/.]*:\([A-Z]*\):\([^]]*\)\] /\1 \2: /; s/[0-9]\{4,\}/N/g' | cut -c1-200 | sort | uniq -c | sort -rn | head -15
+  if grep -q '^\[crash\]' "$L"; then
+    echo "-- crash"
+    grep '^\[crash\]' "$L" | head -40
+  fi
+  grep '^\[run\] browser exited' "$L"
+  if ! grep -q "^\[$NAME\].* window created" "$L"; then
+    echo "-- no browser came up; last log lines"
+    grep -v '^\[proc\]\|^\[sandbox\]' "$L" | tail -n 25 | cut -c1-220
+  fi
+  echo "== end (full log: $L)"
+}
+
+pkill -f "$PAT" 2>/dev/null; sleep 1
+: > "$L"
+echo "[run] arm=$ARM url=${MYONI_URL:-(session)} flags=$GFX $FLAGS" >> "$L"
+[ -n "$PIN" ] && echo "[run] pinned: $PIN" >> "$L"
+cd "$D" || exit 1
+# The subshell records how Myoni ended (139 = crashed with SIGSEGV,
+# 134 = abort, 143/0 = closed by this script or from the menu).
+( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" setsid $PIN "$EXE" $GFX $FLAGS < /dev/null
+  echo "[run] browser exited, status $?" ) >> "$L" 2>&1 &
+sample >> "$L" 2>/dev/null &
+SPID=$!
+echo "== $NAME $ARM running; log $L"
+echo "   Use it, then press Enter here to stop (or quit from Myoni's menu first)."
+read -r _
+pkill -f "$PAT" 2>/dev/null
+# Let Myoni close cleanly (session saved, keyboard reset); force it after 8 s.
+i=0
+while pgrep -f "$PAT" >/dev/null 2>&1 && [ $i -lt 8 ]; do sleep 1; i=$((i + 1)); done
+pkill -9 -f "$PAT" 2>/dev/null
+sleep 1
+pkill -f "$D/sfoshelpe[r]" 2>/dev/null; pkill -f "$D/chrome_crashpad_handle[r]" 2>/dev/null
+kill "$SPID" 2>/dev/null
+report
+# The PC's test gate can read this copy ("fetch cf").
+mkdir -p "$HOME/baltic-logs" && cp "$L" "$HOME/baltic-logs/bt-cf.log" 2>/dev/null
+echo "Paste everything from '== $NAME $ARM report' here, plus what you saw."

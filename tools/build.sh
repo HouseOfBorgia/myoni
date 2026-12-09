@@ -1,0 +1,75 @@
+#!/bin/bash
+# Build Myoni's phone bundle for the Jolla Phone 2026.
+#   tools/build.sh [electron-linux-arm64.zip] [at-spi2-core-source]
+# Electron is the prebuilt release (checked against its SHASUMS256.txt when
+# downloaded), its binary renamed to "myoni". Next to it go our stand-in
+# libraries, the real ATK, the EGL adapter, sfoshelper (built in the Sailfish
+# SDK aarch64 target) and the app in resources/app. Writes only to
+# xbuild-work/myoni/. Output there: myoni-bundle.tar.gz (everything, unpack in
+# ~ on the phone) and myoni-update.tar.gz (all but Electron's own files).
+set -euo pipefail
+R="$(cd "$(dirname "$0")/.." && pwd)"
+XB=$HOME/jollabuilds/baltic/xbuild-work
+EZIP="${1:-$HOME/jollabuilds/baltic/scratch/dl-electron-45.6.2/electron-v45.6.2-linux-arm64.zip}"
+ATSPI_SRC="${2:-$(ls -d $HOME/jollabuilds/baltic/scratch/dl-at-spi2-core-*/x/at-spi2-core-* | sort -V | tail -1)}"
+OUT="$XB/myoni"
+TARGET=SailfishOS-5.1.0.11-aarch64.default
+
+rm -rf "$OUT" && mkdir -p "$OUT/electron" "$OUT/reallibs"
+unzip -q "$EZIP" -d "$OUT/electron"
+cp -a "$R/native" "$OUT/src"
+cd $HOME/jollabuilds
+# Real ATK first: gen-stubs.py must see it so no ATK symbol gets a stand-in.
+$HOME/.local/bin/sfdk -c target=$TARGET build-shell bash -c "
+set -e
+cmake -S '$OUT/src/atk' -B '$OUT/atk-build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DATSPI_SRC='$ATSPI_SRC'
+ninja -C '$OUT/atk-build' -j\${NPROC:-10}
+strip --strip-unneeded -o '$OUT/reallibs/libatk-1.0.so.0' '$OUT/atk-build/libatk-1.0.so.0'
+" > "$OUT/atk-build.log" 2>&1 || { tail -40 "$OUT/atk-build.log"; exit 1; }
+# Electron's own libffmpeg.so ships with it, so it counts as present.
+cp "$OUT/electron/libffmpeg.so" "$OUT/reallibs/"
+python3 -I "$R/native/stubs/gen-stubs.py" "$OUT/electron/electron" "$XB/sfos-sysroot" "$OUT/stubs-src" "$OUT/reallibs"
+
+$HOME/.local/bin/sfdk -c target=$TARGET build-shell bash -c "
+set -e
+cmake -S '$OUT/src' -B '$OUT/build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUBS_DIR='$OUT/stubs-src'
+ninja -C '$OUT/build' -j\${NPROC:-10}
+strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so'
+" > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
+
+B="$OUT/bundle/myoni"
+mkdir -p "$B/locales"
+# Everything from the release but the setuid sandbox helper (Chromium uses
+# user namespaces here), Electron's default app and unneeded locales.
+(cd "$OUT/electron" && cp -a $(ls | grep -vx 'chrome-sandbox\|locales\|electron') "$B/")
+cp "$OUT/electron/electron" "$B/myoni"
+cp "$OUT/electron/locales/en-US.pak" "$OUT/electron/locales/fi.pak" "$B/locales/"
+rm -f "$B/resources/default_app.asar"
+while read -r so; do
+  [ -n "$so" ] || continue
+  t=$(printf '%s' "$so" | tr -c 'A-Za-z0-9_\n' '_')
+  cp "$OUT/build/stubs/$t/libstub_$t.so" "$B/$so"
+done < "$OUT/stubs-src/stubs.list"
+cp "$OUT/build/libpixbufstub.so" "$B/libgdk_pixbuf-2.0.so.0"
+cp "$OUT/reallibs/libatk-1.0.so.0" "$B/"
+cp "$OUT/build/libeglshim.so" "$B/libEGL.so.1"
+install -m 755 "$OUT/build/sfoshelper" "$B/sfoshelper"
+cp "$OUT/build/libcrashtrace.so" "$OUT/build/libgtkhide.so" "$B/"   # preloaded by myoni.sh
+# The app. Preloads are generated (shared code inlined); the .src.js stays out.
+A="$B/resources/app"
+mkdir -p "$A"
+cp -a "$R/app/package.json" "$R/app/main" "$R/app/ui" "$R/app/shared" "$A/"
+mkdir -p "$A/preload"
+python3 -I "$R/tools/gen-preload.py" "$R/app/preload/page.src.js" "$A/preload/page.js"
+cp "$R/app/preload/bar.js" "$A/preload/"
+install -m 755 "$R/tools/myoni.sh" "$B/myoni.sh"
+chmod 755 "$B"/*.so* "$B/myoni"
+
+tar -C "$OUT/bundle" -czf "$OUT/myoni-bundle.tar.gz" myoni
+(cd "$OUT/bundle" && { ls myoni/myoni.sh myoni/sfoshelper; find myoni/resources/app -type f
+   sed 's|^|myoni/|' "$OUT/stubs-src/stubs.list" | grep .
+   echo myoni/libgdk_pixbuf-2.0.so.0; echo myoni/libatk-1.0.so.0; echo myoni/libEGL.so.1
+   echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; } \
+   | tar -czf "$OUT/myoni-update.tar.gz" -T -)
+du -sh "$B"; ls -l "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz"
+sha256sum "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$B/myoni"

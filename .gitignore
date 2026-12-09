@@ -3,3 +3,4 @@ build/
 out/
 *.tar.gz
 *.rpm
+app/preload/page.js

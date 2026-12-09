@@ -1,0 +1,57 @@
+# Myoni's native parts, built inside the Sailfish SDK aarch64 target by
+# tools/build.sh. Electron itself is the prebuilt linux-arm64 release; this
+# builds what goes next to it:
+#   - stand-ins for the libraries Electron needs that Sailfish lacks
+#     (stubs.c from stubs/gen-stubs.py, one copy per soname), plus
+#     libgdk_pixbuf-2.0.so.0 (stubs/pixbuf-stubs.c), which Electron loads at start;
+#   - the EGL adapter between ANGLE and libhybris (eglshim/), with the 90 Hz
+#     frame clock;
+#   - sfoshelper, the Sailfish side (keyboard bridge) (sfoshelper/);
+#   - libcrashtrace.so, preloaded to print a stack on a crash (preload/);
+#   - libgtkhide.so, preloaded so Chromium never loads GTK (preload/).
+# Copied from the Electron probe (baltic-engine commit bde08a9, baltic/eprobe
+# and baltic/cefprobe).
+cmake_minimum_required(VERSION 3.21)
+project(myoni_native C CXX)
+
+if(NOT STUBS_DIR)
+  message(FATAL_ERROR "pass -DSTUBS_DIR=<gen-stubs output>")
+endif()
+
+find_package(Qt5 REQUIRED COMPONENTS Core DBus)
+
+file(STRINGS "${STUBS_DIR}/stubs.list" STUB_SONAMES)
+foreach(soname IN LISTS STUB_SONAMES)
+  string(MAKE_C_IDENTIFIER "${soname}" tgt)
+  add_library(stub_${tgt} SHARED "${STUBS_DIR}/stubs.c")
+  set_target_properties(stub_${tgt} PROPERTIES
+    OUTPUT_NAME "stub_${tgt}"
+    NO_SONAME TRUE
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/stubs/${tgt}")
+  target_link_options(stub_${tgt} PRIVATE "-Wl,-soname,${soname}")
+endforeach()
+
+add_library(pixbufstub SHARED stubs/pixbuf-stubs.c)
+set_target_properties(pixbufstub PROPERTIES NO_SONAME TRUE)
+target_link_options(pixbufstub PRIVATE "-Wl,-soname,libgdk_pixbuf-2.0.so.0")
+
+add_library(eglshim SHARED eglshim/eglshim.c)
+set_target_properties(eglshim PROPERTIES NO_SONAME TRUE C_VISIBILITY_PRESET default)
+target_compile_options(eglshim PRIVATE -O2 -Wall)
+target_link_options(eglshim PRIVATE "-Wl,-soname,libEGL.so.1" -Wl,-z,now)
+target_link_libraries(eglshim PRIVATE dl m)
+
+add_library(crashtrace SHARED preload/crashtrace.c)
+set_target_properties(crashtrace PROPERTIES NO_SONAME TRUE)
+target_compile_options(crashtrace PRIVATE -O1 -Wall -fno-omit-frame-pointer)
+target_link_libraries(crashtrace PRIVATE dl)
+
+add_library(gtkhide SHARED preload/gtkhide.c)
+set_target_properties(gtkhide PROPERTIES NO_SONAME TRUE)
+target_compile_options(gtkhide PRIVATE -O2 -Wall)
+target_link_libraries(gtkhide PRIVATE dl)
+
+add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp)
+target_compile_options(sfoshelper PRIVATE -std=c++17 -fPIC -O2 -Wall)
+target_compile_definitions(sfoshelper PRIVATE QT_NO_KEYWORDS)
+target_link_libraries(sfoshelper PRIVATE Qt5::DBus Qt5::Core pthread)

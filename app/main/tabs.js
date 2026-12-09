@@ -1,0 +1,321 @@
+// tabs.js -- tabs: one sandboxed WebContentsView per tab.
+//
+// The manager owns the tab list and which tab is shown; index.js puts the
+// shown tab's view in the window and lays it out. Normal tabs use the default
+// (on-disk) session, private tabs an in-memory one. Normal tabs are saved to
+// <userData>/session.json and reopened on the next start.
+'use strict';
+
+const { WebContentsView, session } = require('electron');
+const { EventEmitter } = require('events');
+const fs = require('fs');
+const path = require('path');
+const { log, cfg, mobileUA, desktopUA, WEB } = require('./util');
+
+const PRELOAD = path.join(__dirname, '..', 'preload', 'page.js');
+const UA = mobileUA(process.versions.chrome);
+const DESKTOP_UA = desktopUA(process.versions.chrome);
+
+let nextId = 1;
+
+class Tab {
+  constructor(mgr, { url, priv }) {
+    this.mgr = mgr;
+    this.id = nextId++;
+    this.priv = !!priv;
+    this.title = '';
+    this.url = url || 'about:blank';
+    this.loading = false;
+    this.crashed = false;
+    this.desktop = false;
+    this.theme = null;
+    this.thumb = null;
+    this.status = 0;
+    this.insetKey = null;
+    this.view = new WebContentsView({
+      webPreferences: {
+        session: priv ? mgr.privateSession() : session.defaultSession,
+        preload: PRELOAD,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        // The preload (no Node) runs in iframes too, so text fields there get
+        // the keyboard.
+        nodeIntegrationInSubFrames: true,
+        webviewTag: false,
+        spellcheck: false,
+        safeDialogs: true,
+        navigateOnDragDrop: false,
+        zoomFactor: cfg.zoom,
+      },
+    });
+    this.view.setBackgroundColor('#ffffffff');
+    this.wc = this.view.webContents;
+    this.wc.setUserAgent(UA);
+    this.wire();
+  }
+
+  zoom() {
+    return this.desktop ? 1 : cfg.zoom;
+  }
+
+  ensureZoom() {
+    const want = this.zoom();
+    if (Math.abs(this.wc.getZoomFactor() - want) > 0.01)
+      this.wc.setZoomFactor(want);
+  }
+
+  wire() {
+    const wc = this.wc;
+    const changed = () => this.mgr.changed(this);
+    wc.setWindowOpenHandler((d) => {
+      // window.open and target=_blank: a new tab, at most one per second per
+      // tab (Electron has no popup blocker of its own).
+      const now = Date.now();
+      if (WEB.test(d.url) && now - (this.lastOpen || 0) > 1000) {
+        this.lastOpen = now;
+        const bg = d.disposition === 'background-tab';
+        setImmediate(() => this.mgr.create({ url: d.url, priv: this.priv, background: bg, opener: this }));
+      } else {
+        log(`popup refused: ${String(d.url).slice(0, 100)}`);
+      }
+      return { action: 'deny' };
+    });
+    wc.on('will-navigate', (e) => {
+      if (!WEB.test(e.url)) {
+        e.preventDefault();
+        log(`navigation to a non-web address refused: ${String(e.url).slice(0, 60)}`);
+      }
+    });
+    wc.on('did-start-navigation', (e) => {
+      if (e.isMainFrame && !e.isSameDocument)
+        this.mgr.emit('navigating', this);
+    });
+    wc.on('did-start-loading', () => { this.loading = true; changed(); });
+    wc.on('did-stop-loading', () => { this.loading = false; changed(); });
+    wc.on('did-navigate', (e, url, code) => {
+      this.url = url;
+      this.status = code;
+      this.crashed = false;
+      this.theme = null;
+      this.insetKey = null;  // a new document has none of our CSS
+      this.ensureZoom();
+      changed();
+      this.mgr.save();
+    });
+    wc.on('did-navigate-in-page', (e, url, isMain) => {
+      if (isMain) {
+        this.url = url;
+        changed();
+        this.mgr.save();
+      }
+    });
+    wc.on('page-title-updated', (e, title) => { this.title = title; changed(); });
+    wc.on('did-change-theme-color', (e, color) => { this.theme = color || null; changed(); });
+    wc.on('dom-ready', () => this.mgr.emit('dom-ready', this));
+    wc.on('did-finish-load', () => {
+      log(`load end tab=${this.id} status=${this.status} url=${wc.getURL().slice(0, 120)}`);
+    });
+    wc.on('did-fail-load', (e, code, desc, url, isMain) => {
+      if (isMain && code !== -3)  // -3: replaced by a newer navigation
+        log(`load error tab=${this.id} ${code} ${desc} url=${String(url).slice(0, 120)}`);
+    });
+    wc.on('render-process-gone', (e, d) => {
+      log(`render process gone: tab=${this.id} reason=${d.reason} exitCode=${d.exitCode}`);
+      if (d.reason !== 'clean-exit') {
+        this.crashed = true;
+        this.loading = false;
+        changed();
+      }
+    });
+    wc.on('enter-html-full-screen', () => this.mgr.emit('fullscreen', this, true));
+    wc.on('leave-html-full-screen', () => this.mgr.emit('fullscreen', this, false));
+    wc.on('media-started-playing', () => log(`media started playing tab=${this.id}`));
+    wc.on('media-paused', () => log(`media paused tab=${this.id}`));
+    wc.on('console-message', (e) => {
+      if (cfg.verbose && typeof e.message === 'string')
+        process.stderr.write(`[console] tab=${this.id} ${e.message.slice(0, 300)}\n`);
+    });
+  }
+
+  load(url) {
+    this.url = url;
+    this.crashed = false;
+    this.wc.loadURL(url).catch(() => { /* reported by did-fail-load */ });
+  }
+
+  setDesktop(on) {
+    this.desktop = !!on;
+    this.wc.setUserAgent(on ? DESKTOP_UA : UA);
+    this.ensureZoom();
+    this.wc.reload();
+  }
+
+  // A small picture for the tab grid, taken while the tab is still shown.
+  snapshot() {
+    if (this.wc.isDestroyed() || this.url === 'about:blank')
+      return Promise.resolve();
+    return this.wc.capturePage().then((img) => {
+      if (!img.isEmpty())
+        this.thumb = 'data:image/jpeg;base64,' +
+          img.resize({ width: 240, quality: 'good' }).toJPEG(70).toString('base64');
+    }).catch(() => {});
+  }
+
+  destroy() {
+    if (!this.wc.isDestroyed())
+      this.wc.close();
+  }
+
+  info() {
+    return {
+      id: this.id,
+      url: this.url,
+      title: this.title,
+      priv: this.priv,
+      thumb: this.thumb,
+      active: this.mgr.active === this,
+    };
+  }
+}
+
+class TabManager extends EventEmitter {
+  constructor(userData) {
+    super();
+    this.tabs = [];
+    this.active = null;
+    this.file = path.join(userData, 'session.json');
+    this.saveTimer = null;
+    this.privSession = null;
+  }
+
+  privateSession() {
+    if (!this.privSession) {
+      // No "persist:" prefix: in memory, gone when Myoni closes.
+      this.privSession = session.fromPartition('myoni-private');
+      this.emit('session', this.privSession);
+    }
+    return this.privSession;
+  }
+
+  // lazy: keep the address, load it only when the tab is first shown
+  // (restored background tabs).
+  create({ url, priv, background, opener, lazy } = {}) {
+    const t = new Tab(this, { url, priv });
+    const at = opener ? this.tabs.indexOf(opener) + 1 : this.tabs.length;
+    this.tabs.splice(at > 0 ? at : this.tabs.length, 0, t);
+    log(`tab ${t.id} opened${priv ? ' (private)' : ''}${background ? ' in the background' : ''}`);
+    if (lazy && url)
+      t.pending = url;
+    else
+      t.load(url || 'about:blank');
+    if (!background || !this.active)
+      this.activate(t);
+    else
+      this.changed(t);
+    this.save();
+    return t;
+  }
+
+  activate(t) {
+    if (!t || t === this.active)
+      return;
+    const old = this.active;
+    const show = () => {
+      if (t.wc.isDestroyed())
+        return;
+      this.active = t;
+      if (t.pending) {
+        t.load(t.pending);
+        t.pending = null;
+      }
+      this.emit('activated', t, old);
+      this.changed(t);
+    };
+    // Take the old tab's picture before it leaves the screen.
+    if (old && !old.wc.isDestroyed())
+      old.snapshot().finally(show);
+    else
+      show();
+  }
+
+  close(t) {
+    const i = this.tabs.indexOf(t);
+    if (i < 0)
+      return;
+    this.tabs.splice(i, 1);
+    log(`tab ${t.id} closed`);
+    this.emit('closing', t);
+    if (this.active === t) {
+      this.active = null;
+      // Prefer a neighbour of the same kind (private stays private).
+      const next = this.tabs.slice(i).concat(this.tabs.slice(0, i).reverse())
+        .find((x) => x.priv === t.priv) || this.tabs[Math.min(i, this.tabs.length - 1)];
+      if (next)
+        this.activate(next);
+      else
+        this.create({});
+    }
+    t.destroy();
+    this.changed(null);
+    this.save();
+  }
+
+  byWebContents(wc) {
+    return this.tabs.find((t) => t.wc === wc) || null;
+  }
+
+  byId(id) {
+    return this.tabs.find((t) => t.id === id) || null;
+  }
+
+  changed(t) {
+    this.emit('changed', t);
+  }
+
+  // ---- session restore (normal tabs only)
+
+  save() {
+    if (this.saveTimer)
+      return;
+    this.saveTimer = setTimeout(() => this.saveNow(), 1000);
+  }
+
+  saveNow() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    const list = this.tabs.filter((t) => !t.priv && (t.pending || t.url) !== 'about:blank');
+    const data = {
+      tabs: list.map((t) => ({ url: t.pending || t.url, title: t.title })),
+      active: list.indexOf(this.active),
+    };
+    try {
+      fs.writeFileSync(this.file + '.tmp', JSON.stringify(data));
+      fs.renameSync(this.file + '.tmp', this.file);
+    } catch (e) {
+      log(`session save failed: ${e.message}`);
+    }
+  }
+
+  restore() {
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+    } catch (e) {
+      return false;
+    }
+    const list = (data && Array.isArray(data.tabs) ? data.tabs : [])
+      .filter((x) => x && typeof x.url === 'string' && WEB.test(x.url)).slice(0, 50);
+    if (!list.length)
+      return false;
+    const act = Math.min(Math.max(data.active | 0, 0), list.length - 1);
+    list.forEach((x, i) => {
+      const t = this.create({ url: x.url, background: i !== act, lazy: i !== act });
+      t.title = typeof x.title === 'string' ? x.title : '';
+    });
+    log(`session restored: ${list.length} tabs`);
+    return true;
+  }
+}
+
+module.exports = { TabManager };

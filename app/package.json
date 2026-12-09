@@ -1,0 +1,8 @@
+{
+  "name": "myoni",
+  "productName": "Myoni",
+  "version": "0.1.0",
+  "description": "A web browser for Sailfish OS",
+  "main": "main/index.js",
+  "private": true
+}

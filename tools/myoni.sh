@@ -6,7 +6,8 @@
 # the probe's best setup: Chromium's own Wayland window on the GPU (ANGLE on
 # GLES), the EGL adapter's 90 Hz frame clock locked to lipstick's frame
 # callbacks, page frame timing logged. Arms add to it:
-#   wl        Chromium's Wayland window log (what size lipstick asks for)
+#   wl        the Wayland messages about the window (WAYLAND_DEBUG, the
+#             per-frame ones left out): what size lipstick asks for
 #   kp        keyboard word prediction on
 #   nk        no keyboard bridge
 #   n60       Chromium's own 60 Hz frame clock instead of the 90 Hz one
@@ -41,12 +42,12 @@ export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
 FEATURES="OverlayScrollbar"
 GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
-PIN=""
+PIN="" WL=""
 _ifs=$IFS; IFS=+; set -f; set -- $ARM; set +f; IFS=$_ifs
 for a in "$@"; do
   case "$a" in
     std)  ;;
-    wl)   FLAGS="$FLAGS --v=0 --vmodule=wayland_window*=2,xdg_toplevel*=2,wayland_toplevel*=2,xdg_surface*=2" ;;
+    wl)   export WAYLAND_DEBUG=client; WL=1 ;;
     kp)   export MYONI_KBD_PREDICT=1 ;;
     nk)   export MYONI_KBD=0 ;;
     n60)  unset EGLSHIM_FRAME_HZ EGLSHIM_FRAME_LOCK ;;
@@ -176,8 +177,12 @@ cd "$D" || exit 1
 # The subshell records how Myoni ended (139 = crashed with SIGSEGV,
 # 134 = abort; 137 after "exit now" = Myoni's own quick exit, see
 # app/main/index.js).
+# wl: libwayland logs every message; the ones sent each frame or for each
+# touch are left out, the window's own (xdg_*, wl_output, configure) kept.
+WLNOISE='wl_surface@[0-9]+\.(frame|attach|damage|damage_buffer|commit|set_buffer_scale)|wl_callback@[0-9]+\.done|wl_display@1\.delete_id|wl_buffer@[0-9]+\.release|wl_touch@|wl_pointer@|wp_presentation|zwp_linux_buffer|zwp_linux_dmabuf|wl_region@|wl_callback#|wl_buffer#|wl_shm_pool'
 ( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" setsid $PIN "$EXE" $GFX $FLAGS < /dev/null
-  echo "[run] browser exited, status $?" ) >> "$L" 2>&1 &
+  echo "[run] browser exited, status $?" ) 2>&1 |
+  if [ -n "$WL" ]; then grep -E -v "$WLNOISE"; else cat; fi >> "$L" &
 sample >> "$L" 2>/dev/null &
 SPID=$!
 echo "== $NAME $ARM running; log $L"

@@ -3,10 +3,8 @@
 // page.src.js by tools/gen-preload.py, which inlines the include below.
 //   - keyboard: shared/kbdfield.js reports the focused text field; typed text
 //     comes back as kbd:apply (to the frame that reported focus);
-//   - top frame only: scroll direction and whether the page is at its end
-//     (the bar collapses; inset mode b), a one-off look at the page's layout
-//     for the inset test, frame timing when stats are on ([raf] lines), and
-//     a phone's navigator.userAgentData for page scripts.
+//   - top frame only: frame timing when stats are on ([raf] lines), and a
+//     phone's navigator.userAgentData for page scripts.
 'use strict';
 
 const { ipcRenderer, contextBridge } = require('electron');
@@ -14,7 +12,7 @@ const { ipcRenderer, contextBridge } = require('electron');
 // @include ../shared/kbdfield.js
 
 const isTop = window === window.top;
-let pcfg = { inset: 'a', stats: false };
+let pcfg = { stats: false };
 
 const kf = myoniKbdField((o) => {
   if (o && o.vp && !isTop)
@@ -47,80 +45,6 @@ if (isTop) {
       });
     } catch (e) { /* older Electron: headers only */ }
   }
-
-  // ---- scrolling: direction, top, end (of the document or of an inner
-  // scroller that fills the page, as app-like pages use)
-  let lastY = 0, dir = '', sent = '', ticking = false, target = null;
-  let wasEnd = false, lastH = innerHeight;
-  function check() {
-    ticking = false;
-    const se = document.scrollingElement || document.documentElement;
-    let el = se;
-    if (target && target !== document && target !== se && target.clientHeight > innerHeight * 0.6)
-      el = target;
-    const y = el === se ? window.scrollY : el.scrollTop;
-    const view = el === se ? innerHeight : el.clientHeight;
-    const max = el.scrollHeight - view;
-    const end = max <= 4 || y >= max - 4;
-    const top = y <= 4;
-    wasEnd = end;
-    if (y > lastY + 3) dir = 'down';
-    else if (y < lastY - 3) dir = 'up';
-    lastY = y;
-    const s = dir + (end ? 'E' : '') + (top ? 'T' : '');
-    if (s !== sent) {
-      sent = s;
-      ipcRenderer.send('page:scroll', { dir, end, top });
-    }
-  }
-  function soon(e) {
-    if (e && e.target)
-      target = e.target;
-    if (!ticking) {
-      ticking = true;
-      requestAnimationFrame(check);
-    }
-  }
-  addEventListener('scroll', soon, { passive: true, capture: true });
-  addEventListener('load', () => soon());
-  document.addEventListener('DOMContentLoaded', () => soon());
-  // Mode b: when the page gets shorter at its end, stay at the end.
-  addEventListener('resize', () => {
-    if (pcfg.inset === 'b' && wasEnd && innerHeight < lastH) {
-      const se = document.scrollingElement || document.documentElement;
-      se.scrollTop = se.scrollHeight;
-    }
-    lastH = innerHeight;
-    soon();
-  });
-
-  // ---- the page's layout, after load: does the document scroll,
-  // are there inner scrollers filling the page, and fixed elements along the
-  // bottom edge (which the floating bar would cover)?
-  const look = () => {
-    const se = document.scrollingElement || document.documentElement;
-    let inner = 0, fixedBottom = 0, n = 0;
-    for (const el of document.querySelectorAll('body *')) {
-      if (++n > 4000)
-        break;
-      const r = el.getBoundingClientRect();
-      if (r.height < 1 || r.width < innerWidth * 0.5)
-        continue;
-      const st = getComputedStyle(el);
-      if ((st.position === 'fixed' || st.position === 'sticky') &&
-          r.bottom >= innerHeight - 2 && r.top > innerHeight * 0.5)
-        fixedBottom++;
-      if (r.height > innerHeight * 0.6 && el.scrollHeight > el.clientHeight + 4 &&
-          /(auto|scroll)/.test(st.overflowY))
-        inner++;
-    }
-    // Our own inset (html::after, mode a) makes any page scroll a little:
-    // leave it out.
-    const ours = parseFloat(getComputedStyle(document.documentElement, '::after').height) || 0;
-    ipcRenderer.send('page:layout', { scrolls: se.scrollHeight - ours > innerHeight + 4, inner, fixedBottom });
-  };
-  // Soon after load, and again once late content has settled.
-  addEventListener('load', () => { setTimeout(look, 500); setTimeout(look, 2500); });
 
   // ---- frame timing, as the probes logged it (tools/myoni.sh reads it)
   function raf() {

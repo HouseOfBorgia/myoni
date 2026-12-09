@@ -31,10 +31,6 @@ class Tab {
     this.theme = null;
     this.thumb = null;
     this.status = 0;
-    this.insetKey = null;
-    this.doc = 0;        // counts documents: CSS inserted into an old one is stale
-    this.dock = false;   // inset mode a: this page ends above the bar instead
-    this.layoutSeen = '';
     this.view = new WebContentsView({
       webPreferences: {
         session: priv ? mgr.privateSession() : session.defaultSession,
@@ -103,10 +99,6 @@ class Tab {
       this.status = code;
       this.crashed = false;
       this.theme = null;
-      this.insetKey = null;  // a new document has none of our CSS
-      this.doc++;
-      this.dock = false;
-      this.layoutSeen = '';
       this.ensureZoom();
       changed();
       this.mgr.save();

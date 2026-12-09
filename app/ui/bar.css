@@ -1,15 +1,15 @@
-/* bar.css -- Myoni's floating bar and its overlays.
-   Sizes are CSS px; the view is zoomed like the pages (2.5x on the phone).
-   The bar's full height is 64 px (main/index.js BAR_CSS): a 48 px pill with
-   8 px around it. Collapsed, the view is 34 px. */
+/* bar.css -- Myoni's bar (a full-width strip along the bottom, as in
+   Atlantic) and its overlays. Sizes are CSS px; the view is zoomed like the
+   pages (2.5x on the phone). The bar is 52 px high (main/index.js BAR_CSS). */
 
 :root {
-  --glass: rgba(26, 26, 30, 0.82);
-  --glass-priv: rgba(66, 28, 96, 0.88);
+  --bg: #18181c;
+  --bg-priv: #2c1640;
+  --glass: rgba(30, 30, 35, 0.96);
+  --glass-priv: rgba(58, 26, 84, 0.97);
   --fg: #fff;
   --dim: rgba(255, 255, 255, 0.62);
   --hl: #3ec4ff;
-  --dock: #111;
   font: 16px/1.25 sans-serif;
   color: var(--fg);
 }
@@ -46,20 +46,20 @@ svg {
 
 .bar {
   position: fixed;
-  left: 10px;
-  right: 10px;
-  bottom: 8px;
-  height: 48px;
-  border-radius: 24px;
-  background: var(--glass);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 52px;
+  background: var(--bg);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
-  padding: 0 2px;
+  padding: 0 4px;
   box-sizing: border-box;
 }
 
-body.priv .bar, body.priv .pill, body.priv .editrow { background: var(--glass-priv); }
+body.priv .bar, body.priv .editrow { background: var(--bg-priv); }
+body.priv .menu, body.priv .suggest { background: var(--glass-priv); }
 
 .btn {
   width: 44px;
@@ -70,7 +70,7 @@ body.priv .bar, body.priv .pill, body.priv .editrow { background: var(--glass-pr
   place-items: center;
   position: relative;
 }
-.btn:active, .site:active, .textbtn:active, .pill:active { background: rgba(255, 255, 255, 0.14); }
+.btn:active, .site:active, .textbtn:active { background: rgba(255, 255, 255, 0.14); }
 .btn:disabled { opacity: 0.32; }
 
 .site {
@@ -82,10 +82,11 @@ body.priv .bar, body.priv .pill, body.priv .editrow { background: var(--glass-pr
   align-items: center;
   justify-content: center;
   gap: 5px;
+  padding: 0 6px;
   font-size: 15px;
   white-space: nowrap;
 }
-#host, #pillhost { overflow: hidden; text-overflow: ellipsis; }
+#host { overflow: hidden; text-overflow: ellipsis; }
 .site.empty #host { color: var(--dim); }
 .lock svg { width: 13px; height: 13px; display: block; }
 .lock.warn { color: #ffb020; }
@@ -98,45 +99,16 @@ body.priv .bar, body.priv .pill, body.priv .editrow { background: var(--glass-pr
 
 .progress {
   position: absolute;
-  left: 24px;
-  right: 24px;
-  bottom: 3px;
+  left: 0;
+  right: 0;
+  top: -1px;
   height: 2px;
-  border-radius: 1px;
   background: linear-gradient(90deg, transparent, var(--hl), transparent) no-repeat;
   background-size: 40% 100%;
   opacity: 0;
 }
 body.loading .progress { opacity: 1; animation: load 1.1s linear infinite; }
 @keyframes load { from { background-position: -60% 0; } to { background-position: 160% 0; } }
-
-/* ---- collapsed: a small pill with the site */
-
-.pill {
-  display: none;
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 5px;
-  max-width: 60%;
-  height: 26px;
-  padding: 0 14px;
-  border-radius: 13px;
-  background: var(--glass);
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  white-space: nowrap;
-  box-sizing: border-box;
-}
-.pill .lock svg { width: 11px; height: 11px; }
-body.collapsed .bar { display: none; }
-body.collapsed .pill { display: flex; }
-
-/* ---- docked (inset mode c): the strip behind the bar takes the page's colour */
-
-.dock { display: none; position: fixed; inset: 0; background: var(--dock); }
-body.docked .dock { display: block; }
 
 /* ---- overlays: the view covers the window */
 
@@ -147,23 +119,23 @@ body.full .backdrop { display: block; }
 
 .editor {
   position: fixed;
-  left: 10px;
-  right: 10px;
-  bottom: 8px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   flex-direction: column;
-  gap: 8px;
 }
 body.editing .editor { display: flex; }
 body.editing .bar { display: none; }
 
 .editrow {
-  height: 48px;
-  border-radius: 24px;
-  background: var(--glass);
+  height: 52px;
+  background: var(--bg);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
-  padding: 0 4px 0 18px;
+  padding: 0 4px 0 16px;
   gap: 4px;
+  box-sizing: border-box;
 }
 #addr {
   flex: 1;
@@ -184,7 +156,6 @@ body.editing .bar { display: none; }
   list-style: none;
   margin: 0;
   padding: 6px 0;
-  border-radius: 18px;
   background: var(--glass);
   max-height: 55vh;
   overflow-y: auto;
@@ -202,11 +173,11 @@ body.editing .bar { display: none; }
 
 .menu {
   position: fixed;
-  left: 10px;
-  right: 10px;
-  bottom: 64px;
+  left: 0;
+  right: 0;
+  bottom: 52px;
   padding: 10px 6px;
-  border-radius: 20px;
+  border-radius: 16px 16px 0 0;
   background: var(--glass);
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
   grid-template-columns: repeat(4, 1fr);
@@ -280,7 +251,7 @@ body.gridpriv .grid { background: #1c0f29; }
 .nocards { grid-column: 1 / -1; text-align: center; color: var(--dim); padding: 40px 0; }
 
 .gridbar {
-  height: 64px;
+  height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;

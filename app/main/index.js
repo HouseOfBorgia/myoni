@@ -1,21 +1,13 @@
 // index.js -- Myoni's main process.
 //
-// One frameless window. The shown tab's page fills it; the bar (ui/bar.html,
-// its own sandboxed view with a transparent background) floats over the
-// bottom edge, and grows to the whole window for the address editor, the
-// menu and the tab grid. Settings come from MYONI_* variables (util.js),
-// which tools/myoni.sh sets.
+// One frameless window, laid out like Atlantic: the shown tab's page fills
+// it down to the bar, a full-width strip along the bottom (ui/bar.html, its
+// own sandboxed view). The bar view grows to the whole window for the
+// address editor, the menu and the tab grid. Settings come from MYONI_*
+// variables (util.js), which tools/myoni.sh sets.
 //
-// Content must end above the bar. Three ways, chosen with MYONI_INSET or from
-// the menu while we measure them (PLAN.md, "day-1 spike"):
-//   a  inset    the page fills the window; a stylesheet adds bar-high room
-//               at the end of the document, so its end scrolls above the bar.
-//               Pages where that can't work (the document doesn't scroll, or
-//               something is fixed along the bottom edge) are docked instead,
-//               page by page (preload/page.js looks at the layout)
-//   b  shrink   the page fills the window until it is scrolled to its end
-//               (or doesn't scroll); then it ends above the bar
-//   c  docked   the page always ends above the bar
+// (M0 had an iOS-style bar floating over the page; content ending under it,
+// app-like pages and the folding cost more than they gave, so it went.)
 'use strict';
 
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen } = require('electron');
@@ -25,7 +17,7 @@ const { log, cfg, fixup, displayHost, mobileUA } = require('./util');
 const { TabManager } = require('./tabs');
 const { Kbd } = require('./kbd');
 
-const BAR_CSS = 64;  // the bar's full height in CSS px; ui/bar.css keeps the same
+const BAR_CSS = 52;  // the bar's height in CSS px; ui/bar.css keeps the same
 const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write']);
 
 app.setName('myoni');
@@ -39,11 +31,8 @@ let bar = null;      // the bar's WebContentsView
 let tabs = null;
 const kbd = new Kbd();
 const L = {
-  barCss: BAR_CSS,   // the bar view's height now (CSS px); smaller when collapsed
   full: false,       // the bar covers the window (editor, menu, tab grid)
   fullscreen: false, // a page is in HTML fullscreen (video)
-  atEnd: false,      // the shown page is scrolled to its end (mode b)
-  inset: cfg.inset,
 };
 
 // ------------------------------------------------------------------ layout
@@ -61,69 +50,22 @@ function layout() {
     log(`window ${sizeNow} at ${JSON.stringify(win.getBounds())}; screen ${d.bounds.width}x${d.bounds.height} ` +
         `work area ${JSON.stringify(d.workArea)} scale ${d.scaleFactor}`);
   }
-  const z = cfg.zoom;
-  const full = Math.round(BAR_CSS * z);
-  let pageH = H;
-  const t = tabs.active;
-  if (!L.fullscreen && (L.inset === 'c' || (L.inset === 'a' && t.dock) || (L.inset === 'b' && L.atEnd)))
-    pageH = Math.max(1, H - full);
-  t.view.setBounds({ x: 0, y: 0, width: W, height: pageH });
-  if (cfg.verbose) log(`layout: page ${W}x${pageH} -> ${JSON.stringify(t.view.getBounds())}`);
+  const barH = Math.min(H, Math.round(BAR_CSS * cfg.zoom));
+  const pageH = L.fullscreen ? H : Math.max(1, H - barH);
+  tabs.active.view.setBounds({ x: 0, y: 0, width: W, height: pageH });
   if (L.fullscreen) {
     bar.setVisible(false);
     return;
   }
   bar.setVisible(true);
-  if (L.full) {
+  if (L.full)
     bar.setBounds({ x: 0, y: 0, width: W, height: H });
-  } else {
-    const h = Math.min(H, Math.round(L.barCss * z));
-    bar.setBounds({ x: 0, y: H - h, width: W, height: h });
-  }
-}
-
-function insetCss(t) {
-  // CSS px of the page, whose zoom may differ from the bar's (desktop site).
-  const px = Math.round(BAR_CSS * cfg.zoom / t.zoom());
-  return `html::after{content:"";display:block;height:${px}px;pointer-events:none}`;
-}
-
-// Mode a's stylesheet on or off for a tab, as the mode and fullscreen say.
-function applyInset(t) {
-  if (!t || t.wc.isDestroyed())
-    return;
-  const want = L.inset === 'a' && !L.fullscreen && !t.dock;
-  if (want && !t.insetKey) {
-    // The tab may move on to a new document before this lands; then the
-    // key belongs to the old one and the new one still needs the CSS.
-    const doc = t.doc;
-    t.insetKey = 'pending';
-    t.wc.insertCSS(insetCss(t), { cssOrigin: 'user' })
-      .then((k) => { if (t.doc === doc) t.insetKey = k; })
-      .catch(() => { if (t.doc === doc) t.insetKey = null; });
-  } else if (!want && t.insetKey && t.insetKey !== 'pending') {
-    t.wc.removeInsertedCSS(t.insetKey).catch(() => {});
-    t.insetKey = null;
-  }
+  else
+    bar.setBounds({ x: 0, y: H - barH, width: W, height: barH });
 }
 
 function pageCfg() {
-  return { inset: L.inset, stats: cfg.stats };
-}
-
-function setInset(mode) {
-  if (!/^[abc]$/.test(mode) || mode === L.inset)
-    return;
-  L.inset = mode;
-  L.atEnd = false;
-  log(`inset mode ${mode}`);
-  for (const t of tabs.tabs) {
-    applyInset(t);
-    if (!t.wc.isDestroyed())
-      t.wc.send('page:cfg', pageCfg());
-  }
-  layout();
-  pushState();
+  return { stats: cfg.stats };
 }
 
 // ------------------------------------------------------------------ bar state
@@ -156,10 +98,7 @@ function pushState() {
         priv: t.priv,
         desktop: t.desktop,
         theme: t.theme,
-        dock: L.inset === 'c' || (L.inset === 'a' && t.dock),
       },
-      inset: L.inset,
-      collapse: cfg.collapse,
       fullscreen: L.fullscreen,
     });
   });
@@ -256,41 +195,10 @@ function setupIpc() {
       closed: () => { try { frame.send('kbd:closed'); } catch (err) { /* frame gone */ } },
     }, d, 'the page');
   });
-  ipcMain.on('page:scroll', (e, s) => {
-    const t = activePage(e);
-    if (!t || !s || typeof s !== 'object')
-      return;
-    const end = !!s.end;
-    if (end !== L.atEnd) {
-      L.atEnd = end;
-      if (L.inset === 'b')
-        layout();
-    }
-    bar.webContents.send('ui:scroll', { dir: String(s.dir || ''), end, top: !!s.top });
-  });
   ipcMain.on('page:raf', (e, line) => {
     if (cfg.stats && activePage(e) && typeof line === 'string' && line.startsWith('[raf] '))
       process.stderr.write(line.slice(0, 200) + '\n');
   });
-  ipcMain.on('page:layout', (e, d) => {
-    const t = activePage(e);
-    if (!t || !d || typeof d !== 'object')
-      return;
-    const seen = `root scrolls=${d.scrolls ? 1 : 0} inner scrollers=${d.inner | 0} fixed at bottom=${d.fixedBottom | 0}`;
-    if (seen === t.layoutSeen)
-      return;
-    t.layoutSeen = seen;
-    const dock = !d.scrolls || (d.fixedBottom | 0) > 0;
-    log(`page layout tab=${t.id} ${displayHost(t.url)}: ${seen}` +
-        (L.inset === 'a' && dock !== t.dock ? (dock ? ' -> docked' : ' -> inset') : ''));
-    if (dock !== t.dock) {
-      t.dock = dock;
-      applyInset(t);
-      layout();
-      pushState();
-    }
-  });
-
   // ---- from the bar (preload/bar.js)
   ipcMain.on('bar:nav', (e, d) => {
     const t = tabs.active;
@@ -340,19 +248,15 @@ function setupIpc() {
     if (!fromBar(e) || !d)
       return;
     const full = !!d.full;
-    const h = Math.max(20, Math.min(400, Number(d.h) || BAR_CSS));
-    if (full === L.full && h === L.barCss)
+    if (full === L.full)
       return;
-    if (full !== L.full) {
-      L.full = full;
-      // The bar takes keyboard focus while it covers the window; the page
-      // gets it back afterwards.
-      if (full)
-        bar.webContents.focus();
-      else if (tabs.active)
-        tabs.active.wc.focus();
-    }
-    L.barCss = h;
+    L.full = full;
+    // The bar takes keyboard focus while it covers the window; the page
+    // gets it back afterwards.
+    if (full)
+      bar.webContents.focus();
+    else if (tabs.active)
+      tabs.active.wc.focus();
     layout();
   });
   ipcMain.on('bar:menu', (e, d) => {
@@ -366,11 +270,7 @@ function setupIpc() {
         break;
       case 'desktop':
         t.setDesktop(!t.desktop);
-        L.atEnd = false;
         pushState();
-        break;
-      case 'inset':
-        setInset(String(d.v));
         break;
       case 'quit':
         app.quit();
@@ -421,7 +321,7 @@ function createWindow() {
       zoomFactor: cfg.zoom,
     },
   });
-  bar.setBackgroundColor('#00000000');
+  bar.setBackgroundColor('#00000000');  // see-through around the menu
   const bwc = bar.webContents;
   bwc.on('will-navigate', (e) => e.preventDefault());
   bwc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -447,33 +347,23 @@ function createWindow() {
       if (!old.wc.isDestroyed())
         win.contentView.removeChildView(old.view);
     }
-    L.atEnd = false;
     L.fullscreen = false;
     win.contentView.addChildView(t.view);
     win.contentView.addChildView(bar);  // back on top
     layout();
-    applyInset(t);
     t.wc.focus();
   });
   tabs.on('closing', (t) => {
     kbd.forget(t.wc, 'tab closed');
     win.contentView.removeChildView(t.view);
   });
-  tabs.on('navigating', (t) => {
-    kbd.forget(t.wc, 'navigation');
-    if (t === tabs.active)
-      L.atEnd = false;
-  });
-  tabs.on('dom-ready', (t) => {
-    applyInset(t);
-    t.wc.send('page:cfg', pageCfg());
-  });
+  tabs.on('navigating', (t) => kbd.forget(t.wc, 'navigation'));
+  tabs.on('dom-ready', (t) => t.wc.send('page:cfg', pageCfg()));
   tabs.on('fullscreen', (t, on) => {
     if (t !== tabs.active)
       return;
     L.fullscreen = on;
     log(`fullscreen ${on ? 'on' : 'off'}`);
-    applyInset(t);
     layout();
     pushState();
   });
@@ -508,15 +398,17 @@ app.on('before-quit', (e) => {
   e.preventDefault();
   if (tabs)
     tabs.saveNow();
-  const sessions = [session.defaultSession];
-  for (const s of sessions)
-    s.flushStorageData();
-  Promise.allSettled([kbd.stop(), ...sessions.map((s) => s.cookies.flushStore())])
-    .then(() => {
-      log('exit now');
-      process.kill(process.pid, 'SIGKILL');
-    });
-  setTimeout(() => process.kill(process.pid, 'SIGKILL'), 3000);
+  const s = session.defaultSession;
+  s.flushStorageData();
+  // The cookie flush never answers if the network process has already been
+  // stopped (a SIGTERM to the whole process group does that): give it 1 s.
+  const flush = Promise.race([s.cookies.flushStore(), new Promise((r) => setTimeout(r, 1000))]);
+  const end = (why) => {
+    log(`exit now (${why})`);
+    process.kill(process.pid, 'SIGKILL');
+  };
+  Promise.allSettled([kbd.stop(), flush]).then(() => end('saved'));
+  setTimeout(() => end('timed out'), 2500);
 });
 
 app.on('window-all-closed', () => app.quit());
@@ -530,7 +422,7 @@ process.on('SIGINT', () => app.quit());
 
 app.whenReady().then(() => {
   log(`browser process: myoni ${app.getVersion()} electron ${process.versions.electron} ` +
-      `(Chromium ${process.versions.chrome}) zoom=${cfg.zoom} inset=${cfg.inset} ` +
+      `(Chromium ${process.versions.chrome}) zoom=${cfg.zoom} ` +
       `stats=${cfg.stats ? 1 : 0} keyboard=${cfg.kbd ? 1 : 0}`);
   setupSession(session.defaultSession);
   setupIpc();

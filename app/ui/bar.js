@@ -1,10 +1,10 @@
-// bar.js -- the floating bar: back, address, reload/stop, tabs, menu.
+// bar.js -- the bar along the bottom: back, address, reload/stop, tabs, menu.
 //
-// Modes: 'bar' (full bar, 64 CSS px view), 'collapsed' (a small pill while
-// scrolling down, 34 px view), and three that cover the window: 'editor'
-// (address editing with suggestions), 'menu' and 'grid' (tabs). The main
-// process sizes the view from our 'size' messages and sends 'state' whenever
-// the shown tab changes. Everything goes through window.myoni (preload/bar.js).
+// Modes: 'bar' (the strip, 52 CSS px view) and three that cover the window:
+// 'editor' (address editing with suggestions), 'menu' and 'grid' (tabs). The
+// main process sizes the view from our 'size' messages and sends 'state'
+// whenever the shown tab changes. Everything goes through window.myoni
+// (preload/bar.js).
 'use strict';
 
 const api = window.myoni;
@@ -25,7 +25,6 @@ const ICONS = {
   desktop: '<rect x="3.5" y="5" width="17" height="11" rx="1.5"/><path d="M9 19.5h6M12 16v3.5"/>',
   mobile: '<rect x="7" y="3.5" width="10" height="17" rx="2"/><path d="M11 17.5h2"/>',
   mask: '<path d="M3.5 9.5c2.5-1.5 14.5-1.5 17 0 0 4-2 6.5-4.5 6.5-2 0-2.5-2-4-2s-2 2-4 2C5.5 16 3.5 13.5 3.5 9.5z"/>',
-  inset: '<rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M7.5 16.5h9"/>',
   power: '<path d="M12 4v7"/><path d="M7.5 6.8a7 7 0 1 0 9 0"/>',
 };
 
@@ -35,7 +34,6 @@ function svg(name) {
 
 let st = null;          // the last state from the main process
 let mode = 'bar';
-let lastActive = null;  // id and address of the shown tab at the last render
 let toastTimer = null;
 let gridPriv = false;
 let tabList = [];       // for suggestions: the open tabs
@@ -48,10 +46,7 @@ function setMode(m) {
   const was = mode;
   mode = m;
   render();
-  if (FULL.has(m))
-    api.send('size', { full: true, h: 64 });
-  else
-    api.send('size', { full: false, h: m === 'collapsed' ? 34 : 64 });
+  api.send('size', { full: FULL.has(m) });
   if (was === 'editor' && m !== 'editor')
     $('addr').blur();
 }
@@ -62,7 +57,6 @@ function render() {
   const b = document.body;
   const a = st && st.active;
   b.className = [
-    mode === 'collapsed' ? 'collapsed' : '',
     FULL.has(mode) ? 'full' : '',
     mode === 'editor' ? 'editing' : '',
     mode === 'menu' ? 'menuopen' : '',
@@ -70,12 +64,9 @@ function render() {
     mode === 'grid' && gridPriv ? 'gridpriv' : '',
     a && a.priv ? 'priv' : '',
     a && a.loading ? 'loading' : '',
-    a && a.dock && !FULL.has(mode) ? 'docked' : '',
   ].filter(Boolean).join(' ');
   if (!a)
     return;
-  if (a.dock)
-    b.style.setProperty('--dock', a.theme || '#111');
   $('back').disabled = !a.canBack;
   $('reload').innerHTML = svg(a.loading ? 'stop' : 'reload');
   $('reload').setAttribute('aria-label', a.loading ? 'Stop' : 'Reload');
@@ -84,11 +75,9 @@ function render() {
     const host = a.crashed ? 'Page crashed: tap reload' : a.host;
     $('host').textContent = host || 'Search or enter address';
     $('site').classList.toggle('empty', !host);
-    $('pillhost').textContent = a.host || '';
     const lock = !a.host ? '' : a.secure ? svg('lock') : svg('warn');
     $('lock').innerHTML = lock;
     $('lock').classList.toggle('warn', !!a.host && !a.secure);
-    $('pilllock').innerHTML = lock;
   }
 }
 
@@ -115,7 +104,6 @@ $('menubtn').addEventListener('click', () => {
   }
 });
 $('site').addEventListener('click', openEditor);
-$('pill').addEventListener('click', () => setMode('bar'));
 $('backdrop').addEventListener('click', () => setMode('bar'));
 
 // Swipes along the bar: left/right for the next/previous tab, up for the grid.
@@ -136,26 +124,8 @@ $('backdrop').addEventListener('click', () => setMode('bar'));
   });
 })();
 
-// The page's scrolling folds the bar into the pill and back.
-api.on('scroll', (s) => {
-  if (!st || st.active.dock || st.collapse === false || FULL.has(mode))
-    return;
-  if (s.end || s.top || s.dir === 'up') {
-    if (mode === 'collapsed')
-      setMode('bar');
-  } else if (s.dir === 'down' && mode === 'bar') {
-    setMode('collapsed');
-  }
-});
-
 api.on('state', (s) => {
   st = s;
-  const key = s.active.id + ' ' + s.active.url;
-  if (key !== lastActive) {
-    lastActive = key;
-    if (mode === 'collapsed')
-      setMode('bar');
-  }
   if (s.fullscreen && FULL.has(mode))
     setMode('bar');
   render();
@@ -168,8 +138,6 @@ api.on('toast', (text) => {
   $('host').textContent = String(text);
   $('site').classList.remove('empty');
   $('lock').innerHTML = '';
-  if (mode === 'collapsed')
-    setMode('bar');
   toastTimer = setTimeout(() => { toastTimer = null; render(); }, 1800);
 });
 
@@ -252,8 +220,6 @@ $('cancel').addEventListener('click', () => setMode('bar'));
 
 // ------------------------------------------------------------- menu
 
-const INSET_NAMES = { a: 'inset', b: 'shrink', c: 'docked' };
-
 function menuItems() {
   const a = st.active;
   return [
@@ -264,8 +230,6 @@ function menuItems() {
     { icon: 'copy', label: 'Copy link', on: !!a.host, go: () => api.send('menu', { a: 'copy' }) },
     { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
       on: !!a.host, go: () => api.send('menu', { a: 'desktop' }) },
-    { icon: 'inset', label: `Bottom: ${INSET_NAMES[st.inset]}`,
-      go: () => api.send('menu', { a: 'inset', v: { a: 'b', b: 'c', c: 'a' }[st.inset] }) },
     { icon: 'power', label: 'Quit', go: () => api.send('menu', { a: 'quit' }) },
   ];
 }

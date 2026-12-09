@@ -26,7 +26,6 @@ const page = url || 'data:text/html,' + encodeURIComponent(
 
 const env = Object.assign({}, process.env, {
   MYONI_WINDOW: `${W}x${H}`, MYONI_ZOOM: '1', MYONI_KBD: '0', MYONI_URL: page,
-  MYONI_INSET: process.env.MYONI_INSET || 'a',
   HOME: out, XDG_CONFIG_HOME: join(out, 'config'),
 });
 const child = spawn(electron, ['--ozone-platform=headless', `--remote-debugging-port=${PORT}`, appDir],

@@ -6,9 +6,7 @@
 # the probe's best setup: Chromium's own Wayland window on the GPU (ANGLE on
 # GLES), the EGL adapter's 90 Hz frame clock locked to lipstick's frame
 # callbacks, page frame timing logged. Arms add to it:
-#   ia ib ic  content end above the bar: a inset (default), b shrink at the
-#             end, c docked (also switchable from the menu: "Bottom: ...")
-#   nc        the bar doesn't fold while scrolling (to test its cost)
+#   wl        Chromium's Wayland window log (what size lipstick asks for)
 #   kp        keyboard word prediction on
 #   nk        no keyboard bridge
 #   n60       Chromium's own 60 Hz frame clock instead of the 90 Hz one
@@ -48,10 +46,7 @@ _ifs=$IFS; IFS=+; set -f; set -- $ARM; set +f; IFS=$_ifs
 for a in "$@"; do
   case "$a" in
     std)  ;;
-    ia)   export MYONI_INSET=a ;;
-    ib)   export MYONI_INSET=b ;;
-    ic)   export MYONI_INSET=c ;;
-    nc)   export MYONI_COLLAPSE=0 ;;
+    wl)   FLAGS="$FLAGS --v=0 --vmodule=wayland_window*=2,xdg_toplevel*=2,wayland_toplevel*=2,xdg_surface*=2" ;;
     kp)   export MYONI_KBD_PREDICT=1 ;;
     nk)   export MYONI_KBD=0 ;;
     n60)  unset EGLSHIM_FRAME_HZ EGLSHIM_FRAME_LOCK ;;
@@ -65,7 +60,7 @@ for a in "$@"; do
                   END { s = ""; for (i = 1; i <= NR; i++) if (cap[i] == cap[NR]) s = s (s ? "," : "") id[i]; print s }')
           command -v taskset >/dev/null || { echo "taskset not found (util-linux)"; exit 1; }
           PIN="taskset -c $BIG" ;;
-    *)    echo "unknown arm: $a (std ia ib ic nc kp nk n60 wsw fps big ns v)"; exit 1 ;;
+    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v)"; exit 1 ;;
   esac
 done
 FLAGS="$FLAGS --enable-features=$FEATURES"
@@ -94,7 +89,7 @@ sample() {
 
 report() {
   echo "== $NAME $ARM report"
-  grep -E "^\[$NAME\].*(browser process|window created|bar ready|tab [0-9]+ (opened|closed)|session|load (end|error)|failed|inset|page layout|fullscreen|gpu|media|process gone|helper|permission|popup|download|refused)" "$L" | cut -c1-260 | head -50
+  grep -E "^\[$NAME\].*(browser process|window created|bar ready|tab [0-9]+ (opened|closed)|session|load (end|error)|failed|window [0-9]|exit now|zoom lost|fullscreen|gpu|media|process gone|helper|permission|popup|download|refused)" "$L" | cut -c1-260 | head -50
   echo "-- page animation frames ([raf], 2 s windows; scrolling = scroll position changed)"
   grep '^\[raf\]' "$L" | awk '
     { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }

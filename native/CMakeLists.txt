@@ -6,7 +6,7 @@
 #     libgdk_pixbuf-2.0.so.0 (stubs/pixbuf-stubs.c), which Electron loads at start;
 #   - the EGL adapter between ANGLE and libhybris (eglshim/), with the 90 Hz
 #     frame clock;
-#   - sfoshelper, the Sailfish side (keyboard bridge) (sfoshelper/);
+#   - sfoshelper, the Sailfish side (keyboard bridge, Transfers) (sfoshelper/);
 #   - libcrashtrace.so, preloaded to print a stack on a crash (preload/);
 #   - libgtkhide.so, preloaded so Chromium never loads GTK (preload/).
 # Copied from the Electron probe (baltic-engine commit bde08a9, baltic/eprobe
@@ -51,7 +51,7 @@ set_target_properties(gtkhide PROPERTIES NO_SONAME TRUE)
 target_compile_options(gtkhide PRIVATE -O2 -Wall)
 target_link_libraries(gtkhide PRIVATE dl)
 
-add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp)
+add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp sfoshelper/xfer.cpp)
 target_compile_options(sfoshelper PRIVATE -std=c++17 -fPIC -O2 -Wall)
 target_compile_definitions(sfoshelper PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(sfoshelper PRIVATE Qt5::DBus Qt5::Core pthread)

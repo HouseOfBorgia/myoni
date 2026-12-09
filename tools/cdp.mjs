@@ -1,0 +1,89 @@
+// cdp.mjs -- shared by the PC tests (hosttest.mjs, m1test.mjs): start Myoni
+// on the x64 Electron with a headless display and drive it through the
+// DevTools protocol. Development only: nothing here ships.
+import { spawn } from 'node:child_process';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const W = 413, H = 874;
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Starts Myoni; returns { child, log() , port }.
+export function launch(electron, appDir, out, url, extraEnv = {}, port = 9333) {
+  mkdirSync(out, { recursive: true });
+  const env = Object.assign({}, process.env, {
+    MYONI_WINDOW: `${W}x${H}`, MYONI_ZOOM: '1', MYONI_KBD: '0', MYONI_URL: url,
+    HOME: out, XDG_CONFIG_HOME: join(out, 'config'),
+  }, extraEnv);
+  const child = spawn(electron, ['--ozone-platform=headless', '--touch-events=enabled',
+    `--remote-debugging-port=${port}`, appDir], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  child.stdout.on('data', (d) => { log += d; });
+  child.stderr.on('data', (d) => { log += d; });
+  return { child, port, log: () => log };
+}
+
+export async function targets(port) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/json/list`);
+      const l = await r.json();
+      if (l.some((t) => t.url.endsWith('ui/bar.html')) && l.some((t) => !t.url.endsWith('ui/bar.html') && t.type === 'page'))
+        return l;
+    } catch (e) { /* not up yet */ }
+    await sleep(200);
+  }
+  throw new Error('no targets');
+}
+
+export function connect(wsUrl) {
+  const ws = new WebSocket(wsUrl);
+  let id = 0;
+  const wait = new Map();
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data);
+    if (d.id && wait.has(d.id)) {
+      wait.get(d.id)(d);
+      wait.delete(d.id);
+    }
+  };
+  const ready = new Promise((r) => { ws.onopen = r; });
+  return {
+    ready,
+    send(method, params = {}) {
+      const i = ++id;
+      ws.send(JSON.stringify({ id: i, method, params }));
+      return new Promise((r) => wait.set(i, r));
+    },
+    close() { ws.close(); },
+  };
+}
+
+export async function evalIn(c, expr) {
+  const r = await c.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+  if (r.result && r.result.exceptionDetails)
+    return 'EXCEPTION ' + JSON.stringify(r.result.exceptionDetails.exception && r.result.exceptionDetails.exception.description);
+  return r.result && r.result.result ? r.result.result.value : undefined;
+}
+
+export async function shot(c, file, transparent) {
+  if (transparent)
+    await c.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+  const r = await c.send('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(file, Buffer.from(r.result.data, 'base64'));
+}
+
+// A numbered screenshot pair (page + bar) and their heights.
+export function stepper(out) {
+  let n = 0;
+  return async function step(name, pageC, barC) {
+    await sleep(450);
+    const base = join(out, `${String(++n).padStart(2, '0')}-${name}`);
+    await shot(pageC, base + '.page.png', false);
+    await shot(barC, base + '.bar.png', true);
+    const vh = await evalIn(barC, 'innerHeight');
+    const ph = await evalIn(pageC, 'innerHeight');
+    writeFileSync(base + '.json', JSON.stringify({ barHeight: vh, pageHeight: ph, W, H }));
+    console.log(`step ${name}: bar view ${vh} px high, page ${ph} px high`);
+  };
+}

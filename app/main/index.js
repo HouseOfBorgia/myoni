@@ -3,24 +3,53 @@
 // One frameless window, laid out like Atlantic: the shown tab's page fills
 // it down to the bar, a full-width strip along the bottom (ui/bar.html, its
 // own sandboxed view). The bar view grows to the whole window for the
-// address editor, the menu and the tab grid. Settings come from MYONI_*
-// variables (util.js), which tools/myoni.sh sets.
+// address editor, the menu, the tab grid and its panels (bookmarks, history,
+// downloads, settings, permission questions). Test settings come from
+// MYONI_* variables (util.js), which tools/myoni.sh sets; the user's settings
+// live in the store (main/store.js).
+//
+//   store.js      history, bookmarks, permissions, downloads, settings (SQLite)
+//   privacy.js    ad blocking, third-party cookies, client hints
+//   perms.js      what pages may use (asked in the bar)
+//   downloads.js  downloads, Sailfish Transfers, resuming
+//   tabs.js       tabs and session restore
+//   kbd.js        the Sailfish keyboard, and the sfoshelper process
 //
 // (M0 had an iOS-style bar floating over the page; content ending under it,
 // app-like pages and the folding cost more than they gave, so it went.)
 'use strict';
 
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen } = require('electron');
-const fs = require('fs');
 const path = require('path');
-const { log, cfg, fixup, displayHost, mobileUA } = require('./util');
+const { log, cfg, fixup, displayHost, mobileUA, WEB } = require('./util');
 const { TabManager } = require('./tabs');
 const { Kbd } = require('./kbd');
+const { Store } = require('./store');
+const { Privacy } = require('./privacy');
+const { Perms } = require('./perms');
+const { Downloads } = require('./downloads');
 
 const BAR_CSS = 52;  // the bar's height in CSS px; ui/bar.css keeps the same
-const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write']);
+
+// Search engines the settings offer (%s = the words).
+const SEARCH = [
+  ['DuckDuckGo', 'https://duckduckgo.com/?q=%s'],
+  ['Startpage', 'https://www.startpage.com/do/search?q=%s'],
+  ['Brave Search', 'https://search.brave.com/search?q=%s'],
+  ['Ecosia', 'https://www.ecosia.org/search?q=%s'],
+  ['Google', 'https://www.google.com/search?q=%s'],
+  ['Bing', 'https://www.bing.com/search?q=%s'],
+];
 
 app.setName('myoni');
+const store = new Store(app.getPath('userData'));
+if (!process.env.MYONI_SEARCH)
+  cfg.search = store.settings.search;
+// Third-party cookies off: Chromium's own blocking too (cookies set from
+// scripts in other sites' frames), besides privacy.js's header stripping.
+// Takes effect at the next start.
+if (!store.settings.thirdPartyCookies)
+  app.commandLine.appendSwitch('test-third-party-cookie-phaseout');
 app.enableSandbox();  // every renderer, whatever its webPreferences say
 app.userAgentFallback = mobileUA(process.versions.chrome);
 // Chromium's popup and dialog toolkits would be GTK here, which is a stand-in.
@@ -30,6 +59,14 @@ let win = null;
 let bar = null;      // the bar's WebContentsView
 let tabs = null;
 const kbd = new Kbd();
+const tabOf = (wc) => (tabs ? tabs.byWebContents(wc) : null);
+const privacy = new Privacy({ store, tabOf });
+const perms = new Perms({
+  store, tabOf,
+  ask: (q) => uiSend('prompt', q),
+  cancel: (id) => uiSend('prompt-gone', id),
+});
+const downloads = new Downloads({ store, helper: kbd, toast: (t) => toast(t), changed: () => uiSend('downloads') });
 const L = {
   full: false,       // the bar covers the window (editor, menu, tab grid)
   fullscreen: false, // a page is in HTML fullscreen (video)
@@ -68,6 +105,14 @@ function pageCfg() {
   return { stats: cfg.stats };
 }
 
+// Back/forward state and the swipe setting, for the page's swipe gesture.
+function pageNav(t) {
+  if (!t || t.wc.isDestroyed())
+    return;
+  const h = t.wc.navigationHistory;
+  t.wc.send('page:nav', { back: h.canGoBack(), fwd: h.canGoForward(), swipe: store.settings.swipeNav });
+}
+
 // ------------------------------------------------------------------ bar state
 
 let statePending = false;
@@ -98,64 +143,39 @@ function pushState() {
         priv: t.priv,
         desktop: t.desktop,
         theme: t.theme,
+        bookmarked: !t.priv && /^https?:/i.test(t.url) && store.bookmarked(t.url),
+        blocked: privacy.on() ? privacy.blockedOn(t.wc) : -1,
       },
       fullscreen: L.fullscreen,
     });
   });
 }
 
-function toast(text) {
+function uiSend(ch, ...a) {
   if (bar && !bar.webContents.isDestroyed())
-    bar.webContents.send('ui:toast', text);
+    bar.webContents.send('ui:' + ch, ...a);
+}
+
+function toast(text) {
+  uiSend('toast', text);
 }
 
 // ------------------------------------------------------------------ sessions
 
-function setupSession(s) {
-  s.setPermissionRequestHandler((wc, perm, cb, d) => {
-    const ok = ALLOWED_PERMISSIONS.has(perm);
-    if (!ok)
-      log(`permission refused: ${perm} for ${displayHost(d && d.requestingUrl) || '?'}`);
-    cb(ok);
-  });
-  s.setPermissionCheckHandler((wc, perm) => ALLOWED_PERMISSIONS.has(perm));
-  s.setDevicePermissionHandler(() => false);
-  s.on('select-hid-device', (e, d, cb) => { e.preventDefault(); cb(''); });
-  s.on('select-serial-port', (e, ports, wc, cb) => { e.preventDefault(); cb(''); });
-  s.on('select-usb-device', (e, d, cb) => { e.preventDefault(); cb(); });
-  // Downloads go to ~/Downloads without asking (no file dialog yet; the
-  // Transfers entry comes in M1).
-  s.on('will-download', (e, item) => {
-    const dir = app.getPath('downloads');
-    const name = path.basename(item.getFilename() || 'download').replace(/^\.+/, '_') || 'download';
-    let p = path.join(dir, name);
-    const ext = path.extname(name);
-    for (let i = 1; fs.existsSync(p) && i < 1000; i++)
-      p = path.join(dir, `${path.basename(name, ext)} (${i})${ext}`);
-    item.setSavePath(p);
-    log(`download started: ${Math.round(item.getTotalBytes() / 1024)} kB`);
-    toast(`Downloading ${path.basename(p)}`);
-    item.once('done', (ev, state) => {
-      log(`download ${state}`);
-      toast(state === 'completed' ? `Saved ${path.basename(p)}` : `Download ${state}`);
-    });
-  });
-  // Pages see a phone in the client hints too, not only in the user agent.
-  s.webRequest.onBeforeSendHeaders((d, cb) => {
-    const h = d.requestHeaders;
-    const t = d.webContents && tabs ? tabs.byWebContents(d.webContents) : null;
-    if (!(t && t.desktop)) {
-      if ('sec-ch-ua-mobile' in h || 'Sec-CH-UA-Mobile' in h) {
-        delete h['sec-ch-ua-mobile'];
-        h['Sec-CH-UA-Mobile'] = '?1';
-      }
-      if ('sec-ch-ua-platform' in h || 'Sec-CH-UA-Platform' in h) {
-        delete h['sec-ch-ua-platform'];
-        h['Sec-CH-UA-Platform'] = '"Android"';
-      }
-    }
-    cb({ requestHeaders: h });
-  });
+function setupSession(s, opts = {}) {
+  privacy.attach(s, opts);
+  perms.attach(s, opts);
+  downloads.attach(s, opts);
+}
+
+function settingsView() {
+  const st = store.settings;
+  return {
+    adblock: st.adblock, adblockReady: !!privacy.blocker, thirdPartyCookies: st.thirdPartyCookies,
+    swipeNav: st.swipeNav, search: st.search,
+    searchName: (SEARCH.find((x) => x[1] === st.search) || ['Custom'])[0],
+    engines: SEARCH.map(([name, url]) => ({ name, url })),
+  };
 }
 
 // ------------------------------------------------------------------ IPC
@@ -194,6 +214,16 @@ function setupIpc() {
       apply: (...a) => { try { frame.send('kbd:apply', ...a); } catch (err) { /* frame gone */ } },
       closed: () => { try { frame.send('kbd:closed'); } catch (err) { /* frame gone */ } },
     }, d, 'the page');
+  });
+  ipcMain.on('page:swipe', (e, d) => {
+    const t = activePage(e);
+    if (!t || !d || e.senderFrame !== e.sender.mainFrame || !store.settings.swipeNav)
+      return;
+    const h = t.wc.navigationHistory;
+    if (d.go === 'back' && h.canGoBack())
+      h.goBack();
+    else if (d.go === 'fwd' && h.canGoForward())
+      h.goForward();
   });
   ipcMain.on('page:raf', (e, line) => {
     if (cfg.stats && activePage(e) && typeof line === 'string' && line.startsWith('[raf] '))
@@ -248,16 +278,105 @@ function setupIpc() {
     if (!fromBar(e) || !d)
       return;
     const full = !!d.full;
-    if (full === L.full)
+    // The bar takes keyboard focus while it covers the window or has a
+    // field of its own (find in page); the page gets it back afterwards.
+    const focus = full || !!d.focus;
+    if (full === L.full && focus === L.barFocus)
       return;
     L.full = full;
-    // The bar takes keyboard focus while it covers the window; the page
-    // gets it back afterwards.
-    if (full)
+    L.barFocus = focus;
+    if (focus)
       bar.webContents.focus();
     else if (tabs.active)
       tabs.active.wc.focus();
     layout();
+  });
+  ipcMain.handle('bar:get', (e, d) => {
+    if (!fromBar(e) || !d)
+      return null;
+    switch (d.what) {
+      case 'suggest': return store.suggest(String(d.text || '').slice(0, 200), 6);
+      case 'bookmarks': return store.bookmarks();
+      case 'history': return store.history(200, Math.max(0, d.offset | 0));
+      case 'downloads': return downloads.list();
+      case 'settings': return settingsView();
+      case 'perms': return perms.list();
+    }
+    return null;
+  });
+  ipcMain.on('bar:do', (e, d) => {
+    const t = tabs.active;
+    if (!fromBar(e) || !d || !t)
+      return;
+    switch (d.a) {
+      case 'open': {          // an address from a list: in this tab
+        const url = String(d.url || '');
+        if (WEB.test(url))
+          t.load(url);
+        break;
+      }
+      case 'bookmark':        // the shown page on or off
+        if (!t.priv && /^https?:/i.test(t.url)) {
+          const on = !store.bookmarked(t.url);
+          store.bookmark(t.url, t.title, on);
+          toast(on ? 'Bookmarked' : 'Bookmark removed');
+          pushState();
+        }
+        break;
+      case 'unbookmark':
+        store.bookmark(String(d.url || ''), '', false);
+        pushState();
+        break;
+      case 'forget':
+        store.forget(String(d.url || ''));
+        break;
+      case 'dl':
+        if (d.op === 'cancel') downloads.cancel(d.id | 0);
+        else if (d.op === 'resume') downloads.resume(d.id | 0);
+        else if (d.op === 'remove') downloads.remove(d.id | 0);
+        break;
+      case 'perm':            // answer to a prompt
+        perms.settle(d.id | 0, !!d.allow);
+        break;
+      case 'permReset':
+        perms.reset(String(d.origin || ''), String(d.perm || ''));
+        break;
+      case 'set': {
+        const key = String(d.key || '');
+        if (store.set(key, d.value)) {
+          log(`setting ${key} changed`);
+          if (key === 'search')
+            cfg.search = d.value;
+          if (key === 'swipeNav')
+            for (const x of tabs.tabs) pageNav(x);
+          if (key === 'thirdPartyCookies')
+            toast('Fully applied after a restart');
+          if (key === 'adblock')
+            for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
+          pushState();
+        }
+        break;
+      }
+      case 'clear':
+        if (d.what === 'history') {
+          store.clearHistory();
+          toast('History cleared');
+        } else if (d.what === 'data') {
+          const s = session.defaultSession;
+          Promise.all([s.clearStorageData(), s.clearCache(), s.clearAuthCache()])
+            .then(() => toast('Cookies and site data cleared'), () => toast('Clearing failed'));
+          log('cookies and site data cleared');
+        }
+        break;
+      case 'find': {          // find in page: text, next/previous; stop
+        if (d.stop) {
+          t.wc.stopFindInPage('clearSelection');
+        } else if (d.text) {
+          t.wc.findInPage(String(d.text).slice(0, 200), { forward: d.back !== true, findNext: !d.next });
+        }
+        break;
+      }
+    }
   });
   ipcMain.on('bar:menu', (e, d) => {
     const t = tabs.active;
@@ -339,7 +458,7 @@ function createWindow() {
   bwc.loadFile(path.join(__dirname, '..', 'ui', 'bar.html'));
 
   tabs = new TabManager(app.getPath('userData'));
-  tabs.on('session', setupSession);
+  tabs.on('session', (s) => setupSession(s, { priv: true }));
   tabs.on('changed', () => pushState());
   tabs.on('activated', (t, old) => {
     if (old) {
@@ -352,13 +471,34 @@ function createWindow() {
     win.contentView.addChildView(bar);  // back on top
     layout();
     t.wc.focus();
+    perms.tabShown(t);
   });
   tabs.on('closing', (t) => {
     kbd.forget(t.wc, 'tab closed');
+    perms.dropTab(t, 'tab closed');
     win.contentView.removeChildView(t.view);
   });
-  tabs.on('navigating', (t) => kbd.forget(t.wc, 'navigation'));
-  tabs.on('dom-ready', (t) => t.wc.send('page:cfg', pageCfg()));
+  tabs.on('navigating', (t) => {
+    kbd.forget(t.wc, 'navigation');
+    perms.dropTab(t, 'page left');
+  });
+  tabs.on('dom-ready', (t) => {
+    t.wc.send('page:cfg', pageCfg());
+    pageNav(t);
+  });
+  tabs.on('visited', (t) => {
+    pageNav(t);
+    if (!t.priv)
+      store.visit(t.url, t.title);
+  });
+  tabs.on('titled', (t) => {
+    if (!t.priv)
+      store.title(t.url, t.title);
+  });
+  tabs.on('found', (t, r) => {
+    if (t === tabs.active)
+      uiSend('found', { active: r.activeMatchOrdinal | 0, matches: r.matches | 0 });
+  });
   tabs.on('fullscreen', (t, on) => {
     if (t !== tabs.active)
       return;
@@ -407,6 +547,7 @@ app.on('before-quit', (e) => {
     log(`exit now (${why})`);
     process.kill(process.pid, 'SIGKILL');
   };
+  store.close();
   Promise.allSettled([kbd.stop(), flush]).then(() => end('saved'));
   setTimeout(() => end('timed out'), 2500);
 });
@@ -424,6 +565,7 @@ app.whenReady().then(() => {
   log(`browser process: myoni ${app.getVersion()} electron ${process.versions.electron} ` +
       `(Chromium ${process.versions.chrome}) zoom=${cfg.zoom} ` +
       `stats=${cfg.stats ? 1 : 0} keyboard=${cfg.kbd ? 1 : 0}`);
+  privacy.load();
   setupSession(session.defaultSession);
   setupIpc();
   kbd.start();

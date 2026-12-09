@@ -258,3 +258,156 @@ body.gridpriv .grid { background: #1c0f29; }
   padding: 0 12px;
 }
 body.gridpriv #gridpriv { color: #fff; background: rgba(255, 255, 255, 0.16); }
+
+/* ---- address suggestions: the address under the title */
+
+.suggest .sub { display: block; color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- find in page: replaces the bar's contents */
+
+.findrow {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 52px;
+  background: var(--bg);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  align-items: center;
+  padding: 0 2px 0 14px;
+  gap: 2px;
+  box-sizing: border-box;
+}
+body.finding .findrow { display: flex; }
+body.finding .bar { display: none; }
+#findtext {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  outline: 0;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--fg);
+  font: 15px sans-serif;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#findtext::-webkit-search-cancel-button { display: none; }
+.findcount { color: var(--dim); font-size: 13px; min-width: 36px; text-align: center; }
+
+/* ---- panels: bookmarks, history, downloads, settings */
+
+.panel {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: #121216;
+  flex-direction: column;
+}
+body.panelopen .panel { display: flex; }
+body.panelopen .bar, body.panelopen .backdrop { display: none; }
+.panelhead {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 0 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.paneltitle { font-size: 18px; font-weight: 600; }
+.panelbody { flex: 1; overflow-y: auto; padding-bottom: 24px; touch-action: pan-y; }
+.section {
+  padding: 18px 16px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hl);
+}
+.row {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 0 6px 0 16px;
+  gap: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.rowtext { flex: 1; min-width: 0; padding: 8px 0; }
+.rowtext.tappable:active { opacity: 0.6; }
+.rowtitle { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rowsub { font-size: 12.5px; color: var(--dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rowbtn { flex: none; height: 40px; min-width: 40px; border-radius: 20px; display: grid; place-items: center; }
+.rowbtn svg { width: 18px; height: 18px; }
+.rowbtn.text { padding: 0 12px; color: var(--hl); font-size: 14px; }
+.rowbtn:active { background: rgba(255, 255, 255, 0.14); }
+.empty { padding: 40px 24px; text-align: center; color: var(--dim); font-size: 14px; line-height: 1.4; }
+.empty.small { padding: 8px 16px 12px; text-align: left; }
+
+.switch {
+  flex: none;
+  width: 46px;
+  height: 28px;
+  margin: 0 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.22);
+  position: relative;
+  transition: background-color 0.15s;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.switch.on { background: var(--hl); }
+.switch.on::after { transform: translateX(18px); }
+
+.confirm {
+  margin: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #24242a;
+}
+.confirmtext { font-size: 15px; margin-bottom: 12px; }
+
+/* ---- a site asks for a permission: a card above the bar */
+
+.prompt {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 18px 16px 14px;
+  background: var(--glass);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.4);
+  flex-direction: column;
+  gap: 14px;
+}
+body.promptopen .prompt { display: flex; }
+body.promptopen .bar { display: none; }
+body.priv .prompt { background: var(--glass-priv); }
+.prompttext { font-size: 16px; line-height: 1.35; }
+.prompttext b { font-weight: 600; }
+.promptnote { margin-top: 6px; font-size: 12.5px; color: var(--dim); }
+.promptbtns { display: flex; gap: 10px; }
+.pbtn {
+  flex: 1;
+  height: 44px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 15px;
+}
+.pbtn.yes { background: var(--hl); color: #001520; font-weight: 600; }
+.pbtn.danger { background: #ff5a5a; color: #fff; }
+.pbtn:active { opacity: 0.7; }

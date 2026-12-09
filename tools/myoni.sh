@@ -90,7 +90,10 @@ sample() {
 
 report() {
   echo "== $NAME $ARM report"
-  grep -E "^\[$NAME\].*(browser process|window created|bar ready|tab [0-9]+ (opened|closed)|session|load (end|error)|failed|window [0-9]|exit now|zoom lost|fullscreen|gpu|media|process gone|helper|permission|popup|download|refused)" "$L" | cut -c1-260 | head -50
+  grep -E "^\[$NAME\].*(browser process|window created|bar ready|tab [0-9]+ (opened|closed)|session|load (end|error)|failed|window [0-9]|exit now|zoom lost|fullscreen|gpu|process gone|helper|permission|popup|download|refused|ad blocker|setting|Transfers|history trimmed)" "$L" | cut -c1-260 | head -60
+  m=$(grep -c "^\[$NAME\].*media started playing" "$L")
+  [ "$m" -gt 0 ] && echo "(media started playing $m times)"
+  grep '^\[xfer\]' "$L" | sort | uniq -c | head -5
   echo "-- page animation frames ([raf], 2 s windows; scrolling = scroll position changed)"
   grep '^\[raf\]' "$L" | awk '
     { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }

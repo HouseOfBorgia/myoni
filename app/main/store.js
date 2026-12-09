@@ -1,0 +1,214 @@
+// store.js -- Myoni's own data, in one SQLite file (<userData>/myoni.db,
+// node:sqlite): history, bookmarks, per-site permissions, downloads and
+// settings. Private tabs write nothing here.
+'use strict';
+
+const { DatabaseSync } = require('node:sqlite');
+const path = require('path');
+const { log } = require('./util');
+
+const SCHEMA = `
+create table if not exists history (
+  url text primary key, title text not null default '',
+  visits integer not null default 1, last integer not null);
+create index if not exists history_last on history(last);
+create table if not exists bookmarks (
+  url text primary key, title text not null default '', added integer not null);
+create table if not exists perms (
+  origin text not null, perm text not null, allow integer not null,
+  primary key (origin, perm));
+create table if not exists downloads (
+  id integer primary key autoincrement, url text not null, path text not null,
+  mime text not null default '', total integer not null default 0,
+  received integer not null default 0, state text not null,
+  started integer not null, etag text not null default '',
+  modified text not null default '', chain text not null default '[]',
+  xfer integer not null default 0);
+create table if not exists settings (key text primary key, value text not null);
+`;
+
+// Defaults; the settings page changes them.
+const DEFAULTS = {
+  adblock: true,          // ads, trackers, cookie banners and annoyances
+  thirdPartyCookies: false,
+  swipeNav: true,         // swipe from the middle of the page: back / forward
+  search: 'https://duckduckgo.com/?q=%s',
+};
+
+const HISTORY_MAX = 20000;
+const now = () => Date.now();
+
+class Store {
+  constructor(userData) {
+    this.file = path.join(userData, 'myoni.db');
+    this.db = new DatabaseSync(this.file);
+    this.db.exec('pragma journal_mode = wal; pragma synchronous = normal;');
+    this.db.exec(SCHEMA);
+    this.q = {};
+    this.settings = Object.assign({}, DEFAULTS);
+    for (const r of this.db.prepare('select key, value from settings').all()) {
+      if (r.key in DEFAULTS) {
+        try {
+          this.settings[r.key] = JSON.parse(r.value);
+        } catch (e) { /* keep the default */ }
+      }
+    }
+    this.trim();
+  }
+
+  st(sql) {
+    return this.q[sql] || (this.q[sql] = this.db.prepare(sql));
+  }
+
+  close() {
+    try {
+      this.db.close();
+    } catch (e) { /* closed */ }
+  }
+
+  // ---- settings
+
+  set(key, value) {
+    if (!(key in DEFAULTS) || typeof value !== typeof DEFAULTS[key])
+      return false;
+    this.settings[key] = value;
+    this.st('insert or replace into settings (key, value) values (?, ?)').run(key, JSON.stringify(value));
+    return true;
+  }
+
+  // ---- history
+
+  visit(url, title) {
+    if (!/^https?:/i.test(url))
+      return;
+    this.st(`insert into history (url, title, visits, last) values (?, ?, 1, ?)
+             on conflict(url) do update set visits = visits + 1, last = excluded.last,
+             title = case when excluded.title != '' then excluded.title else title end`)
+      .run(url, title || '', now());
+  }
+
+  title(url, title) {
+    if (title)
+      this.st('update history set title = ? where url = ?').run(title, url);
+  }
+
+  history(limit = 200, offset = 0) {
+    return this.st('select url, title, last from history order by last desc limit ? offset ?')
+      .all(limit, offset);
+  }
+
+  forget(url) {
+    this.st('delete from history where url = ?').run(url);
+  }
+
+  clearHistory() {
+    this.db.exec('delete from history');
+  }
+
+  trim() {
+    const n = this.st('select count(*) n from history').get().n;
+    if (n > HISTORY_MAX) {
+      this.st(`delete from history where url in
+               (select url from history order by last asc limit ?)`).run(n - HISTORY_MAX);
+      log(`history trimmed by ${n - HISTORY_MAX}`);
+    }
+  }
+
+  // ---- bookmarks
+
+  bookmarked(url) {
+    return !!this.st('select 1 from bookmarks where url = ?').get(url);
+  }
+
+  bookmark(url, title, on) {
+    if (on)
+      this.st('insert or replace into bookmarks (url, title, added) values (?, ?, ?)').run(url, title || '', now());
+    else
+      this.st('delete from bookmarks where url = ?').run(url);
+  }
+
+  bookmarks() {
+    return this.st('select url, title, added from bookmarks order by added desc').all();
+  }
+
+  // ---- suggestions for the address editor: bookmarks first, then history
+  // by how often and how lately. Words match anywhere in address or title.
+
+  suggest(text, limit = 8) {
+    const words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 4);
+    if (!words.length)
+      return [];
+    const like = (w) => '%' + w.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+    const cond = words.map(() => `(lower(url) like ? escape '\\' or lower(title) like ? escape '\\')`).join(' and ');
+    const args = words.flatMap((w) => [like(w), like(w)]);
+    const bm = this.db.prepare(`select url, title, 1 b from bookmarks where ${cond} limit ?`)
+      .all(...args, limit);
+    const t = now();
+    const hi = this.db.prepare(`select url, title, 0 b from history where ${cond}
+      order by visits * 1.0 / (1 + (? - last) / 86400000.0) desc limit ?`)
+      .all(...args, t, limit * 2);
+    const seen = new Set();
+    const out = [];
+    // A match at the start of the host ranks first.
+    const host = (u) => u.replace(/^https?:\/\/(www\.)?/i, '').toLowerCase();
+    const starts = (r) => host(r.url).startsWith(words[0]) ? 0 : 1;
+    for (const r of [...bm, ...hi].sort((a, b) => starts(a) - starts(b))) {
+      if (seen.has(r.url))
+        continue;
+      seen.add(r.url);
+      out.push({ url: r.url, title: r.title, bookmark: !!r.b });
+      if (out.length >= limit)
+        break;
+    }
+    return out;
+  }
+
+  // ---- per-site permissions: allow 1 / block 0; none = ask
+
+  perm(origin, perm) {
+    const r = this.st('select allow from perms where origin = ? and perm = ?').get(origin, perm);
+    return r ? !!r.allow : null;
+  }
+
+  setPerm(origin, perm, allow) {
+    if (allow === null)
+      this.st('delete from perms where origin = ? and perm = ?').run(origin, perm);
+    else
+      this.st('insert or replace into perms (origin, perm, allow) values (?, ?, ?)').run(origin, perm, allow ? 1 : 0);
+  }
+
+  perms() {
+    return this.st('select origin, perm, allow from perms order by origin, perm').all();
+  }
+
+  // ---- downloads
+
+  addDownload(d) {
+    const r = this.st(`insert into downloads (url, path, mime, total, received, state, started, etag, modified, chain)
+                       values (?, ?, ?, ?, 0, 'progressing', ?, ?, ?, ?)`)
+      .run(d.url, d.path, d.mime || '', d.total || 0, now(), d.etag || '', d.modified || '', JSON.stringify(d.chain || []));
+    return Number(r.lastInsertRowid);
+  }
+
+  updateDownload(id, f) {
+    const keys = Object.keys(f).filter((k) => ['path', 'total', 'received', 'state', 'etag', 'modified', 'xfer'].includes(k));
+    if (!keys.length)
+      return;
+    this.db.prepare(`update downloads set ${keys.map((k) => k + ' = ?').join(', ')} where id = ?`)
+      .run(...keys.map((k) => f[k]), id);
+  }
+
+  download(id) {
+    return this.st('select * from downloads where id = ?').get(id) || null;
+  }
+
+  downloads() {
+    return this.st('select * from downloads order by started desc limit 100').all();
+  }
+
+  removeDownload(id) {
+    this.st('delete from downloads where id = ?').run(id);
+  }
+}
+
+module.exports = { Store, DEFAULTS };

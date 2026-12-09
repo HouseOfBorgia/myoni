@@ -1,7 +1,8 @@
 // sfoshelper -- Myoni's Sailfish side: a Qt process with no UI that does what
-// needs Qt or Sailfish D-Bus, so the Electron process stays free of Qt. For
-// now that is the keyboard bridge (kbd.cpp, from the CEF probe, engine commit
-// bde08a9). Started by app/main/kbd.js.
+// needs Qt or Sailfish D-Bus, so the Electron process stays free of Qt: the
+// keyboard bridge (kbd.cpp, from the CEF probe, engine commit bde08a9) and
+// downloads in Sailfish Transfers (xfer.cpp). Started by app/main/helper.js.
+// MYONI_KBD=0 leaves the keyboard out.
 //
 // stdin, one JSON object per line, from Myoni's main process:
 //   {"op":"focus","kind":"text","im":"","fc":1[,"text":"..","cur":3,"anc":3]}
@@ -11,11 +12,13 @@
 //   {"ev":"preedit","text":".."}
 //   {"ev":"key","qt":16777219,"press":1,"text":""}
 //   {"ev":"closed"}
-// "[kbd]" log lines go to stderr. Exits when stdin closes or on SIGTERM/SIGINT,
+//   plus the xfer-* lines in xfer.h.
+// "[kbd]" and "[xfer]" log lines go to stderr. Exits when stdin closes or on SIGTERM/SIGINT,
 // in both cases through kbd::stop(), which hides and resets the keyboard if a
 // field had it. Word prediction follows MYONI_KBD_PREDICT=1.
 
 #include "kbd.h"
+#include "xfer.h"
 
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -67,6 +70,8 @@ static void handle(const QByteArray& line) {
     kbd::focus(f, o.value("fc").toInt() != 0);
   } else if (op == "blur") {
     kbd::blur();
+  } else if (op.startsWith("xfer-")) {
+    xfer::handle(op, o);
   }
 }
 
@@ -85,6 +90,8 @@ int main(int argc, char* argv[]) {
     sigs = new QSocketNotifier(g_sigPipe[0], QSocketNotifier::Read, &app);
     QObject::connect(sigs, &QSocketNotifier::activated, [](int) { QCoreApplication::quit(); });
   }
+  const char* k = getenv("MYONI_KBD");
+  const bool useKbd = !(k && (!strcmp(k, "0") || !strcmp(k, "false")));
   const char* p = getenv("MYONI_KBD_PREDICT");
   const bool predict = p && (!strcmp(p, "1") || !strcmp(p, "true"));
 
@@ -100,7 +107,9 @@ int main(int argc, char* argv[]) {
                     {"text", qs(t)}});
   };
   s.closed = [] { put(QJsonObject{{"ev", "closed"}}); };
-  kbd::start(std::move(s), predict);
+  if (useKbd)
+    kbd::start(std::move(s), predict);
+  xfer::start(put);
 
   QByteArray buf;
   QSocketNotifier in(STDIN_FILENO, QSocketNotifier::Read);
@@ -120,6 +129,7 @@ int main(int argc, char* argv[]) {
     }
   });
   const int rc = app.exec();
-  kbd::stop();
+  if (useKbd)
+    kbd::stop();
   return rc;
 }

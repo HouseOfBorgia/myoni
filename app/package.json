@@ -4,5 +4,11 @@
   "version": "0.1.0",
   "description": "A web browser for Sailfish OS",
   "main": "main/index.js",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@ghostery/adblocker": "2.20.3",
+    "@ghostery/adblocker-electron": "2.20.3",
+    "@ghostery/adblocker-electron-preload": "2.20.3",
+    "tldts-experimental": "7.6.6"
+  }
 }

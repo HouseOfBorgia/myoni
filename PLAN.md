@@ -58,7 +58,11 @@ myoni (Electron browser process, Node)      sfoshelper (Qt5, no UI)
   - `docs/`
   - The native parts are copied from the probes, with the source commit noted.
 
-## The floating bar (Safari-like, Atlantic's controls)
+## The floating bar (Safari-like, Atlantic's controls) -- dropped 2026-12-09
+
+The phone runs showed content under the bar on first loads and app-like pages, and extra
+missed frames while it folded; Myoni now has Atlantic's fixed bar (52 CSS px strip). The
+notes below are kept for a later UI pass.
 
 - **Bar:**
   - back (long-press: history list)
@@ -110,7 +114,15 @@ doesn't expose it, so it would need our own Electron build later.
   - keyboard in both the page and the bar's address field
   - the inset spike
   - phone run: scrolling must match eprobe
-- **M1, daily use:**
+- **M1, daily use** (built 2026-12-09; PC test tools/m1test.mjs, 17 checks):
+  - done: history and bookmarks (`node:sqlite`, main/store.js) with suggestions; session
+    restore; downloads with Transfers and resume, also after a restart; Ghostery with the
+    "full" lists, compiled at build time and refreshed weekly in a worker; third-party
+    cookies off (headers + Chromium's phase-out switch); permission prompts; find in page;
+    settings; RooTitanium's swipe for back/forward (user request).
+  - open: autoconsent (lists only hide banners for now); location needs the M2 shim
+    (Chromium has no provider here); notifications unverified on lipstick.
+  - the original list:
   - history and bookmarks in `node:sqlite`, with suggestions
   - session restore
   - downloads, with resume via `createInterruptedDownload` and entries in Sailfish

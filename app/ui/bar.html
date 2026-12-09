@@ -30,7 +30,32 @@
   </div>
 </div>
 
+<div id="find" class="findrow">
+  <input id="findtext" type="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+         placeholder="Find in page">
+  <span id="findcount" class="findcount"></span>
+  <button id="findprev" class="btn" aria-label="Previous match"></button>
+  <button id="findnext" class="btn" aria-label="Next match"></button>
+  <button id="findclose" class="btn" aria-label="Close find"></button>
+</div>
+
 <div id="menu" class="menu"></div>
+
+<div id="panel" class="panel">
+  <div class="panelhead">
+    <span id="paneltitle" class="paneltitle"></span>
+    <button id="paneldone" class="textbtn">Done</button>
+  </div>
+  <div id="panelbody" class="panelbody"></div>
+</div>
+
+<div id="prompt" class="prompt">
+  <div id="prompttext" class="prompttext"></div>
+  <div class="promptbtns">
+    <button id="promptno" class="pbtn">Block</button>
+    <button id="promptyes" class="pbtn yes">Allow</button>
+  </div>
+</div>
 
 <div id="grid" class="grid">
   <div id="cards" class="cards"></div>
@@ -43,5 +68,6 @@
 
 <script src="../shared/kbdfield.js"></script>
 <script src="bar.js"></script>
+<script src="panels.js"></script>
 </body>
 </html>

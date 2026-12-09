@@ -4,3 +4,4 @@ out/
 *.tar.gz
 *.rpm
 app/preload/page.js
+app/adblock.bin

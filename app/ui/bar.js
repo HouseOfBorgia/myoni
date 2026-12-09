@@ -1,10 +1,12 @@
 // bar.js -- the bar along the bottom: back, address, reload/stop, tabs, menu.
 //
-// Modes: 'bar' (the strip, 52 CSS px view) and three that cover the window:
-// 'editor' (address editing with suggestions), 'menu' and 'grid' (tabs). The
-// main process sizes the view from our 'size' messages and sends 'state'
-// whenever the shown tab changes. Everything goes through window.myoni
-// (preload/bar.js).
+// Modes: 'bar' (the strip, 52 CSS px view), 'find' (find in page, in the
+// strip) and five that cover the window: 'editor' (address editing with
+// suggestions), 'menu', 'grid' (tabs), 'panel' (bookmarks, history,
+// downloads, settings: panels.js) and 'prompt' (a site asks for a
+// permission: panels.js). The main process sizes the view from our 'size'
+// messages and sends 'state' whenever the shown tab changes. Everything goes
+// through window.myoni (preload/bar.js).
 'use strict';
 
 const api = window.myoni;
@@ -26,6 +28,16 @@ const ICONS = {
   mobile: '<rect x="7" y="3.5" width="10" height="17" rx="2"/><path d="M11 17.5h2"/>',
   mask: '<path d="M3.5 9.5c2.5-1.5 14.5-1.5 17 0 0 4-2 6.5-4.5 6.5-2 0-2.5-2-4-2s-2 2-4 2C5.5 16 3.5 13.5 3.5 9.5z"/>',
   power: '<path d="M12 4v7"/><path d="M7.5 6.8a7 7 0 1 0 9 0"/>',
+  star: '<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>',
+  starOn: '<path fill="currentColor" d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>',
+  find: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/>',
+  books: '<path d="M7 4.5h10v15l-5-3.5-5 3.5z"/>',
+  clock: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.5l3 2"/>',
+  down: '<path d="M12 4.5v11M7 11l5 5 5-5M5 19.5h14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2L18 18M6 18l1.8-1.8M16.2 7.8L18 6"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  dn: '<path d="M6 9l6 6 6-6"/>',
+  globe: '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2.5 2.5 2.5 12.5 0 15M12 4.5c-2.5 2.5-2.5 12.5 0 15"/>',
 };
 
 function svg(name) {
@@ -40,15 +52,20 @@ let tabList = [];       // for suggestions: the open tabs
 
 // ------------------------------------------------------------- modes
 
-const FULL = new Set(['editor', 'menu', 'grid']);
+const FULL = new Set(['editor', 'menu', 'grid', 'panel', 'prompt']);
+const modeHooks = [];  // panels.js: called with (newMode, oldMode)
 
 function setMode(m) {
   const was = mode;
   mode = m;
   render();
-  api.send('size', { full: FULL.has(m) });
+  api.send('size', { full: FULL.has(m), focus: m === 'find' });
   if (was === 'editor' && m !== 'editor')
     $('addr').blur();
+  if (was === 'find' && m !== 'find')
+    stopFind();
+  for (const h of modeHooks)
+    h(m, was);
 }
 
 // ------------------------------------------------------------- render
@@ -62,6 +79,9 @@ function render() {
     mode === 'menu' ? 'menuopen' : '',
     mode === 'grid' ? 'gridopen' : '',
     mode === 'grid' && gridPriv ? 'gridpriv' : '',
+    mode === 'panel' ? 'panelopen' : '',
+    mode === 'prompt' ? 'promptopen' : '',
+    mode === 'find' ? 'finding' : '',
     a && a.priv ? 'priv' : '',
     a && a.loading ? 'loading' : '',
   ].filter(Boolean).join(' ');
@@ -158,6 +178,7 @@ function openEditor() {
   const a = st && st.active;
   const addr = $('addr');
   addr.value = a && a.url && a.url !== 'about:blank' ? a.url : '';
+  stored = [];
   setMode('editor');
   api.invoke('tabs').then((l) => { tabList = l; suggest(); }).catch(() => {});
   suggest();
@@ -175,6 +196,24 @@ function looksLikeAddress(s) {
          /^localhost/i.test(s));
 }
 
+let stored = [];        // history and bookmarks matching the field
+let suggestGen = 0;
+function fetchSuggest() {
+  const q = $('addr').value.trim();
+  const gen = ++suggestGen;
+  if (!q) {
+    stored = [];
+    suggest();
+    return;
+  }
+  api.invoke('get', { what: 'suggest', text: q }).then((l) => {
+    if (gen === suggestGen) {
+      stored = Array.isArray(l) ? l : [];
+      suggest();
+    }
+  }).catch(() => {});
+}
+
 function suggest() {
   const ul = $('suggest');
   const q = $('addr').value.trim();
@@ -184,6 +223,9 @@ function suggest() {
   const items = [];
   if (looksLikeAddress(q))
     items.push({ kind: 'Go to', text: q, go: () => api.send('nav', { a: 'go', url: q }) });
+  for (const r of stored.slice(0, 5))
+    items.push({ kind: r.bookmark ? 'Bookmark' : 'History', text: r.title || r.url, sub: r.url,
+                 go: () => api.send('do', { a: 'open', url: r.url }) });
   items.push({ kind: 'Search', text: q, go: () => api.send('nav', { a: 'go', url: q, search: true }) });
   const lq = q.toLowerCase();
   for (const t of tabList) {
@@ -199,12 +241,18 @@ function suggest() {
     k.className = 'kind';
     k.textContent = it.kind;
     li.append(k, document.createTextNode(it.text));
+    if (it.sub && it.sub !== it.text) {
+      const u = document.createElement('span');
+      u.className = 'sub';
+      u.textContent = it.sub.replace(/^https?:\/\/(www\.)?/, '');
+      li.append(u);
+    }
     li.addEventListener('click', () => { it.go(); setMode('bar'); });
     ul.append(li);
   }
 }
 
-$('addr').addEventListener('input', suggest);
+$('addr').addEventListener('input', () => { suggest(); fetchSuggest(); });
 $('addr').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -222,14 +270,22 @@ $('cancel').addEventListener('click', () => setMode('bar'));
 
 function menuItems() {
   const a = st.active;
+  const web = !!a.host;
   return [
     { icon: 'forward', label: 'Forward', on: a.canFwd, go: () => nav('forward') },
+    { icon: a.bookmarked ? 'starOn' : 'star', label: a.bookmarked ? 'Bookmarked' : 'Bookmark',
+      on: web && !a.priv, go: () => api.send('do', { a: 'bookmark' }) },
+    { icon: 'find', label: 'Find in page', on: web, go: openFind },
+    { icon: 'copy', label: 'Copy link', on: web, go: () => api.send('menu', { a: 'copy' }) },
+    { icon: 'books', label: 'Bookmarks', go: () => openPanel('bookmarks') },
+    { icon: 'clock', label: 'History', go: () => openPanel('history') },
+    { icon: 'down', label: 'Downloads', go: () => openPanel('downloads') },
+    { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
+      on: web, go: () => api.send('menu', { a: 'desktop' }) },
     { icon: 'plus', label: 'New tab', go: () => api.send('tab', { a: 'new' }) },
     { icon: 'mask', label: 'Private tab', go: () => api.send('tab', { a: 'newPrivate' }) },
     { icon: 'close', label: 'Close tab', go: () => api.send('tab', { a: 'close' }) },
-    { icon: 'copy', label: 'Copy link', on: !!a.host, go: () => api.send('menu', { a: 'copy' }) },
-    { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
-      on: !!a.host, go: () => api.send('menu', { a: 'desktop' }) },
+    { icon: 'gear', label: 'Settings', go: () => openPanel('settings') },
     { icon: 'power', label: 'Quit', go: () => api.send('menu', { a: 'quit' }) },
   ];
 }
@@ -242,10 +298,64 @@ function buildMenu() {
     b.innerHTML = svg(it.icon);
     b.append(document.createTextNode(it.label));
     b.disabled = it.on === false;
+    // The item's own mode (find, a panel) replaces the menu; others close it.
     b.addEventListener('click', () => { setMode('bar'); it.go(); });
     m.append(b);
   }
 }
+
+// ------------------------------------------------------------- find in page
+
+let findActive = false;
+
+function openFind() {
+  setMode('find');
+  $('findtext').value = '';
+  $('findcount').textContent = '';
+  setTimeout(() => {
+    $('findtext').focus();
+    kf.show();  // one bridge for the whole bar: it follows the focused field
+  }, 60);
+}
+
+function stopFind() {
+  $('findtext').blur();
+  if (findActive) {
+    findActive = false;
+    api.send('do', { a: 'find', stop: true });
+  }
+}
+
+function find(next, back) {
+  const t = $('findtext').value;
+  if (!t) {
+    stopFind();
+    $('findcount').textContent = '';
+    return;
+  }
+  findActive = true;
+  api.send('do', { a: 'find', text: t, next, back });
+}
+
+$('findprev').innerHTML = svg('up');
+$('findnext').innerHTML = svg('dn');
+$('findclose').innerHTML = svg('close');
+$('findtext').addEventListener('input', () => find(false, false));
+$('findtext').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    find(true, false);
+  } else if (e.key === 'Escape') {
+    setMode('bar');
+  }
+});
+$('findprev').addEventListener('click', () => find(true, true));
+$('findnext').addEventListener('click', () => find(true, false));
+$('findclose').addEventListener('click', () => setMode('bar'));
+api.on('found', (r) => {
+  if (mode === 'find')
+    $('findcount').textContent = r.matches ? `${r.active}/${r.matches}` : '0/0';
+});
 
 // ------------------------------------------------------------- tab grid
 

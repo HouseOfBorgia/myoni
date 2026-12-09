@@ -62,6 +62,14 @@ cp -a "$R/app/package.json" "$R/app/main" "$R/app/ui" "$R/app/shared" "$A/"
 mkdir -p "$A/preload"
 python3 -I "$R/tools/gen-preload.py" "$R/app/preload/page.src.js" "$A/preload/page.js"
 cp "$R/app/preload/bar.js" "$A/preload/"
+# Packages (pure JS: Ghostery's ad blocker), exactly as package-lock.json
+# says; npm's peer install of a second Electron is left out.
+(cd "$R/app" && npm ci --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund >/dev/null)
+cp -a "$R/app/node_modules" "$A/"
+# The ad blocker's filter engine, compiled here from today's lists so the
+# phone only loads it (app/main/privacy.js). Kept in app/ too for PC tests.
+node "$R/app/main/adblock-worker.js" "$R/app/adblock.bin"
+cp "$R/app/adblock.bin" "$A/"
 install -m 755 "$R/tools/myoni.sh" "$B/myoni.sh"
 chmod 755 "$B"/*.so* "$B/myoni"
 

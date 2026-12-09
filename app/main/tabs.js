@@ -1,7 +1,9 @@
 // tabs.js -- tabs: one sandboxed WebContentsView per tab.
 //
 // The manager owns the tab list and which tab is shown; index.js puts the
-// shown tab's view in the window and lays it out. Normal tabs use the default
+// shown tab's view in the window and lays it out. Events for index.js:
+// navigating, visited (an address is shown: history), titled, found (find
+// in page), dom-ready, fullscreen, activated, closing, changed, session. Normal tabs use the default
 // (on-disk) session, private tabs an in-memory one. Normal tabs are saved to
 // <userData>/session.json and reopened on the next start.
 'use strict';
@@ -102,15 +104,22 @@ class Tab {
       this.ensureZoom();
       changed();
       this.mgr.save();
+      this.mgr.emit('visited', this);
     });
     wc.on('did-navigate-in-page', (e, url, isMain) => {
       if (isMain) {
         this.url = url;
         changed();
         this.mgr.save();
+        this.mgr.emit('visited', this);
       }
     });
-    wc.on('page-title-updated', (e, title) => { this.title = title; changed(); });
+    wc.on('page-title-updated', (e, title) => {
+      this.title = title;
+      changed();
+      this.mgr.emit('titled', this);
+    });
+    wc.on('found-in-page', (e, r) => this.mgr.emit('found', this, r));
     wc.on('did-change-theme-color', (e, color) => { this.theme = color || null; changed(); });
     wc.on('dom-ready', () => this.mgr.emit('dom-ready', this));
     wc.on('did-finish-load', () => {

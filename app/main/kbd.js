@@ -6,6 +6,10 @@
 // maliit-server and sends back commits, preedits and keys, which go to the
 // target. Same logic as the Electron probe (engine commit bde08a9,
 // eprobe/app/main.js). Typed text is never logged.
+//
+// The helper also does Sailfish Transfers (main/downloads.js), so it runs
+// even with the keyboard bridge off (MYONI_KBD=0 tells it to skip maliit);
+// its xfer-* events go to onXfer.
 'use strict';
 
 const { spawn } = require('child_process');
@@ -28,15 +32,19 @@ class Kbd {
     // target: { wc, apply(text, isPreedit, rs, rl), closed() }
     this.target = null;
     this.counts = { commits: 0, chars: 0, preedits: 0, keys: 0 };
+    this.onXfer = null;
   }
 
   start() {
-    if (!cfg.kbd || this.helper)
+    if (this.helper)
       return;
     const exe = path.join(path.dirname(process.execPath), 'sfoshelper');
     const h = spawn(exe, [], {
       stdio: ['pipe', 'pipe', 'inherit'],
-      env: Object.assign({}, process.env, { MYONI_KBD_PREDICT: cfg.kbdPredict ? '1' : '0' }),
+      env: Object.assign({}, process.env, {
+        MYONI_KBD: cfg.kbd ? '1' : '0',
+        MYONI_KBD_PREDICT: cfg.kbdPredict ? '1' : '0',
+      }),
     });
     this.helper = h;
     h.on('error', (e) => {
@@ -140,6 +148,11 @@ class Kbd {
   }
 
   event(ev) {
+    if (typeof ev.ev === 'string' && ev.ev.startsWith('xfer-')) {
+      if (this.onXfer)
+        this.onXfer(ev);
+      return;
+    }
     const t = this.live();
     if (ev.ev === 'commit' || ev.ev === 'preedit') {
       const text = String(ev.text || '');

@@ -237,6 +237,9 @@ class TabManager extends EventEmitter {
   // (restored background tabs).
   create({ url, priv, background, opener, lazy } = {}) {
     const t = new Tab(this, { url, priv });
+    // Back on a tab a link opened, before its first page, closes it and
+    // returns to the page that opened it (as on Android).
+    t.opener = opener || null;
     const at = opener ? this.tabs.indexOf(opener) + 1 : this.tabs.length;
     this.tabs.splice(at > 0 ? at : this.tabs.length, 0, t);
     log(`tab ${t.id} opened${priv ? ' (private)' : ''}${background ? ' in the background' : ''}`);
@@ -274,17 +277,30 @@ class TabManager extends EventEmitter {
       show();
   }
 
-  close(t) {
+  // The tab Back returns to from t's first page (see create), or null.
+  openerOf(t) {
+    const o = t && t.opener;
+    return o && this.tabs.includes(o) && !o.wc.isDestroyed() ? o : null;
+  }
+
+  // to: the tab to show if t was on the screen (Back to the opener).
+  close(t, to) {
     const i = this.tabs.indexOf(t);
     if (i < 0)
       return;
     this.tabs.splice(i, 1);
-    log(`tab ${t.id} closed`);
+    log(`tab ${t.id} closed${to ? `, back to tab ${to.id}` : ''}`);
+    for (const x of this.tabs)
+      if (x.opener === t) {
+        x.opener = null;
+        this.emit('opener-gone', x);
+      }
     this.emit('closing', t);
     if (this.active === t) {
       this.active = null;
       // Prefer a neighbour of the same kind (private stays private).
-      const next = this.tabs.slice(i).concat(this.tabs.slice(0, i).reverse())
+      const next = (to && this.tabs.includes(to) && to) ||
+        this.tabs.slice(i).concat(this.tabs.slice(0, i).reverse())
         .find((x) => x.priv === t.priv) || this.tabs[Math.min(i, this.tabs.length - 1)];
       if (next)
         this.activate(next);

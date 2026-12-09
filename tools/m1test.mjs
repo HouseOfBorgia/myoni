@@ -64,7 +64,10 @@ const server = http.createServer((req, res) => {
       'w.addEventListener("touchmove",e=>{e.stopPropagation();e.preventDefault()},{passive:false})</script></body>');
   if (u.pathname === '/b')
     return html('<title>Beta page</title><body style="font:18px sans-serif;padding:12px;height:1400px">Beta ' +
-      '<a id="s" href="/stop" style="display:inline-block;padding:10px">to Stop</a></body>');
+      '<a id="s" href="/stop" style="display:inline-block;padding:10px">to Stop</a> ' +
+      '<a id="nt" href="/n" target="_blank" style="display:inline-block;padding:10px">in a new tab</a></body>');
+  if (u.pathname === '/n')
+    return html('<title>New tab page</title><body style="font:18px sans-serif;padding:12px;height:1400px">opened by a link</body>');
   if (u.pathname === '/geo')
     return html('<title>Where</title><body style="font:18px sans-serif;padding:12px"><p id=r>asking</p><script>' +
       'navigator.geolocation.getCurrentPosition(()=>r.textContent="got",e=>r.textContent="error "+e.code)</script></body>');
@@ -246,6 +249,28 @@ try {
   await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Stop');
   await sleep(800);
   check('swipe back where the page prevents its moves', (await swipeAt(400)) === 'Beta page');
+
+  // ---- a tab a link opened: Back (a swipe) there closes it, back to the opener
+  const nl = await evalIn(pageC, `(() => { const b = document.getElementById('nt').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+  const tabsBefore = await bar('st.tabs');
+  await tap(pageC, nl[0], nl[1]);
+  const opened = await waitFor(async () => (await bar('st.active.title')) === 'New tab page' && (await bar('st.active.canBack')) === true);
+  check('a link with target=_blank opens a tab that can go back', !!opened && (await bar('st.tabs')) === tabsBefore + 1,
+        `${await bar('st.tabs')} tabs, canBack ${await bar('st.active.canBack')}`);
+  const nT = (await targets(run.port)).find((t) => t.url.endsWith('/n'));
+  const nC = connect(nT.webSocketDebuggerUrl);
+  await nC.ready;
+  await sleep(600);
+  const nTouch = (type, x, y) => nC.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await nTouch('touchStart', 120, 400);
+  for (let x = 130; x <= 320; x += 10) {
+    await nTouch('touchMove', x, 401);
+    await sleep(16);
+  }
+  await nTouch('touchEnd').catch(() => {});
+  const returned = await waitFor(async () => (await bar('st.active.title')) === 'Beta page' && (await bar('st.tabs')) === tabsBefore);
+  check('swipe back in that tab closes it and returns to the opener', !!returned,
+        `${await bar('st.tabs')} tabs, showing ${await bar('st.active.title')}; ${(run.log().match(/tab \d+ closed, back to tab \d+/) || ['no close'])[0]}`);
 
   // ---- history and bookmark suggestions in the address editor
   await bar(`$('site').click()`);

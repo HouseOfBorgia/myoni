@@ -21,7 +21,7 @@
 
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen } = require('electron');
 const path = require('path');
-const { log, cfg, fixup, displayHost, mobileUA, WEB } = require('./util');
+const { log, uptime, cfg, fixup, displayHost, mobileUA, WEB } = require('./util');
 const { TabManager } = require('./tabs');
 const { Kbd } = require('./kbd');
 const { Store } = require('./store');
@@ -201,7 +201,19 @@ function pageNav(t) {
   if (!t || t.wc.isDestroyed())
     return;
   const h = t.wc.navigationHistory;
-  t.wc.send('page:nav', { back: h.canGoBack(), fwd: h.canGoForward(), swipe: store.settings.swipeNav });
+  t.wc.send('page:nav', { back: canBack(t), fwd: h.canGoForward(), swipe: store.settings.swipeNav });
+}
+
+// Back: the tab's history, else from a tab a link opened to the opener.
+function canBack(t) {
+  return !!t && !t.wc.isDestroyed() && (t.wc.navigationHistory.canGoBack() || !!tabs.openerOf(t));
+}
+function goBack(t) {
+  const h = t.wc.navigationHistory;
+  if (h.canGoBack())
+    h.goBack();
+  else if (tabs.openerOf(t))
+    tabs.close(t, tabs.openerOf(t));
 }
 
 // ------------------------------------------------------------------ bar state
@@ -229,7 +241,7 @@ function pushState() {
         secure: /^https:/i.test(t.url),
         loading: t.loading,
         crashed: t.crashed,
-        canBack: !!(h && h.canGoBack()),
+        canBack: !!h && canBack(t),
         canFwd: !!(h && h.canGoForward()),
         priv: t.priv,
         desktop: t.desktop,
@@ -319,14 +331,16 @@ function setupIpc() {
     if (!t || !d || e.senderFrame !== e.sender.mainFrame || !store.settings.swipeNav)
       return;
     const h = t.wc.navigationHistory;
-    if (d.go === 'back' && h.canGoBack())
-      h.goBack();
+    if (d.go === 'back')
+      goBack(t);
     else if (d.go === 'fwd' && h.canGoForward())
       h.goForward();
   });
   ipcMain.on('page:raf', (e, line) => {
     if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe)\] /.test(line))
-      process.stderr.write(line.slice(0, 400) + '\n');
+      // (media lines with the time, @<s> as the log's t=, to set beside
+      // fullscreen and turning)
+      process.stderr.write((line.startsWith('[media] ') ? `[media] @${uptime()} ${line.slice(8)}` : line).slice(0, 400) + '\n');
   });
   // Scroll offsets per history entry (page.src.js): Back reloads the page
   // (Electron has no back-forward cache), and content a script adds after
@@ -359,7 +373,7 @@ function setupIpc() {
       return;
     const h = t.wc.navigationHistory;
     switch (d.a) {
-      case 'back': if (h.canGoBack()) h.goBack(); break;
+      case 'back': goBack(t); break;
       case 'forward': if (h.canGoForward()) h.goForward(); break;
       case 'reload': t.crashed ? t.load(t.url) : t.wc.reload(); break;
       case 'stop': t.wc.stop(); break;
@@ -511,6 +525,7 @@ function setupIpc() {
       case 'turn':            // the fullscreen video's picture, a quarter on
         if (L.fullscreen) {
           L.turn = { 0: 90, 90: 270, 270: 0 }[L.turn] || 0;
+          log(`video turned to ${L.turn} degrees`);
           sendTurn(t);
           showTurn();
         }
@@ -616,6 +631,10 @@ function createWindow() {
     kbd.forget(t.wc, 'tab closed');
     perms.dropTab(t, 'tab closed');
     win.contentView.removeChildView(t.view);
+  });
+  tabs.on('opener-gone', (t) => {
+    pageNav(t);
+    pushState();
   });
   tabs.on('navigating', (t) => {
     kbd.forget(t.wc, 'navigation');

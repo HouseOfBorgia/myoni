@@ -1,6 +1,8 @@
 // theme.js -- Sailfish's look for Myoni's own UI, read the way Silica reads
-// it: the ambience colours (dconf /desktop/jolla/theme, keys named after
-// Silica's Theme properties), the theme pixel ratio
+// it: the ambience colours (dconf /desktop/jolla/theme/color/<name>, e.g.
+// color/highlight for Theme.highlightColor; the colours an ambience leaves
+// out are derived from the highlight as Silica does), the text size
+// (font/sizeCategory), the theme pixel ratio
 // (/desktop/sailfish/silica/theme_pixel_ratio) and the theme's monochrome
 // icons (/usr/share/themes/sailfish-default/silica/z<ratio>/icons-monochrome:
 // white glyphs that Myoni tints, as Silica does). Nothing is copied into
@@ -49,6 +51,55 @@ const UI_ICONS = [
   'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate-right',
   'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
 ];
+
+// Silica's font sizes at pixel ratio 1 (Theme.fontSizeExtraSmall .. ExtraLarge).
+const FONT_BASE = { xs: 24, s: 28, m: 32, l: 40, xl: 50 };
+// Text size (Settings > Display), font/sizeCategory: Silica's multipliers
+// (libsailfishsilica: Theme reads font/sizeCategory, font/sizeMultiplier
+// and font/sizeThreshold).
+const SIZE_CATEGORY = { normal: 1, large: 1.12, huge: 1.25, gigantic: 1.45 };
+
+// "#aarrggbb" (Qt's form) or "#rrggbb" to [r, g, b, a]; null if neither.
+function parseColor(s) {
+  let m = /^#([0-9a-f]{2})?([0-9a-f]{6})$/i.exec(String(s || ''));
+  if (!m)
+    return null;
+  const n = parseInt(m[2], 16);
+  return [n >> 16, (n >> 8) & 255, n & 255, m[1] ? parseInt(m[1], 16) / 255 : 1];
+}
+
+// QColor::hueF of an RGB colour (0..1; -1 for greys, as Qt).
+function hueF([r, g, b]) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (d === 0)
+    return -1;
+  let h = mx === r ? (g - b) / d : mx === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+  h /= 6;
+  return h < 0 ? h + 1 : h;
+}
+
+// QColor::setHsvF(h, s, v) to "#rrggbb" (h -1: grey).
+function hsvHex(h, sat, v) {
+  let r = v, g = v, b = v;
+  if (h >= 0 && sat > 0) {
+    const i = Math.floor(h * 6) % 6, f = h * 6 - Math.floor(h * 6);
+    const p = v * (1 - sat), q = v * (1 - f * sat), t = v * (1 - (1 - f) * sat);
+    [r, g, b] = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i];
+  }
+  return '#' + [r, g, b].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+
+// Theme.highlightBackgroundFromColor / highlightDimmerFromColor
+// (libsailfishsilica): the highlight's hue at full saturation; value 0.9 and
+// 0.2 on dark ambiences, 1.0 and (saturation 0.6) 0.9 on light ones.
+function derived(highlight, light) {
+  const c = parseColor(highlight);
+  if (!c)
+    return {};
+  const h = hueF(c);
+  return light ? { highlightBackgroundColor: hsvHex(h, 1, 1), highlightDimmerColor: hsvHex(h, 0.6, 0.9) }
+               : { highlightBackgroundColor: hsvHex(h, 1, 0.9), highlightDimmerColor: hsvHex(h, 1, 0.2) };
+}
 
 // "#aarrggbb" (Qt's form) or "#rrggbb" to CSS.
 function cssColor(s) {
@@ -110,20 +161,34 @@ class Theme extends EventEmitter {
     this.wallFile = env('MYONI_THEME_WALLPAPER', '') || b['portrait/app_picture_filename'] ||
                     b['portrait/home_picture_filename'] || '';
     this.wall = undefined;
-    const colors = {};
-    for (const [k, d] of Object.entries(DEFAULT_COLORS))
-      colors[k] = (t[k] && cssColor(t[k])) || d;
-    this.colors = colors;
     // color_scheme: 0 light on dark, 1 dark on light (Silica's ColorScheme)
     this.light = t.color_scheme === '1' || t.colorScheme === '1';
+    // color/highlight is Theme.highlightColor (older: highlightColor)
+    const given = (k) => t[`color/${k.replace(/Color$/, '')}`] || t[k];
+    const hl = given('highlightColor');
+    const fill = hl ? derived(hl, this.light) : {};
+    const colors = {};
+    for (const [k, d] of Object.entries(DEFAULT_COLORS))
+      colors[k] = cssColor(given(k)) || fill[k] || d;
+    this.colors = colors;
+    // Text size: the category's multiplier, or font/sizeMultiplier when set;
+    // font/sizeThreshold caps every size (device px).
+    const mult = parseFloat(t['font/sizeMultiplier']);
+    this.fontMult = mult > 0 ? mult : (SIZE_CATEGORY[t['font/sizeCategory']] || 1);
+    this.fontCap = parseInt(t['font/sizeThreshold'], 10) || 0;
     const r = parseFloat(s.theme_pixel_ratio || env('MYONI_THEME_RATIO', ''));
     this.ratioKnown = r > 0.5 && r < 5;
     this.ratio = this.ratioKnown ? r : 1.25;
     this.iconDir = this.findIcons(s.theme_icon_subdir);
     this.icons.clear();
-    if (first)
+    if (first) {
       log(`theme: ratio ${this.ratio}${this.ratioKnown ? '' : ' (assumed)'}, ` +
           `unit ${this.unit().toFixed(3)} css px, icons ${this.iconDir || '(none: drawn ones)'}`);
+      const f = this.fonts();
+      log(`theme: colours ${Object.entries(colors).map(([k, v]) => `${k.replace(/Color$/, '')} ${v}`).join(', ')}; ` +
+          `text x${this.fontMult}${this.fontCap ? ` max ${this.fontCap}` : ''}: ` +
+          Object.entries(f).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(' ') + ' css px');
+    }
   }
 
   // dconf tells when the ambience changes; reread then (once per burst).
@@ -212,6 +277,7 @@ class Theme extends EventEmitter {
         if (!img.isEmpty()) {
           const { width: w, height: h } = img.getSize();
           this.wall = img.resize({ width: 48, height: Math.max(1, Math.round(48 * h / w)), quality: 'best' }).toDataURL();
+          log(`theme: wallpaper ${f} (${w}x${h})`);
         } else {
           log(`theme: wallpaper ${f} not readable`);
         }
@@ -241,6 +307,27 @@ class Theme extends EventEmitter {
     return this.ratioKnown ? this.ratio / this.zoom : 0.5;
   }
 
+  // Font sizes in CSS px, as Silica computes them: the base size at the
+  // pixel ratio, times the multiplier, which for each size above medium is
+  // brought 30% closer to 1 again; then capped by the threshold.
+  fonts() {
+    const out = {};
+    let m = this.fontMult;
+    for (const [k, base] of Object.entries(FONT_BASE)) {
+      if (k === 'l' || k === 'xl')
+        m = m > 1 ? 1 + (m - 1) * 0.7 : m;
+      if (!this.ratioKnown) {
+        out[k] = base * m * this.unit();
+        continue;
+      }
+      let px = Math.round(Math.round(base * this.ratio) * m);
+      if (this.fontCap > 0)
+        px = Math.min(px, this.fontCap);
+      out[k] = px / this.zoom;
+    }
+    return out;
+  }
+
   // What the bar needs: colours, sizes, the icons and the glass.
   forUi() {
     const icons = {};
@@ -249,7 +336,7 @@ class Theme extends EventEmitter {
       if (u)
         icons[n] = u;
     }
-    return { colors: this.colors, light: this.light, unit: this.unit(), dev: 1 / this.zoom, icons,
+    return { colors: this.colors, light: this.light, unit: this.unit(), dev: 1 / this.zoom, icons, fonts: this.fonts(),
              wallpaper: this.wallpaper(), texture: this.texture() };
   }
 }

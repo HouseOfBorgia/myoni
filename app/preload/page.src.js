@@ -224,7 +224,8 @@ if (isTop) {
   // ---- swipe for back and forward (RooTitanium's gesture, its
   // smoke-test/test.qml swipeNavJs). Drag from the middle of the page: right
   // goes back, left goes forward, past a quarter of the width. Starting only
-  // from the middle 60% keeps clear of Sailfish's edge swipes. Every listener
+  // from the middle 80% keeps clear of Sailfish's edge swipes (first 60%; a
+  // phone run's swipes started 57-69 of 413 px in, and were left out). Every listener
   // is passive: the site gets each touch as before. The gesture stays the
   // site's when the site uses it: elements whose touch-action leaves out
   // pan-x (maps, sliders), sideways scrollers, fields, video, canvas,
@@ -438,7 +439,7 @@ if (isTop) {
     let path = null;
     if (vv && vv.scale > 1.05)   // zoomed in: sideways moves are for panning
       why = 'zoomed in';
-    else if (p.clientX < w * 0.2 || p.clientX > w * 0.8)   // from the middle only
+    else if (p.clientX < w * 0.1 || p.clientX > w * 0.9)   // from the middle only
       why = `started at the edge (x ${Math.round(p.clientX)} of ${w})`;
     else if (sel && !sel.isCollapsed)  // selecting text: the handles need the moves
       why = 'text selected';

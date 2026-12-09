@@ -87,6 +87,10 @@ function applyTheme(t) {
     r.setProperty('--dev', `${t.dev}px`);
   if (t.barH > 0)
     r.setProperty('--bar-h', `${t.barH}px`);
+  const f = t.fonts || {};
+  for (const k of ['xs', 's', 'm', 'l', 'xl'])
+    if (f[k] > 0)
+      r.setProperty(`--fs-${k}`, `${f[k].toFixed(2)}px`);
   const c = t.colors || {};
   for (const [k, v] of [['--primary', c.primaryColor], ['--secondary', c.secondaryColor], ['--hl', c.highlightColor],
                         ['--hl2', c.secondaryHighlightColor], ['--hlbg', c.highlightBackgroundColor],

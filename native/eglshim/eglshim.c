@@ -26,11 +26,18 @@
  *   eglSwapBuffers, eglSwapBuffersWithDamage{KHR,EXT}  forwarded; every 2 s
  *       of swapping logs "[eglswap]" per surface: swaps per second, time
  *       spent inside the swap call, gaps between swaps, and for each gap of
- *       17.5-100 ms whose fault it was: "late_comp" when the swap itself
- *       waited (hybris waits for lipstick's frame callback of the previous
- *       commit, so lipstick was late), "late_ours" when it did not (Chromium
- *       came late); work_avg/work_max is the time between the end of one
- *       swap and the start of the next (Chromium producing a frame)
+ *       17.5-100 ms whose fault it was. Inside the swap hybris first waits
+ *       for the GPU to finish the frame (queueBuffer: sync_wait on the
+ *       render fence), then for lipstick's frame callback of the previous
+ *       commit (finishSwap). A native fence made just before the swap tells
+ *       the two apart (its signal time, from the sync_file): "late_comp"
+ *       when the swap waited for the frame callback (lipstick was late),
+ *       "late_gpu" when it waited only for our GPU work, "late_ours" when it
+ *       did not wait (Chromium came late); gpu_avg/gpu_max and cb_avg are
+ *       those two waits. work_avg/work_max is the time between the end of
+ *       one swap and the start of the next (Chromium producing a frame).
+ *       Without the fence extension every wait counts as late_comp (as
+ *       before)
  *
  * Frame clock (EGLSHIM_FRAME_HZ=<rate>, off by default). Lipstick has no
  * wp_presentation and ANGLE's EGL backend passes no sync control through, so
@@ -48,8 +55,11 @@
  *
  * Phase lock (EGLSHIM_FRAME_LOCK=1, needs the frame clock). hybris waits in
  * each swap for the frame callback of the previous commit (as Mesa does), so
- * a swap that blocked returns just after lipstick composited. Those return
- * times feed a slow phase-locked grid per surface (interval 1/rate). A frame's
+ * a swap that blocked on it returns just after lipstick composited. Those
+ * return times feed a slow phase-locked grid per surface (interval 1/rate).
+ * Swaps that only waited for our own GPU work are left out: their return
+ * times follow the GPU, not lipstick (EGLSHIM_LOCK_ANY=1: every swap that
+ * waited counts, the old way). A frame's
  * display-present and first-composition-start times are then the first grid
  * point after its swap (EGL_TIMESTAMP_PENDING_ANDROID until that point has
  * passed), which Chromium reports with the vsync flag, so viz's frame clock
@@ -62,6 +72,8 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <math.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -149,6 +161,93 @@ static GetDisplayFn real_GetDisplay;
 static InitializeFn real_Initialize;
 static GetProcFn real_GetProcAddress;
 
+/* ------------------------------------------------- GPU completion fences */
+
+typedef EGLSyncKHR (*CreateSyncFn)(EGLDisplay, EGLenum, const EGLint*);
+typedef EGLBoolean (*DestroySyncFn)(EGLDisplay, EGLSyncKHR);
+typedef EGLint (*DupFenceFn)(EGLDisplay, EGLSyncKHR);
+static CreateSyncFn real_CreateSync;
+static DestroySyncFn real_DestroySync;
+static DupFenceFn real_DupFence;
+static int fence_state;   /* 0 unknown, 1 usable, -1 not (EGLSHIM_FENCE=0) */
+static int lock_any;      /* EGLSHIM_LOCK_ANY */
+
+#ifndef EGL_SYNC_NATIVE_FENCE_ANDROID
+#define EGL_SYNC_NATIVE_FENCE_ANDROID 0x3144
+#endif
+
+/* linux/sync_file.h (UAPI; the SDK headers lack it) */
+struct shim_sync_fence_info {
+  char obj_name[32];
+  char driver_name[32];
+  int32_t status;
+  uint32_t flags;
+  uint64_t timestamp_ns;
+};
+struct shim_sync_file_info {
+  char name[32];
+  int32_t status;
+  uint32_t flags;
+  uint32_t num_fences;
+  uint32_t pad;
+  uint64_t sync_fence_info;
+};
+#define SHIM_SYNC_IOC_FILE_INFO _IOWR('>', 4, struct shim_sync_file_info)
+
+static double now_ms(void);
+
+/* A native fence after the frame's last GPU command (before the swap). */
+static EGLSyncKHR fence_begin(EGLDisplay dpy) {
+  if (fence_state == 0) {
+    const char* x = real_QueryString ? real_QueryString(dpy, EGL_EXTENSIONS) : NULL;
+    const char* off = getenv("EGLSHIM_FENCE");
+    fence_state = real_CreateSync && real_DestroySync && real_DupFence && x &&
+                  strstr(x, "EGL_ANDROID_native_fence_sync") && !(off && *off == '0')
+                      ? 1 : -1;
+    LOG("frame timing: %s", fence_state > 0 ? "GPU completion from native fences"
+                                            : "no native fences (GPU and lipstick waits not told apart)");
+  }
+  if (fence_state < 0)
+    return EGL_NO_SYNC_KHR;
+  return real_CreateSync(dpy, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+}
+
+/* When the GPU finished (ms, CLOCK_MONOTONIC as the dma_fence timestamp);
+ * 0 if unknown, -1 if not finished yet. The swap has flushed the fence. */
+static double fence_end(EGLDisplay dpy, EGLSyncKHR sync) {
+  if (sync == EGL_NO_SYNC_KHR)
+    return 0;
+  int fd = real_DupFence(dpy, sync);
+  real_DestroySync(dpy, sync);
+  if (fd < 0)
+    return 0;
+  struct shim_sync_fence_info fi[4];
+  struct shim_sync_file_info info;
+  memset(&info, 0, sizeof info);
+  double t = 0;
+  if (ioctl(fd, SHIM_SYNC_IOC_FILE_INFO, &info) == 0 && info.num_fences > 0 &&
+      info.num_fences <= 4) {
+    uint32_t n = info.num_fences;
+    memset(&info, 0, sizeof info);
+    memset(fi, 0, sizeof fi);
+    info.num_fences = n;
+    info.sync_fence_info = (uint64_t)(uintptr_t)fi;
+    if (ioctl(fd, SHIM_SYNC_IOC_FILE_INFO, &info) == 0) {
+      for (uint32_t i = 0; i < n; i++) {
+        if (fi[i].status != 1 || !fi[i].timestamp_ns) {
+          t = fi[i].status == 0 ? -1 : 0;
+          break;
+        }
+        double ms = fi[i].timestamp_ns / 1e6;
+        if (ms > t)
+          t = ms;
+      }
+    }
+  }
+  close(fd);
+  return t;
+}
+
 __attribute__((constructor)) static void shim_init(void) {
   const char* path = getenv("EGLSHIM_REAL");
   if (!path || !*path)
@@ -179,7 +278,12 @@ __attribute__((constructor)) static void shim_init(void) {
         (SwapDamageFn)real_GetProcAddress("eglSwapBuffersWithDamageKHR");
     real_SwapDamageEXT =
         (SwapDamageFn)real_GetProcAddress("eglSwapBuffersWithDamageEXT");
+    real_CreateSync = (CreateSyncFn)real_GetProcAddress("eglCreateSyncKHR");
+    real_DestroySync = (DestroySyncFn)real_GetProcAddress("eglDestroySyncKHR");
+    real_DupFence = (DupFenceFn)real_GetProcAddress("eglDupNativeFenceFDANDROID");
   }
+  const char* any = getenv("EGLSHIM_LOCK_ANY");
+  lock_any = any && *any && *any != '0';
   LOG("loaded %s", path);
   const char* hz = getenv("EGLSHIM_FRAME_HZ");
   double rate = hz ? atof(hz) : 0;
@@ -190,7 +294,8 @@ __attribute__((constructor)) static void shim_init(void) {
     const char* lock = getenv("EGLSHIM_FRAME_LOCK");
     frame_lock = lock && *lock && *lock != '0';
     if (frame_lock)
-      LOG("frame clock: phase locked to frame callbacks");
+      LOG("frame clock: phase locked to frame callbacks%s",
+          lock_any ? " (and GPU waits: EGLSHIM_LOCK_ANY)" : "");
   }
 }
 
@@ -309,8 +414,10 @@ static struct Surf {
   EGLSurface s;
   uint64_t frames;   /* swaps so far = id of the last swapped frame */
   double t0, last, call_sum, call_max;
-  int n, g12, g17, g33, pauses, late_ours, late_comp;
+  int n, g12, g17, g33, pauses, late_ours, late_comp, late_gpu;
   double work_sum, work_max;
+  double gpu_sum, gpu_max, cb_sum;  /* waits inside the swap (ms) */
+  int timed;                        /* swaps with a known GPU finish */
   double paused;     /* ms in gaps > PAUSE_MS (nothing to draw) */
   /* phase lock */
   double tb;                  /* a grid point (ms); 0 = no lock yet */
@@ -353,12 +460,26 @@ static void lock_update(struct Surf* f, double t) {
   f->err_sum += fabs(e);
 }
 
-static void count_swap(EGLSurface s, double start, double end) {
+/* gpu_done: when the GPU finished the frame (fence_end). */
+static void count_swap(EGLSurface s, double start, double gpu_done, double end) {
   struct Surf* f = surf(s);
   f->frames++;
   f->swap_end[f->frames % NRING] = end;
   f->swap_id[f->frames % NRING] = f->frames;
-  if (frame_lock && end - start > BLOCKED_MS)
+  /* the two waits inside the swap: our GPU work, then the frame callback */
+  double gpu_wait = 0, cb_wait = end - start;
+  if (gpu_done > 0) {
+    double g = gpu_done < start ? start : gpu_done > end ? end : gpu_done;
+    gpu_wait = g - start;
+    cb_wait = end - g;
+    f->timed++;
+    f->gpu_sum += gpu_wait;
+    f->cb_sum += cb_wait;
+    if (gpu_wait > f->gpu_max)
+      f->gpu_max = gpu_wait;
+  }
+  int on_callback = cb_wait > BLOCKED_MS;
+  if (frame_lock && (lock_any ? end - start > BLOCKED_MS : on_callback))
     lock_update(f, end);
   if (!f->t0)
     f->t0 = start;
@@ -372,8 +493,10 @@ static void count_swap(EGLSurface s, double start, double end) {
       f->g17 += gap > 17.5;
       f->g33 += gap > 33.5;
       if (gap > 17.5) {
-        if (end - start > BLOCKED_MS)
+        if (on_callback)
           f->late_comp++;
+        else if (gpu_wait > BLOCKED_MS)
+          f->late_gpu++;
         else
           f->late_ours++;
       }
@@ -395,43 +518,52 @@ static void count_swap(EGLSurface s, double start, double end) {
       fprintf(stderr,
               "[eglswap] surf=%d swaps=%d fps=%.1f call_avg=%.2f call_max=%.1f "
               "gap12=%d gap17=%d gap33=%d pauses=%d paused_ms=%.0f "
-              "late_ours=%d late_comp=%d work_avg=%.2f work_max=%.1f "
-              "blocked=%d phase_err=%.2f\n",
+              "late_ours=%d late_comp=%d late_gpu=%d work_avg=%.2f work_max=%.1f "
+              "blocked=%d phase_err=%.2f gpu_avg=%.2f gpu_max=%.1f cb_avg=%.2f timed=%d\n",
               (int)(f - surfs), f->n, f->n * 1000.0 / (end - f->t0),
               f->call_sum / f->n, f->call_max, f->g12, f->g17, f->g33,
-              f->pauses, f->paused, f->late_ours, f->late_comp,
+              f->pauses, f->paused, f->late_ours, f->late_comp, f->late_gpu,
               f->n > f->pauses ? f->work_sum / (f->n - f->pauses) : 0.0,
               f->work_max, f->blocked,
-              f->blocked ? f->err_sum / f->blocked : 0.0);
+              f->blocked ? f->err_sum / f->blocked : 0.0,
+              f->timed ? f->gpu_sum / f->timed : 0.0, f->gpu_max,
+              f->timed ? f->cb_sum / f->timed : 0.0, f->timed);
     }
     f->t0 = end;
     f->n = f->g12 = f->g17 = f->g33 = f->blocked = f->pauses = 0;
-    f->late_ours = f->late_comp = 0;
+    f->late_ours = f->late_comp = f->late_gpu = f->timed = 0;
+    f->gpu_sum = f->gpu_max = f->cb_sum = 0;
     f->err_sum = f->paused = f->work_sum = f->work_max = 0;
     f->call_sum = f->call_max = 0;
   }
 }
 
 EGLAPI EGLBoolean EGLAPIENTRY eglSwapBuffers(EGLDisplay dpy, EGLSurface s) {
+  EGLSyncKHR fence = real_SwapBuffers ? fence_begin(dpy) : EGL_NO_SYNC_KHR;
   double t = now_ms();
   EGLBoolean ok = real_SwapBuffers ? real_SwapBuffers(dpy, s) : EGL_FALSE;
-  count_swap(s, t, now_ms());
+  double end = now_ms();
+  count_swap(s, t, fence_end(dpy, fence), end);
   return ok;
 }
 
 static EGLBoolean swapDamageKHR(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
+  EGLSyncKHR fence = fence_begin(dpy);
   double t = now_ms();
   EGLBoolean ok = real_SwapDamageKHR(dpy, s, rects, n);
-  count_swap(s, t, now_ms());
+  double end = now_ms();
+  count_swap(s, t, fence_end(dpy, fence), end);
   return ok;
 }
 
 static EGLBoolean swapDamageEXT(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
+  EGLSyncKHR fence = fence_begin(dpy);
   double t = now_ms();
   EGLBoolean ok = real_SwapDamageEXT(dpy, s, rects, n);
-  count_swap(s, t, now_ms());
+  double end = now_ms();
+  count_swap(s, t, fence_end(dpy, fence), end);
   return ok;
 }
 

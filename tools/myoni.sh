@@ -15,6 +15,11 @@
 #   fps       Chromium's on-screen FPS meter
 #   big       run on the big cores only
 #   ns        sandbox off
+#   ol        phase lock the old way (every swap that waited, GPU waits too)
+#   nf        no GPU completion fences (GPU and lipstick waits not told apart)
+#   cr        rasterize on the CPU instead of the GPU
+#   m0        no multisampling in GPU rasterization
+#   ni        Myoni at a lower CPU priority (nice 10) than lipstick
 #   v         verbose (Chromium INFO log, page console messages)
 # Log: ~/myoni/logs/<arm>.log. Press Enter to stop; a report follows.
 # From the Electron probe's launcher (baltic-engine commit bde08a9).
@@ -41,7 +46,7 @@ export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 # px wide. GTK is a stand-in: Chromium's fallback toolkit instead.
 FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
 GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
-PIN="" WL=""
+PIN="" WL="" NICE=""
 _ifs=$IFS; IFS=+; set -f; set -- $ARM; set +f; IFS=$_ifs
 for a in "$@"; do
   case "$a" in
@@ -54,13 +59,18 @@ for a in "$@"; do
     fps)  FLAGS="$FLAGS --show-fps-counter" ;;
     ns)   FLAGS="$FLAGS --no-sandbox" ;;
     v)    export MYONI_VERBOSE=1 ;;
+    ol)   export EGLSHIM_LOCK_ANY=1 ;;
+    nf)   export EGLSHIM_FENCE=0 ;;
+    cr)   FLAGS="$FLAGS --disable-gpu-rasterization" ;;
+    m0)   FLAGS="$FLAGS --gpu-rasterization-msaa-sample-count=0" ;;
+    ni)   NICE="nice -n 10" ;;
     big)  BIG=$(for c in /sys/devices/system/cpu/cpu[0-9]*; do
                   echo "$(cat "$c/cpu_capacity" 2>/dev/null || echo 0) ${c##*cpu}"
                 done | sort -n | awk '{ cap[NR] = $1; id[NR] = $2 }
                   END { s = ""; for (i = 1; i <= NR; i++) if (cap[i] == cap[NR]) s = s (s ? "," : "") id[i]; print s }')
           command -v taskset >/dev/null || { echo "taskset not found (util-linux)"; exit 1; }
           PIN="taskset -c $BIG" ;;
-    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v)"; exit 1 ;;
+    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v ol nf cr m0 ni)"; exit 1 ;;
   esac
 done
 
@@ -86,6 +96,42 @@ sample() {
   done
 }
 
+# Every 2 s, to set beside the frame windows: lipstick's main and render
+# threads (schedstat: ns on a CPU, ns waiting for one) and whatever GPU load
+# and clock files this phone lets a user read.
+fast() {
+  lp=$(pgrep -x lipstick | head -1)
+  gs=""
+  for f in /sys/kernel/ged/hal/gpu_utilization /sys/kernel/ged/hal/current_freqency \
+           /sys/class/misc/mali0/device/utilization /proc/gpufreqv2/gpufreq_status; do
+    [ -r "$f" ] && head -c 1 "$f" >/dev/null 2>&1 && gs="$gs $f"
+  done
+  for d in /sys/class/devfreq/*; do
+    case "$(readlink -f "$d" 2>/dev/null)$(cat "$d/name" 2>/dev/null)" in
+      *mali*|*gpu*|*GPU*) for f in "$d/cur_freq" "$d/load"; do [ -r "$f" ] && gs="$gs $f"; done ;;
+    esac
+  done
+  echo "[gpu] sources:${gs:- none readable}"
+  rt=""
+  while sleep 2; do
+    if [ -n "$lp" ]; then
+      [ -n "$rt" ] && [ -r "/proc/$lp/task/$rt/schedstat" ] || \
+        rt=$(for t in /proc/$lp/task/*; do [ "$(cat "$t/comm" 2>/dev/null)" = QSGRenderThread ] && { echo "${t##*/}"; break; }; done)
+      m=$(awk '{ print $1 "," $2 }' "/proc/$lp/schedstat" 2>/dev/null)
+      r=$( [ -n "$rt" ] && awk '{ print $1 "," $2 }' "/proc/$lp/task/$rt/schedstat" 2>/dev/null)
+      echo "[lip] main=${m:-0,0} render=${r:-0,0} rtid=${rt:-?}"
+    fi
+    if [ -n "$gs" ]; then
+      g=""
+      for f in $gs; do
+        v=$(head -c 200 "$f" 2>/dev/null | tr -s ' \t\n' ',' | sed 's/,$//')
+        g="$g ${f#/sys/}=$v"
+      done
+      echo "[gpu]$g"
+    fi
+  done
+}
+
 report() {
   echo "== $NAME $ARM report"
   grep -E "^\[$NAME\].*(browser process|window created|bar ready|tab [0-9]+ (opened|closed)|session|load (end|error)|failed|window [0-9]|exit now|zoom lost|fullscreen|gpu|process gone|helper|permission|popup|download|refused|ad blocker|setting|Transfers|history trimmed)" "$L" | cut -c1-260 | head -60
@@ -95,9 +141,10 @@ report() {
   if grep -q '^\[media\]\|^\[scroll\]' "$L"; then
     # [media]: one line per change (besides the clock and frame counts), and
     # every 15th while playing, to show the frames count going up or not.
-    echo "-- video (every 2 s while playing) and scroll restores after Back"
+    # @<s>: when, as t= in Myoni's lines (fullscreen, video turned).
+    echo "-- video (every 2 s while playing; @ = time as t= above) and scroll restores after Back"
     grep '^\[media\]\|^\[scroll\]' "$L" | awk '
-      { k = $0; gsub(/t=[0-9.]+ /, "", k); gsub(/frames=[0-9]+ dropped=[0-9]+/, "", k)
+      { k = $0; gsub(/@[0-9.]+ /, "", k); gsub(/t=[0-9.]+ /, "", k); gsub(/frames=[0-9]+ dropped=[0-9]+/, "", k)
         if (k != last || ++n % 15 == 0) { print; n = 0 } last = k }' | cut -c1-400 | head -40
   fi
   if grep -q 'theme:' "$L"; then
@@ -135,7 +182,8 @@ report() {
           if (v["swaps"] + 0 < 10) continue
           n++; S += v["swaps"]; B += v["blocked"]; PE += v["phase_err"] * v["blocked"]; G12 += v["gap12"]; G17 += v["gap17"]; G33 += v["gap33"]; C += v["call_avg"] * v["swaps"]
           len = 1000 * v["swaps"] / v["fps"]; ACT += len - v["paused_ms"]; P += v["pauses"]; if ("pauses" in v) NP = 1
-          LO += v["late_ours"]; LC += v["late_comp"]; W += v["work_avg"] * v["swaps"]; if (v["work_max"] + 0 > WM) WM = v["work_max"] + 0
+          LO += v["late_ours"]; LC += v["late_comp"]; LG += v["late_gpu"]; W += v["work_avg"] * v["swaps"]; if (v["work_max"] + 0 > WM) WM = v["work_max"] + 0
+          T += v["timed"]; GW += v["gpu_avg"] * v["timed"]; CW += v["cb_avg"] * v["timed"]; if (v["gpu_max"] + 0 > GM) GM = v["gpu_max"] + 0
           if (v["call_max"] + 0 > CM) CM = v["call_max"] + 0; fps[n] = v["fps"] + 0 }
         if (!n) { print "none"; exit }
         for (i = 2; i <= n; i++) { x = fps[i]; j = i - 1; while (j > 0 && fps[j] > x) { fps[j + 1] = fps[j]; j-- } fps[j + 1] = x }
@@ -143,9 +191,29 @@ report() {
           n, fps[int((n + 1) / 2)], fps[1], fps[n], 100 * G12 / S, 100 * G17 / S, 100 * G33 / S, C / S, CM
         if (NP && ACT > 0) printf "while drawing (%.1f s, %d pauses >100 ms left out): %.1f swaps/s; one refresh missed (17.5-33.5 ms) %.2f/s, two or more (33.5-100 ms) %.2f/s\n",
           ACT / 1000, P, 1000 * S / ACT, 1000 * (G17 - G33) / ACT, 1000 * G33 / ACT
-        if (NP && ACT > 0 && (LO + LC)) printf "late frames: Chromium late %.2f/s, lipstick late %.2f/s; Chromium time between swaps avg %.1f ms, max %.1f ms\n",
-          1000 * LO / ACT, 1000 * LC / ACT, W / S, WM
+        if (NP && ACT > 0 && (LO + LC + LG)) printf "late frames: Chromium late %.2f/s, our GPU work late %.2f/s, lipstick late %.2f/s; Chromium time between swaps avg %.1f ms, max %.1f ms\n",
+          1000 * LO / ACT, 1000 * LG / ACT, 1000 * LC / ACT, W / S, WM
+        if (T) printf "inside the swap: waiting for our GPU work avg %.2f ms (max %.1f), for lipstick'"'"'s frame callback avg %.2f ms (%.0f%% of swaps timed)\n",
+          GW / T, GM, CW / T, 100 * T / S
         if (B) printf "phase lock: %.0f%% of swaps waited for a frame callback, avg phase error %.2f ms\n", 100 * B / S, PE / B }'
+  fi
+  if grep -q '^\[lip\]\|^\[gpu\]' "$L"; then
+    echo "-- lipstick and the GPU (2 s samples; drawing = Myoni swapping >= 40/s)"
+    grep '^\[gpu\] sources' "$L" | head -1 | cut -c1-300
+    grep '^\[eglswap\]\|^\[lip\]\|^\[gpu\]' "$L" | grep -v 'sources' | awk '
+      /^\[eglswap\]/ { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        drawing = (v["swaps"] + 0 >= 10 && v["fps"] + 0 >= 40); next }
+      /^\[lip\]/ { for (i = 2; i <= NF; i++) { split($i, kv, "="); w[kv[1]] = kv[2] }
+        split(w["main"], a, ","); split(w["render"], b, ",")
+        if (seen && w["rtid"] == rt && a[1] >= m1 && b[1] >= r1) { k = drawing ? "drawing" : "idle"
+          n[k]++; MR[k] += a[1] - m1; MW[k] += a[2] - m2; RR[k] += b[1] - r1; RW[k] += b[2] - r2 }
+        seen = 1; rt = w["rtid"]; m1 = a[1]; m2 = a[2]; r1 = b[1]; r2 = b[2]; next }
+      /^\[gpu\]/ { if (!g1) { g1 = $0; print "first GPU sample:" substr($0, 6, 300) }
+        k = drawing ? "drawing" : "idle"
+        for (i = 2; i <= NF; i++) { split($i, kv, "="); x = kv[2]; sub(/,.*/, "", x); if (x ~ /^[0-9.]+$/) { G[k, kv[1]] += x; GN[k, kv[1]]++; names[kv[1]] = 1 } } }
+      END { for (k in n) if (n[k]) printf "lipstick while %s (%d samples): main thread on a CPU %.0f ms/s, waiting for one %.1f ms/s; render thread on a CPU %.0f ms/s, waiting %.1f ms/s\n",
+              k, n[k], MR[k] / n[k] / 2e6, MW[k] / n[k] / 2e6, RR[k] / n[k] / 2e6, RW[k] / n[k] / 2e6
+        for (k in n) { s = ""; for (nm in names) if (GN[k, nm]) s = s sprintf(" %s avg %.0f", nm, G[k, nm] / GN[k, nm]); if (s != "") print "GPU while " k ":" s } }' | cut -c1-400
   fi
   if grep -q '^\[gpuinfo\]' "$L"; then
     echo "-- chrome://gpu"
@@ -194,6 +262,7 @@ pkill -f "$PAT" 2>/dev/null; sleep 1
 : > "$L"
 echo "[run] arm=$ARM url=${MYONI_URL:-(session)} flags=$GFX $FLAGS" >> "$L"
 [ -n "$PIN" ] && echo "[run] pinned: $PIN" >> "$L"
+[ -n "$NICE" ] && echo "[run] priority: $NICE" >> "$L"
 cd "$D" || exit 1
 # The subshell records how Myoni ended (139 = crashed with SIGSEGV,
 # 134 = abort; 137 after "exit now" = Myoni's own quick exit, see
@@ -201,11 +270,13 @@ cd "$D" || exit 1
 # wl: libwayland logs every message; the ones sent each frame or for each
 # touch are left out, the window's own (xdg_*, wl_output, configure) kept.
 WLNOISE='wl_surface@[0-9]+\.(frame|attach|damage|damage_buffer|commit|set_buffer_scale)|wl_callback@[0-9]+\.done|wl_display@1\.delete_id|wl_buffer@[0-9]+\.release|wl_touch@|wl_pointer@|wp_presentation|zwp_linux_buffer|zwp_linux_dmabuf|wl_region@|wl_callback#|wl_buffer#|wl_shm_pool'
-( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" setsid $PIN "$EXE" $GFX $FLAGS < /dev/null
+( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" setsid $NICE $PIN "$EXE" $GFX $FLAGS < /dev/null
   echo "[run] browser exited, status $?" ) 2>&1 |
   if [ -n "$WL" ]; then grep -E -v "$WLNOISE"; else cat; fi >> "$L" &
 sample >> "$L" 2>/dev/null &
 SPID=$!
+fast >> "$L" 2>/dev/null &
+FPID=$!
 echo "== $NAME $ARM running; log $L"
 echo "   Use it, then press Enter here to stop (or quit from Myoni's menu first)."
 read -r _
@@ -216,7 +287,7 @@ while pgrep -f "$PAT" >/dev/null 2>&1 && [ $i -lt 8 ]; do sleep 1; i=$((i + 1));
 pkill -9 -f "$PAT" 2>/dev/null
 sleep 1
 pkill -f "$D/sfoshelpe[r]" 2>/dev/null; pkill -f "$D/chrome_crashpad_handle[r]" 2>/dev/null
-kill "$SPID" 2>/dev/null
+kill "$SPID" "$FPID" 2>/dev/null
 report
 # The PC's test gate can read this copy ("fetch cf").
 mkdir -p "$HOME/baltic-logs" && cp "$L" "$HOME/baltic-logs/bt-cf.log" 2>/dev/null

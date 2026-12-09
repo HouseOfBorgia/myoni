@@ -5,7 +5,12 @@ const T0 = Date.now();
 
 // "[myoni] t=<s> ..." on stderr: tools/myoni.sh greps these for its report.
 function log(s) {
-  process.stderr.write(`[myoni] t=${((Date.now() - T0) / 1000).toFixed(2)} ${s}\n`);
+  process.stderr.write(`[myoni] t=${uptime()} ${s}\n`);
+}
+
+// Seconds since start, as in the log lines.
+function uptime() {
+  return ((Date.now() - T0) / 1000).toFixed(2);
 }
 
 function env(k, d) {
@@ -75,4 +80,4 @@ function displayHost(url) {
   }
 }
 
-module.exports = { log, env, envb, cfg, mobileUA, desktopUA, fixup, displayHost, WEB };
+module.exports = { log, uptime, env, envb, cfg, mobileUA, desktopUA, fixup, displayHost, WEB };

@@ -1,6 +1,6 @@
 // panels.js -- the bar's full-window panels: bookmarks, history, downloads,
-// settings (with site permissions), and the prompt when a site asks for a
-// permission. Uses bar.js's globals (api, $, svg, setMode, mode, modeHooks).
+// settings (with site permissions), the file picker for uploads, and the
+// prompt when a site asks for a permission. Uses bar.js's globals (api, $, svg, setMode, mode, modeHooks).
 'use strict';
 
 let panelKind = '';
@@ -65,7 +65,8 @@ function row({ title, sub, onTap, buttons = [] }) {
 function openPanel(kind) {
   panelKind = kind;
   $('paneltitle').textContent = { bookmarks: 'Bookmarks', history: 'History', downloads: 'Downloads',
-                                   settings: 'Settings' }[kind] || '';
+                                   settings: 'Settings',
+                                   files: pick && pick.multiple ? 'Choose files' : 'Choose a file' }[kind] || '';
   $('panelbody').textContent = '';
   setMode('panel');
   fillPanel();
@@ -79,7 +80,9 @@ function openUrl(url) {
 function fillPanel() {
   const body = $('panelbody');
   const kind = panelKind;
-  if (kind === 'bookmarks') {
+  if (kind === 'files') {
+    fillFiles(body);
+  } else if (kind === 'bookmarks') {
     api.invoke('get', { what: 'bookmarks' }).then((list) => {
       if (panelKind !== kind) return;
       body.textContent = '';
@@ -202,7 +205,114 @@ function confirmThen(question, go) {
   box.scrollIntoView({ block: 'end' });
 }
 
-$('paneldone').addEventListener('click', () => setMode('bar'));
+$('paneldone').addEventListener('click', () => {
+  // in a folder of the picker: up a level (or back to the places)
+  if (panelKind === 'files' && pick && pick.dir) {
+    pick.dir = pick.up || '';
+    fillPanel();
+    return;
+  }
+  setMode('bar');
+});
+
+// ------------------------------------------------------------- file picker
+
+let pick = null;   // { id, host, accept, multiple, dir, up, all, chosen: Map path -> name }
+
+function fillFiles(body) {
+  const q = pick;
+  if (!q)
+    return;
+  api.invoke('get', { what: 'dir', path: q.dir, all: q.all }).then((r) => {
+    if (pick !== q || panelKind !== 'files')
+      return;
+    body.textContent = '';
+    if (!r) {
+      body.append(el('div', 'empty', 'This folder can\'t be opened.'));
+      return;
+    }
+    q.up = r.up || '';
+    if (q.multiple)
+      body.append(row({ title: q.chosen.size ? `${q.chosen.size} chosen` : 'Tap files to choose them',
+        sub: q.host ? `for ${q.host}` : '',
+        buttons: q.chosen.size ? [{ text: 'Upload', go: () => pickDone([...q.chosen.keys()]) }] : [] }));
+    else if (q.host)
+      body.append(el('div', 'empty small', `For ${q.host}`));
+    const fileRow = (f) => {
+      const on = q.chosen.has(f.path);
+      const r2 = row({ title: f.name, sub: `${size(f.size) || '0 kB'} · ${when(f.mtime)}`,
+        onTap: () => {
+          if (!q.multiple)
+            return pickDone([f.path]);
+          if (on) q.chosen.delete(f.path); else q.chosen.set(f.path, f.name);
+          fillPanel();
+        } });
+      if (on)
+        r2.classList.add('pressed');
+      const th = el(f.thumb ? 'img' : 'div', 'thumb');
+      if (f.thumb) {
+        th.loading = 'lazy';
+        th.decoding = 'async';
+        th.src = f.thumb;
+        th.alt = '';
+      } else {
+        th.textContent = (/\.([^.]{1,4})$/.exec(f.name) || ['', ''])[1].toUpperCase();
+      }
+      r2.prepend(th);
+      return r2;
+    };
+    if (!r.path) {
+      if (r.recent.length) {
+        body.append(el('div', 'section', 'Recent'));
+        for (const f of r.recent)
+          body.append(fileRow(f));
+      }
+      body.append(el('div', 'section', 'Places'));
+      for (const p of r.roots)
+        body.append(row({ title: p.name, onTap: () => { q.dir = p.path; fillPanel(); } }));
+      if (!r.roots.length)
+        body.append(el('div', 'empty', 'Myoni has not been given any folders.'));
+    } else {
+      body.append(el('div', 'section', r.name));
+      for (const f of r.entries) {
+        if (f.dir)
+          body.append(row({ title: f.name, sub: 'Folder', onTap: () => { q.dir = f.path; fillPanel(); } }));
+        else
+          body.append(fileRow(f));
+      }
+      if (!r.entries.length)
+        body.append(el('div', 'empty', r.hidden ? 'No files of the kind the site asks for.' : 'Empty folder.'));
+    }
+    if (q.accept && !q.all)
+      body.append(row({ title: 'Other kinds of files', sub: `The site asks for ${q.accept}`,
+        buttons: [{ text: 'Show all', go: () => { q.all = true; fillPanel(); } }] }));
+  });
+}
+
+function pickDone(paths) {
+  const q = pick;
+  if (!q)
+    return;
+  pick = null;
+  api.send('do', { a: 'files', id: q.id, paths });
+  setMode('bar');
+}
+
+api.on('files', (q) => {
+  if (!q)
+    return;
+  if (pick)
+    api.send('do', { a: 'files', id: pick.id, paths: [] });
+  pick = { id: q.id, host: q.host || '', accept: q.accept || '', multiple: !!q.multiple, dir: '', up: '', all: false, chosen: new Map() };
+  openPanel('files');
+});
+api.on('files-gone', (id) => {
+  if (pick && pick.id === id) {
+    pick = null;
+    if (mode === 'panel' && panelKind === 'files')
+      setMode('bar');
+  }
+});
 api.on('downloads', () => {
   if (mode === 'panel' && panelKind === 'downloads')
     fillPanel();
@@ -251,6 +361,11 @@ api.on('prompt-gone', (id) => {
 });
 // A question that came while another panel was open waits for the bar.
 modeHooks.push((m) => {
+  // the picker closed without a choice: the page gets none
+  if (m !== 'panel' && pick) {
+    api.send('do', { a: 'files', id: pick.id, paths: [] });
+    pick = null;
+  }
   if (m === 'bar' && prompts.length)
     setTimeout(showPrompt, 0);
   if (m !== 'panel')

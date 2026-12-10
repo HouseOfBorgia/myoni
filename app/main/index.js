@@ -30,6 +30,7 @@ const { Perms } = require('./perms');
 const { Downloads } = require('./downloads');
 const { Theme } = require('./theme');
 const { Consent } = require('./consent');
+const { Files } = require('./files');
 
 // Search engines the settings offer (%s = the words).
 const SEARCH = [
@@ -123,6 +124,11 @@ const kbd = new Kbd();
 const tabOf = (wc) => (tabs ? tabs.byWebContents(wc) : null);
 const privacy = new Privacy({ store, tabOf });
 const consent = new Consent({ on: () => !!store.settings.cookiePopups });
+const files = new Files({
+  ask: (q) => uiSend('files', q),
+  gone: (id) => uiSend('files-gone', id),
+  toast: (t) => toast(t),
+});
 const perms = new Perms({
   store, tabOf,
   ask: (q) => uiSend('prompt', q),
@@ -357,6 +363,9 @@ function activePage(e) {
 function setupIpc() {
   // ---- from web pages (preload/page.js)
   ipcMain.handle('page:cfg', () => pageCfg());
+  // A file input was tapped: Myoni's picker (main/files.js); the files' bytes,
+  // or null.
+  ipcMain.handle('page:files', (e, o) => (tabOf(e.sender) ? files.request(e, o) : null));
   // A theme icon's coverage, for the page's own controls (the rotate button).
   ipcMain.on('page:icon', (e, name) => {
     e.returnValue = typeof name === 'string' ? theme.alpha(name) : null;
@@ -509,6 +518,7 @@ function setupIpc() {
       case 'downloads': return downloads.list();
       case 'settings': return settingsView();
       case 'perms': return perms.list();
+      case 'dir': return files.list(d.path ? String(d.path) : '', !!d.all);
       case 'theme': L.placed = ''; setImmediate(layout); return themeForUi();
     }
     return null;
@@ -543,6 +553,9 @@ function setupIpc() {
         if (d.op === 'cancel') downloads.cancel(d.id | 0);
         else if (d.op === 'resume') downloads.resume(d.id | 0);
         else if (d.op === 'remove') downloads.remove(d.id | 0);
+        break;
+      case 'files':           // the picker's answer (paths; none = cancelled)
+        files.settle(d.id | 0, Array.isArray(d.paths) ? d.paths.map(String) : []);
         break;
       case 'perm':            // answer to a prompt
         perms.settle(d.id | 0, !!d.allow);
@@ -695,6 +708,7 @@ function createWindow() {
     perms.tabShown(t);
   });
   tabs.on('closing', (t) => {
+    files.tabGone(t.wc);
     kbd.forget(t.wc, 'tab closed');
     perms.dropTab(t, 'tab closed');
     win.contentView.removeChildView(t.view);
@@ -704,6 +718,7 @@ function createWindow() {
     pushState();
   });
   tabs.on('navigating', (t) => {
+    files.tabGone(t.wc);
     kbd.forget(t.wc, 'navigation');
     perms.dropTab(t, 'page left');
   });

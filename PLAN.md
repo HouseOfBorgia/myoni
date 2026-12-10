@@ -134,9 +134,13 @@ doesn't expose it, so it would need our own Electron build later.
   - per-site permissions: microphone, location, notifications; camera comes later
   - find in page, desktop site, private tabs, settings page
 - **M2, Sailfish integration:**
-  - lock-screen media controls: Electron already has Chromium's MPRIS (tested first)
-  - file uploads through a picker in the helper (Electron asks the xdg FileChooser
-    portal, which Sailfish lacks)
+  - lock-screen media controls: Electron's own MPRIS works on the PC (identity "myoni",
+    metadata from navigator.mediaSession, Pause from D-Bus pauses); to check on lipstick;
+    DesktopEntry/icon comes with the M3 .desktop file
+  - file uploads (M1.9, main/files.js): the preload catches file inputs (and showPicker),
+    the bar shows Myoni's picker (Recent + Places: Downloads, Documents, Pictures, Camera,
+    Screenshots, Videos, Music, memory cards = what sailjail can grant; real paths checked),
+    files go back as bytes into File objects; 256 MB per pick
   - web apps in the App Grid (`~/.local/share/applications/myoni-app-<key>.desktop`, a
     bar-less window)
   - external links via `org.sailfishos.fileservice`

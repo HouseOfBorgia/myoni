@@ -456,6 +456,21 @@ body.panelopen .bar, body.panelopen .backdrop { display: none; }
 .row:has(.rowtext.tappable:active) .rowsub, .row.pressed .rowsub { color: var(--hl2); }
 .rowtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rowsub { font-size: var(--fs-xs); color: var(--secondary); margin-top: calc(2 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the file picker's thumbnails (or the file's extension) */
+.thumb {
+  flex: none;
+  width: var(--item-s);
+  height: var(--item-s);
+  margin: var(--pad-s) 0;
+  border-radius: calc(4 * var(--u));
+  object-fit: cover;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-xs);
+  color: var(--secondary);
+  overflow: hidden;
+}
 .rowbtn { flex: none; height: var(--item-s); min-width: var(--icon-w); display: grid; place-items: center; }
 .rowbtn:active { color: var(--hl); }
 /* Silica's Button: a rounded outline that fills with the highlight when pressed */

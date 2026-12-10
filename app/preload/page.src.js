@@ -4,7 +4,7 @@
 //   - keyboard: shared/kbdfield.js reports the focused text field; typed text
 //     comes back as kbd:apply (to the frame that reported focus);
 //   - every frame: turning a fullscreen video's picture (a button), cookie
-//     pop-ups answered (main/consent.js);
+//     pop-ups answered (main/consent.js), file inputs (main/files.js);
 //   - top frame only: pinch zoom on, swipe for back/forward, the scroll position after
 //     Back, frame timing and media state when stats are on ([raf] and
 //     [media] lines), and a phone's navigator.userAgentData for page scripts.
@@ -122,6 +122,51 @@ if (/^https?:$/.test(location.protocol)) {
     ac = new AutoConsent(send);
   }).catch((e) => { ipcRenderer.invoke('consent:msg', { type: 'autoconsentError', url: location.href, details: String(e) }).catch(() => {}); });
 }
+
+// ---- file uploads (main/files.js): a tap on a file input opens Myoni's
+// picker in the bar instead of Chromium's chooser (which needs GTK or a
+// portal Sailfish lacks); the chosen files come back as bytes and go into
+// the input as File objects, with the input and change events a real pick
+// fires. showPicker() on a file input goes the same way (as a click); only
+// clicks with a user gesture open the picker.
+try {
+  contextBridge.executeInMainWorld({ func: () => {
+    const P = HTMLInputElement.prototype;
+    const sp = P.showPicker;
+    if (typeof sp !== 'function')
+      return;
+    Object.defineProperty(P, 'showPicker', { configurable: true, writable: true, value: function showPicker() {
+      if (this.type === 'file') {
+        this.click();
+        return undefined;
+      }
+      return sp.call(this);
+    } });
+  } });
+} catch (e) { /* not Electron's preload */ }
+let filePicking = false;
+window.addEventListener('click', (e) => {
+  const t = e.composedPath ? e.composedPath()[0] : e.target;
+  if (!(t instanceof HTMLInputElement) || t.type !== 'file' || t.disabled)
+    return;
+  e.preventDefault();
+  if (filePicking || !(navigator.userActivation && navigator.userActivation.isActive))
+    return;
+  filePicking = true;
+  ipcRenderer.invoke('page:files', { accept: t.accept, multiple: t.multiple }).then((list) => {
+    filePicking = false;
+    if (!Array.isArray(list) || !list.length) {
+      t.dispatchEvent(new Event('cancel', { bubbles: true }));
+      return;
+    }
+    const dt = new DataTransfer();
+    for (const f of list)
+      dt.items.add(new File([f.data], String(f.name), { type: String(f.type || ''), lastModified: +f.lastModified || Date.now() }));
+    t.files = dt.files;
+    t.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    t.dispatchEvent(new Event('change', { bubbles: true }));
+  }, () => { filePicking = false; });
+}, true);
 
 const kf = myoniKbdField((o) => {
   if (o && o.vp && !isTop)

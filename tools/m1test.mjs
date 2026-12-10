@@ -7,7 +7,7 @@
 // Prints one line per check ("ok" / "FAIL") and saves screenshots like
 // hosttest.mjs (tools/composite.py merges them). Development only.
 import http from 'node:http';
-import { writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { sleep, launch, targets, connect, evalIn, stepper, tap, pinch } from './cdp.mjs';
 
@@ -30,6 +30,12 @@ const server = http.createServer((req, res) => {
       '<p><a id="c" href="/c">to Carousel</a></p>' +
       '<div style="height:1200px"></div>' +
       '<script src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script></body>');
+  // A file input for images; the page notes what it got.
+  if (u.pathname === '/upload')
+    return html('<title>Upload</title><body style="margin:0"><input id="f" type="file" accept="image/*" ' +
+      'style="position:absolute;left:20px;top:20px;width:200px;height:60px"><script>' +
+      'f.addEventListener("change",async()=>{const x=f.files[0];window.got=x?x.name+" "+x.size+" "+x.type+" "+' +
+      '(await x.arrayBuffer()).byteLength:"none"});f.addEventListener("cancel",()=>{window.cancelled=true})</script></body>');
   // A OneTrust cookie banner (its markup; the reject button records the answer).
   if (u.pathname === '/consent')
     return html('<title>Consent</title><body><p>shop</p><div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk" ' +
@@ -367,6 +373,29 @@ try {
   await evalIn(pageC, `location.href = '/consent'`);
   const answer = await waitFor(async () => evalIn(pageC, 'window.answer || null'), 8000);
   check('cookie pop-up rejected', answer === 'reject', String(answer));
+
+  // ---- file uploads (main/files.js): the picker in the bar, only image files
+  // offered for accept=image/*, the file reaches the page; Back cancels
+  for (const [d, n, bytes] of [['Pictures', 'photo.png', 1234], ['Documents', 'notes.pdf', 50], ['Downloads', 'readme.txt', 10]]) {
+    mkdirSync(join(out, d), { recursive: true });
+    writeFileSync(join(out, d, n), Buffer.alloc(bytes, 7));
+  }
+  await evalIn(pageC, `location.href = '/upload'`);
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Upload');
+  await tap(pageC, 60, 40);
+  const pickText = await waitFor(async () => {
+    const t = await bar(`mode === 'panel' && panelKind === 'files' && $('panelbody').textContent`);
+    return t && /photo\.png/.test(t) && t;
+  }, 5000);
+  check('a file input opens the picker', !!pickText, String(pickText).slice(0, 120));
+  check('the picker offers only what the site accepts', !!pickText && !/readme\.txt|notes\.pdf/.test(pickText) && /Places[^]*Pictures/.test(pickText));
+  await bar(`[...document.querySelectorAll('#panelbody .row')].find((r) => /photo\.png/.test(r.textContent)).querySelector('.rowtext').click(); true`);
+  const got = await waitFor(async () => evalIn(pageC, 'window.got || null'), 5000);
+  check('the picked file reaches the page', got === 'photo.png 1234 image/png 1234', String(got));
+  await tap(pageC, 60, 40);
+  await waitFor(async () => bar(`mode === 'panel' && panelKind === 'files'`), 5000);
+  await bar(`$('paneldone').click(); true`);
+  check('Back in the picker cancels', await waitFor(async () => evalIn(pageC, 'window.cancelled === true'), 3000));
 
   // ---- a second download breaks; Myoni quits; after a restart it resumes
   await evalIn(pageC, `location.href = '/file2'`);

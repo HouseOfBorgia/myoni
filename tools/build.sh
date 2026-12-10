@@ -58,7 +58,7 @@ cp "$OUT/build/libcrashtrace.so" "$OUT/build/libgtkhide.so" "$OUT/build/libswapa
 # The app. Preloads are generated (shared code inlined); the .src.js stays out.
 A="$B/resources/app"
 mkdir -p "$A"
-cp -a "$R/app/package.json" "$R/app/main" "$R/app/ui" "$R/app/shared" "$A/"
+cp -a "$R/app/package.json" "$R/app/main" "$R/app/ui" "$R/app/shared" "$R/app/vendor" "$A/"
 mkdir -p "$A/preload"
 python3 -I "$R/tools/gen-preload.py" "$R/app/preload/page.src.js" "$A/preload/page.js"
 cp "$R/app/preload/bar.js" "$A/preload/"

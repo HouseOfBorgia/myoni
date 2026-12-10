@@ -3,7 +3,8 @@
 // page.src.js by tools/gen-preload.py, which inlines the include below.
 //   - keyboard: shared/kbdfield.js reports the focused text field; typed text
 //     comes back as kbd:apply (to the frame that reported focus);
-//   - every frame: turning a fullscreen video's picture (a button);
+//   - every frame: turning a fullscreen video's picture (a button), cookie
+//     pop-ups answered (main/consent.js);
 //   - top frame only: pinch zoom on, swipe for back/forward, the scroll position after
 //     Back, frame timing and media state when stats are on ([raf] and
 //     [media] lines), and a phone's navigator.userAgentData for page scripts.
@@ -93,6 +94,34 @@ try {
     }
   }
 } catch (e) { /* no ad blocker */ }
+
+// ---- cookie pop-ups answered "reject" (main/consent.js): the main process
+// sends autoconsent's engine and the rules for this address, or nothing
+// (setting off, or a subframe no rule is for). It runs here, in the isolated
+// world; its "eval" steps go back to the main process.
+if (/^https?:$/.test(location.protocol)) {
+  ipcRenderer.invoke('consent:init', location.href, isTop).then((r) => {
+    if (!r || typeof r.code !== 'string')
+      return;
+    const mod = { exports: {} };
+    new Function('module', 'exports', r.code)(mod, mod.exports);
+    const AutoConsent = mod.exports.default;
+    let ac = null;
+    const send = (m) => {
+      if (m && m.type === 'init') {
+        // its init message answered from here (config given to the
+        // constructor starts it before its DOM helpers exist)
+        Promise.resolve().then(() => ac.receiveMessageCallback({ type: 'initResp', config: r.config, rules: r.rules }));
+        return;
+      }
+      ipcRenderer.invoke('consent:msg', m).then((resp) => {
+        if (resp && ac)
+          ac.receiveMessageCallback(resp);
+      }, () => {});
+    };
+    ac = new AutoConsent(send);
+  }).catch((e) => { ipcRenderer.invoke('consent:msg', { type: 'autoconsentError', url: location.href, details: String(e) }).catch(() => {}); });
+}
 
 const kf = myoniKbdField((o) => {
   if (o && o.vp && !isTop)

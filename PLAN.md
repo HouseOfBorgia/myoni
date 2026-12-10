@@ -120,7 +120,10 @@ doesn't expose it, so it would need our own Electron build later.
     "full" lists, compiled at build time and refreshed weekly in a worker; third-party
     cookies off (headers + Chromium's phase-out switch); permission prompts; find in page;
     settings; RooTitanium's swipe for back/forward (user request).
-  - open: autoconsent (lists only hide banners for now); location needs the M2 shim
+  - M1.8: cookie pop-ups answered "reject" by autoconsent (vendored, main/consent.js), the
+    two cookie-banner lists dropped (hidden-but-unanswered pop-ups locked pages); every
+    site's zoom seeded as Chromium's default (Preferences) against the desktop-layout flash.
+  - open: location needs the M2 shim
     (Chromium has no provider here); notifications unverified on lipstick.
   - the original list:
   - history and bookmarks in `node:sqlite`, with suggestions
@@ -147,6 +150,9 @@ doesn't expose it, so it would need our own Electron build later.
   - fuses
   - test a separate, sandboxed GPU process (the probes ran it inside the browser process)
   - crashpad off
+  - anti-fingerprinting (user request 2026-12-10): a common phone-shaped profile (UA, client
+    hints, screen, fonts, hardware concurrency), canvas/WebGL/audio readouts noised or
+    limited, WebRTC local IPs hidden; all within what sailjail allows (no system changes)
   - an update routine: each Electron patch release, regenerate stubs and run the checks
 - **Later:** hardware video decoding and camera, both tried without a rebuild first
   (below). NFC security keys (not needed yet).
@@ -170,9 +176,10 @@ doesn't expose it, so it would need our own Electron build later.
 - **Third-party cookies:** first try Chromium's `--test-third-party-cookie-phaseout`
   (present in the binary). The fallback strips cookies on third-party requests in
   webRequest.
-- **Cookie banners:** hide them with the annoyance lists. Optionally use DuckDuckGo's
-  `autoconsent` (MPL-2.0), which clicks "reject" in consent dialogs; that's better than
-  hiding, which can leave the page scroll-locked.
+- **Cookie banners:** answered with DuckDuckGo's `autoconsent` (MPL-2.0, M1.8), which
+  clicks "reject" in consent dialogs. The annoyance lists' cookie parts are left out: hiding
+  without answering left pages scroll-locked or behind consent walls. Unknown pop-ups stay
+  visible for the reader.
 
 ## From Min (Apache-2.0; Electron 45.3.2; release 1.35.8, maintained)
 

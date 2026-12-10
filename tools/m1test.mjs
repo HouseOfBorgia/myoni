@@ -30,6 +30,13 @@ const server = http.createServer((req, res) => {
       '<p><a id="c" href="/c">to Carousel</a></p>' +
       '<div style="height:1200px"></div>' +
       '<script src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script></body>');
+  // A OneTrust cookie banner (its markup; the reject button records the answer).
+  if (u.pathname === '/consent')
+    return html('<title>Consent</title><body><p>shop</p><div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk" ' +
+      'style="position:fixed;bottom:0;left:0;right:0;height:200px;background:#eee">We use cookies ' +
+      '<button id="onetrust-accept-btn-handler" onclick="window.answer=\'accept\';this.parentNode.style.display=\'none\'">Accept</button>' +
+      '<button id="onetrust-reject-all-handler" onclick="window.answer=\'reject\';this.parentNode.style.display=\'none\'">Reject all</button>' +
+      '</div></div></body>');
   // Two carousels with passive listeners, no touch-action, no preventDefault:
   // #c1 follows the finger, #c2 slides only when the finger lifts.
   if (u.pathname === '/c')
@@ -354,6 +361,12 @@ try {
   await waitFor(async () => (await evalIn(pageC, darkQ)) === true, 3000);
   check('settings offer page colours', /Page colours[^]*Darken all pages/.test(settingsText));
   await bar(`setMode('bar')`);
+
+  // ---- cookie pop-ups answered "reject" (main/consent.js)
+  check('settings offer rejecting cookie pop-ups', /Reject cookie pop-ups/.test(settingsText));
+  await evalIn(pageC, `location.href = '/consent'`);
+  const answer = await waitFor(async () => evalIn(pageC, 'window.answer || null'), 8000);
+  check('cookie pop-up rejected', answer === 'reject', String(answer));
 
   // ---- a second download breaks; Myoni quits; after a restart it resumes
   await evalIn(pageC, `location.href = '/file2'`);

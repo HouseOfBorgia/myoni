@@ -1,0 +1,4 @@
+DuckDuckGo autoconsent 18.22.0 (MPL-2.0, LICENSE here), from the npm package
+@duckduckgo/autoconsent: dist/autoconsent.cjs.js and rules/compact-rules.json,
+unchanged. Used by app/main/consent.js (cookie pop-ups answered "reject").
+To update: npm pack @duckduckgo/autoconsent@<version>, copy the same two files.

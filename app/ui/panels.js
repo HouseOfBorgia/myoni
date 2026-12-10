@@ -149,8 +149,10 @@ function fillPanel() {
       };
       body.append(el('div', 'section', 'Privacy'));
       body.append(toggle('Block ads and trackers',
-        s.adblockReady ? 'Also hides cookie banners and other annoyances' : 'The filter lists are missing from this build',
+        s.adblockReady ? 'Also hides other annoyances' : 'The filter lists are missing from this build',
         'adblock', s.adblock));
+      body.append(toggle('Reject cookie pop-ups', 'Answers them for you where it knows the site\'s pop-up; others stay for you to answer',
+        'cookiePopups', s.cookiePopups));
       body.append(toggle('Allow third-party cookies', 'Off: sites can\'t follow you through other sites\' frames and ads',
         'thirdPartyCookies', s.thirdPartyCookies));
       body.append(el('div', 'section', 'Browsing'));

@@ -29,7 +29,8 @@ create table if not exists settings (key text primary key, value text not null);
 
 // Defaults; the settings page changes them.
 const DEFAULTS = {
-  adblock: true,          // ads, trackers, cookie banners and annoyances
+  adblock: true,          // ads, trackers and annoyances
+  cookiePopups: true,     // cookie pop-ups answered "reject" (main/consent.js)
   thirdPartyCookies: false,
   swipeNav: true,         // swipe from the middle of the page: back / forward
   pageColors: 'ambience', // pages' prefers-color-scheme: 'ambience', 'light' or 'dark'

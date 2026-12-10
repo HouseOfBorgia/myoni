@@ -1,7 +1,8 @@
 // privacy.js -- what Myoni does to requests, per session:
-//   - ad and tracker blocking, cookie banners and annoyances hidden: Ghostery's
-//     adblocker (MPL-2.0), with the lists of its "full" preset (EasyList,
-//     EasyPrivacy, uBlock filters, EasyList Cookie, uBlock annoyances);
+//   - ad and tracker blocking, annoyances hidden: Ghostery's adblocker
+//     (MPL-2.0), with the lists of its "full" preset (EasyList, EasyPrivacy,
+//     uBlock filters, uBlock annoyances) less the cookie-banner ones (cookie
+//     pop-ups are answered by main/consent.js instead);
 //   - third-party cookies: none sent, none stored;
 //   - client hints that say "phone" (unless the tab is in desktop mode).
 // Electron allows one handler per webRequest event, so this file owns them
@@ -59,7 +60,8 @@ class Privacy {
     this.blocker = null;
     this.sessions = new Set();
     this.blocked = new Map();  // webContents id -> count on the current page
-    this.cachePath = path.join(app.getPath('userData'), 'adblock.bin');
+    // named by list set, so a copy built from other lists is never loaded
+    this.cachePath = path.join(app.getPath('userData'), `adblock-${require('./adblock-worker').LIST_SET}.bin`);
     this.ipcReady = false;
     this.scriptCache = new Map();  // host name -> scriptlets
   }

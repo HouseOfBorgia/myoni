@@ -29,6 +29,7 @@ const { Privacy } = require('./privacy');
 const { Perms } = require('./perms');
 const { Downloads } = require('./downloads');
 const { Theme } = require('./theme');
+const { Consent } = require('./consent');
 
 // Search engines the settings offer (%s = the words).
 const SEARCH = [
@@ -43,6 +44,48 @@ const SEARCH = [
 app.setName('myoni');
 const store = new Store(app.getPath('userData'));
 const theme = new Theme(cfg.zoom);
+seedDefaultZoom(app.getPath('userData'), cfg.zoom);
+
+// Every site's starting zoom. Chromium keeps zoom per site, so a new site
+// first came up at 100% (the desktop layout flashed) until Myoni set it
+// again. Electron has no call for the default zoom but does read it from
+// <userData>/Preferences, under a key it makes from the profile path; it
+// writes that key itself the first time a site gets a zoom, so Myoni reads it
+// from there (one start at the catch-up zoom, then the default is in place).
+// Private tabs live in memory and keep the catch-up.
+function seedDefaultZoom(dir, zoom) {
+  const fs = require('fs');
+  const file = path.join(dir, 'Preferences');
+  let prefs;
+  try {
+    prefs = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    return;   // first start: no profile yet
+  }
+  const part = prefs && prefs.partition;
+  if (!part || typeof part !== 'object')
+    return;
+  const keys = new Set([...Object.keys(part.per_host_zoom_levels || {}), ...Object.keys(part.default_zoom_level || {})]);
+  if (!keys.size)
+    return;
+  const level = Math.log(zoom) / Math.log(1.2);   // Chromium's zoom levels: 1.2 per step
+  const dz = part.default_zoom_level = (part.default_zoom_level && typeof part.default_zoom_level === 'object') ? part.default_zoom_level : {};
+  let same = true;
+  for (const k of keys) {
+    if (Math.abs((dz[k] || 0) - level) > 1e-6)
+      same = false;
+    dz[k] = level;
+  }
+  if (same)
+    return;
+  try {
+    fs.writeFileSync(file + '.myoni', JSON.stringify(prefs));
+    fs.renameSync(file + '.myoni', file);
+    log(`default zoom ${zoom} set for ${keys.size} profile key(s)`);
+  } catch (e) {
+    log(`default zoom: ${e.message}`);
+  }
+}
 // The bar's height in CSS px: Atlantic's toolbar, 108 Silica units (the bar
 // sets its own CSS from the same theme).
 function barCss() {
@@ -79,6 +122,7 @@ let tabs = null;
 const kbd = new Kbd();
 const tabOf = (wc) => (tabs ? tabs.byWebContents(wc) : null);
 const privacy = new Privacy({ store, tabOf });
+const consent = new Consent({ on: () => !!store.settings.cookiePopups });
 const perms = new Perms({
   store, tabOf,
   ask: (q) => uiSend('prompt', q),
@@ -272,6 +316,7 @@ function toast(text) {
 
 function setupSession(s, opts = {}) {
   privacy.attach(s, opts);
+  consent.attach();
   perms.attach(s, opts);
   downloads.attach(s, opts);
 }
@@ -291,6 +336,7 @@ function settingsView() {
   const st = store.settings;
   return {
     adblock: st.adblock, adblockReady: !!privacy.blocker, thirdPartyCookies: st.thirdPartyCookies,
+    cookiePopups: st.cookiePopups,
     swipeNav: st.swipeNav, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
     searchName: (SEARCH.find((x) => x[1] === st.search) || ['Custom'])[0],
@@ -518,7 +564,7 @@ function setupIpc() {
             applyPageColors();
           if (key === 'darkenAll')
             toast('Applied after a restart');
-          if (key === 'adblock')
+          if (key === 'adblock' || key === 'cookiePopups')
             for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
           pushState();
         }

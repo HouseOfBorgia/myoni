@@ -144,7 +144,8 @@
     const pad = Math.round(w * 0.075);
     const free = q.buttons ? Math.round(h * 0.2) : Math.round(h * 0.05);  // lipstick's button row
     const img = await load(q.img);
-    const top = img ? Math.round(h * (q.kind === 'media' ? 0.5 : 0.46)) : Math.round(h * 0.12);
+    // the picture takes the room lipstick's button row would
+    const top = img ? Math.round(h * (q.kind === 'media' ? 0.5 : q.buttons ? 0.46 : 0.62)) : Math.round(h * 0.12);
     if (img)
       picture(g, img, w, top);
 

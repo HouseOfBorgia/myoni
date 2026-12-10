@@ -427,6 +427,11 @@ try {
   await bar(`$('paneldone').click(); true`);
   check('Back in the picker cancels', await waitFor(async () => evalIn(pageC, 'window.cancelled === true'), 3000));
 
+  // ---- pages see a touch screen: coarse pointer, no hover
+  const media = await evalIn(pageC, `['(pointer: coarse)', '(hover: none)', '(any-pointer: fine)', '(any-hover: hover)']
+    .map((q) => matchMedia(q).matches).join(' ')`);
+  check('pages see a touch screen (coarse pointer, no hover)', media === 'true true false false', String(media));
+
   // ---- location allowed (main/geo.js): the position reaches the page as
   // Chromium's own objects, a watch gets it too. Another origin than /geo's.
   const lbase = `http://localhost:${P}`;

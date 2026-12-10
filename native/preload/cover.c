@@ -35,7 +35,8 @@
  *   - writes "size" when lipstick asks for a cover size and "visible" when
  *     the cover shows or hides, for the main process to draw again;
  *   - sends the addresses in "open-<n>" files to lipstick, and raises the
- *     window when a "raise" file appears.
+ *     window when a "raise" file appears;
+ *   - writes "app-visible" when lipstick shows or hides Myoni's window.
  * libwayland-client is the system one, opened with dlopen (the SDK target
  * has no development files for it); its protocol objects are declared here.
  * Logs "[cover]" lines to stderr.
@@ -504,6 +505,23 @@ static int cover_connect(void) {
 
 /* ---- Myoni's own window, on Myoni's (Chromium's) connection */
 
+/* Lipstick's onscreen_visibility for Myoni's own window (a QWindow
+ * visibility: 0 hidden, 2 windowed, 3 minimized, 5 full screen ...): to
+ * "app-visible", so the main process hides its pages in the background. */
+static int g_app_vis = -1;
+static void main_es_visibility(void* data, struct wl_proxy* es, int32_t v) {
+  (void)data, (void)es;
+  if (v == g_app_vis)
+    return;
+  g_app_vis = v;
+  LOG("window visibility %d\n", v);
+  char t[16];
+  snprintf(t, sizeof t, "%d\n", v);
+  write_file("app-visible", t);
+}
+static void (*main_es_listener[])(void) = {(void (*)(void))main_es_visibility,
+                                           (void (*)(void))es_set_prop, (void (*)(void))es_close};
+
 static int main_link(void* surface, struct wl_display* d) {
   M.d = d;
   M.q = W.create_queue(d);
@@ -523,6 +541,7 @@ static int main_link(void* surface, struct wl_display* d) {
   a[0].o = NULL;
   a[1].o = surface;
   M.es = W.marshal(M.ext, 0, &qt_extended_surface, 1, 0, a);
+  W.add_listener(M.es, main_es_listener, NULL);
   char ref[32];
   snprintf(ref, sizeof ref, "__winref:%d", COVER_WINID);
   struct buf b = {.n = 0};
@@ -667,7 +686,9 @@ static void* thread(void* arg) {
       draw();
     }
     struct pollfd p[2] = {{W.get_fd(C.d), POLLIN, 0}, {in, POLLIN, 0}};
-    int r = poll(p, in >= 0 ? 2 : 1, 2000);
+    /* Myoni's window's events reach our queue through Chromium's reading
+     * of its connection: looked at 5 times a second */
+    int r = poll(p, in >= 0 ? 2 : 1, 200);
     if (r < 0 && errno != EINTR)
       break;
     if (p[0].revents & (POLLERR | POLLHUP)) {
@@ -726,7 +747,11 @@ __attribute__((constructor)) static void init(void) {
   for (char* p = cmd; p < cmd + n; p += strlen(p) + 1)
     if (!strncmp(p, "--type=", 7))
       return;
-  if (!strstr(cmd, "myoni") && !strstr(cmd, "electron"))
+  /* the browser binary itself (myoni, or electron on a PC), not the
+   * other programs that inherit LD_PRELOAD (sfoshelper, crashpad) */
+  const char* base = strrchr(cmd, '/');
+  base = base ? base + 1 : cmd;
+  if (strcmp(base, "myoni") && strcmp(base, "electron"))
     return;
   const char* rt = getenv("XDG_RUNTIME_DIR");
   snprintf(g_dir, sizeof g_dir, "%s/myoni-cover-%d", rt && *rt ? rt : "/tmp", (int)getpid());

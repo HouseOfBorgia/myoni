@@ -29,6 +29,8 @@
 #   rn        the page processes' other threads at a lower priority (nice 5;
 #             a process may lower its own), so the scrolling thread goes first
 #             (the IO thread, which brings the touches, stays as it is)
+#   q         quiet: no page frame timing ([raf]/[media] lines), which runs a
+#             per-frame loop in every page and frame; for CPU comparisons
 #   v         verbose (Chromium INFO log, page console messages)
 # Log: ~/myoni/logs/<arm>.log. Press Enter to stop; a report follows.
 # From the Electron probe's launcher (baltic-engine commit bde08a9).
@@ -72,6 +74,7 @@ for a in "$@"; do
     fps)  FLAGS="$FLAGS --show-fps-counter" ;;
     ns)   FLAGS="$FLAGS --no-sandbox" ;;
     v)    export MYONI_VERBOSE=1 ;;
+    q)    export MYONI_STATS=0 ;;
     ol)   export EGLSHIM_LOCK_ANY=1 ;;
     nf)   export EGLSHIM_FENCE=0 ;;
     cr)   FLAGS="$FLAGS --disable-gpu-rasterization" ;;

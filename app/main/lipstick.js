@@ -9,7 +9,11 @@
 //     the one the lock screen uses);
 //   - links for other apps (mailto:, tel:, sms:, geo:, ...): lipstick opens
 //     the app for the scheme, as for Qt.openUrlExternally;
-//   - raise(): Myoni's window up (a tapped notification).
+//   - raise(): Myoni's window up (a tapped notification);
+//   - background(on): lipstick hid or showed Myoni's window (switcher,
+//     another app): index.js hides the pages meanwhile, so Chromium
+//     throttles them (no frames, slow timers, no video decoding for what
+//     nobody sees; sound plays on).
 // The library and this module share $XDG_RUNTIME_DIR/myoni-cover-<pid>/
 // (cover.c lists the files). Without the library (the PC), links go to
 // shell.openExternal and there is no cover.
@@ -32,6 +36,8 @@ class Lipstick {
     this.helper = opts.helper;
     this.tabs = opts.tabs;
     this.render = opts.render;
+    this.background = opts.background || (() => {});
+    this.appVisible = null;
     const rt = process.env.XDG_RUNTIME_DIR || '/tmp';
     this.dir = path.join(rt, `myoni-cover-${process.pid}`);
     this.ready = false;
@@ -56,7 +62,7 @@ class Lipstick {
       log(`cover: no ${this.dir} (${e.message})`);
       return;
     }
-    for (const n of ['ready', 'size', 'visible'])
+    for (const n of ['ready', 'size', 'visible', 'app-visible'])
       this.changed(n);
   }
 
@@ -71,7 +77,7 @@ class Lipstick {
       return;
     }
     for (const n of names)
-      if (/^(ready|size|visible|actions|cover\.bin|raise|open-\d+)(\.tmp)?$/.test(n))
+      if (/^(ready|size|visible|app-visible|actions|cover\.bin|raise|open-\d+)(\.tmp)?$/.test(n))
         try { fs.unlinkSync(path.join(this.dir, n)); } catch (e) { /* gone */ }
     try { fs.rmdirSync(this.dir); } catch (e) { /* not empty or gone */ }
   }
@@ -110,6 +116,17 @@ class Lipstick {
           this.size = s;
           log(`cover: ${s[0]}x${s[1]}`);
           this.schedule(0);
+        }
+      }
+    } else if (name === 'app-visible') {
+      // QWindow visibility: 0 hidden, 3 minimized = in the background
+      const v = parseInt(this.read('app-visible') || '', 10);
+      if (Number.isFinite(v)) {
+        const shown = v !== 0 && v !== 3;
+        if (shown !== this.appVisible) {
+          this.appVisible = shown;
+          log(`window ${shown ? 'shown' : 'in the background'} (lipstick: ${v})`);
+          this.background(!shown);
         }
       }
     } else if (name === 'visible') {
@@ -252,7 +269,8 @@ class Lipstick {
     s.sub = displayHost(t.url) || '';
     if (this.fresh || !t.coverShot) {
       this.fresh = false;
-      t.coverShot = await this.shot(t, w);
+      // (a hidden page may give nothing: the last picture stays)
+      t.coverShot = (await this.shot(t, w)) || t.coverShot;
     }
     s.img = t.coverShot || t.thumb || null;
     return s;

@@ -129,7 +129,14 @@ if (!store.settings.thirdPartyCookies)
   // have a dark look of their own alone. Read at start (renderers get it on
   // the command line), so a change applies at the next start.
   const dark = store.settings.darkenAll ? 'forceDarkModeEnabled=true' : '';
-  app.commandLine.appendSwitch('blink-settings', [given, 'forceAndroidOverlayScrollbar=true', dark].filter(Boolean).join(','));
+  // A touch screen, as phones report it: pointer coarse, no hover (ui::
+  // PointerType coarse = 2, HoverType none = 1). Lipstick's seat has a mouse
+  // pointer too, so Chromium said "fine pointer, can hover", and sites
+  // turned on their desktop hover behaviour (previews playing as if a
+  // pointer rested on them). MYONI_MOUSE=1 leaves Chromium's own report.
+  const touch = cfg.mouse ? '' : 'primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1';
+  app.commandLine.appendSwitch('blink-settings',
+    [given, 'forceAndroidOverlayScrollbar=true', touch, dark].filter(Boolean).join(','));
 }
 app.enableSandbox();  // every renderer, whatever its webPreferences say
 app.userAgentFallback = mobileUA(process.versions.chrome);
@@ -180,6 +187,30 @@ const webApps = new WebApps({
   render: (spec) => renderCover(spec),
   launcher: path.join(path.dirname(process.execPath), 'myoni-app.sh'),
 });
+
+// Myoni in the background (lipstick hid its window: main/lipstick.js): the
+// shown page, the reader and the bar hidden, so Chromium throttles them.
+// The cover's snapshot is taken first.
+let inBackground = false;
+function setBackground(on) {
+  if (on === inBackground || !win || !tabs || !tabs.active)
+    return;
+  inBackground = on;
+  const views = () => [tabs.active.view, bar, reader.view].filter(Boolean);
+  if (on) {
+    const t = tabs.active;
+    lipstick.shot(t, 480).then((img) => {
+      if (img)
+        t.coverShot = img;
+      if (inBackground)
+        for (const v of views())
+          v.setVisible(false);
+    });
+  } else {
+    for (const v of views())
+      v.setVisible(true);
+  }
+}
 
 // The cover's picture, drawn by the bar's page (ui/cover.js): spec in, a PNG
 // data URL out (null if the bar doesn't answer).
@@ -785,7 +816,7 @@ function createWindow() {
   bwc.loadFile(path.join(__dirname, '..', 'ui', 'bar.html'));
 
   tabs = new TabManager(app.getPath('userData'));
-  lipstick = new Lipstick({ helper: kbd, tabs, render: renderCover });
+  lipstick = new Lipstick({ helper: kbd, tabs, render: renderCover, background: setBackground });
   tabs.outsideTest = (url) => lipstick.outside(url);
   lipstick.start();
   tabs.on('outside', (t, url) => {
@@ -796,6 +827,7 @@ function createWindow() {
   });
   tabs.on('media', (t, playing) => lipstick.media(t, playing));
   win.on('blur', () => lipstick.schedule(300, true));  // the switcher: a fresh picture
+  win.on('focus', () => setBackground(false));         // never left hidden in front
   tabs.on('session', (s) => setupSession(s, { priv: true }));
   tabs.on('changed', () => pushState());
   tabs.on('activated', (t, old) => {
@@ -806,6 +838,7 @@ function createWindow() {
         win.contentView.removeChildView(old.view);
     }
     L.fullscreen = false;
+    t.view.setVisible(true);
     win.contentView.addChildView(t.view);
     win.contentView.addChildView(bar);  // back on top
     layout();

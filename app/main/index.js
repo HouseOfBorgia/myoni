@@ -19,7 +19,7 @@
 // app-like pages and the folding cost more than they gave, so it went.)
 'use strict';
 
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen, nativeTheme } = require('electron');
 const path = require('path');
 const { log, uptime, cfg, fixup, displayHost, mobileUA, WEB } = require('./util');
 const { TabManager } = require('./tabs');
@@ -62,7 +62,11 @@ if (!store.settings.thirdPartyCookies)
 // would replace them.)
 {
   const given = app.commandLine.getSwitchValue('blink-settings');
-  app.commandLine.appendSwitch('blink-settings', [given, 'forceAndroidOverlayScrollbar=true'].filter(Boolean).join(','));
+  // "Darken all pages": Chromium's auto dark mode, which leaves pages that
+  // have a dark look of their own alone. Read at start (renderers get it on
+  // the command line), so a change applies at the next start.
+  const dark = store.settings.darkenAll ? 'forceDarkModeEnabled=true' : '';
+  app.commandLine.appendSwitch('blink-settings', [given, 'forceAndroidOverlayScrollbar=true', dark].filter(Boolean).join(','));
 }
 app.enableSandbox();  // every renderer, whatever its webPreferences say
 app.userAgentFallback = mobileUA(process.versions.chrome);
@@ -132,6 +136,7 @@ function endTurn() {
 
 // A new ambience: new colours and glass for the bar.
 theme.on('changed', () => {
+  applyPageColors();  // the ambience may have turned light or dark
   uiSend('theme', themeForUi());
   L.placed = '';
   layout();
@@ -271,11 +276,23 @@ function setupSession(s, opts = {}) {
   downloads.attach(s, opts);
 }
 
+// Pages' prefers-color-scheme: the ambience's (Silica colour scheme: light
+// text on dark = dark pages), or fixed. Sites with a dark look switch at once.
+function applyPageColors() {
+  const want = store.settings.pageColors;
+  const src = want === 'light' || want === 'dark' ? want : theme.light ? 'light' : 'dark';
+  if (nativeTheme.themeSource !== src) {
+    nativeTheme.themeSource = src;
+    log(`page colours: ${src}${want === 'ambience' ? ' (ambience)' : ''}${store.settings.darkenAll ? ', all pages darkened' : ''}`);
+  }
+}
+
 function settingsView() {
   const st = store.settings;
   return {
     adblock: st.adblock, adblockReady: !!privacy.blocker, thirdPartyCookies: st.thirdPartyCookies,
-    swipeNav: st.swipeNav, search: st.search,
+    swipeNav: st.swipeNav, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
+    ambienceLight: theme.light,
     searchName: (SEARCH.find((x) => x[1] === st.search) || ['Custom'])[0],
     engines: SEARCH.map(([name, url]) => ({ name, url })),
   };
@@ -337,7 +354,7 @@ function setupIpc() {
       h.goForward();
   });
   ipcMain.on('page:raf', (e, line) => {
-    if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe)\] /.test(line))
+    if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe|loaf)\] /.test(line))
       // (media lines with the time, @<s> as the log's t=, to set beside
       // fullscreen and turning)
       process.stderr.write((line.startsWith('[media] ') ? `[media] @${uptime()} ${line.slice(8)}` : line).slice(0, 400) + '\n');
@@ -497,6 +514,10 @@ function setupIpc() {
             for (const x of tabs.tabs) pageNav(x);
           if (key === 'thirdPartyCookies')
             toast('Fully applied after a restart');
+          if (key === 'pageColors')
+            applyPageColors();
+          if (key === 'darkenAll')
+            toast('Applied after a restart');
           if (key === 'adblock')
             for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
           pushState();
@@ -728,6 +749,7 @@ app.whenReady().then(() => {
       `(Chromium ${process.versions.chrome}) zoom=${cfg.zoom} ` +
       `stats=${cfg.stats ? 1 : 0} keyboard=${cfg.kbd ? 1 : 0}`);
   privacy.load();
+  applyPageColors();
   setupSession(session.defaultSession);
   setupIpc();
   kbd.start();

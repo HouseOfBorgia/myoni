@@ -32,6 +32,8 @@ const DEFAULTS = {
   adblock: true,          // ads, trackers, cookie banners and annoyances
   thirdPartyCookies: false,
   swipeNav: true,         // swipe from the middle of the page: back / forward
+  pageColors: 'ambience', // pages' prefers-color-scheme: 'ambience', 'light' or 'dark'
+  darkenAll: false,       // Chromium's auto dark mode for pages with no dark look (next start)
   search: 'https://duckduckgo.com/?q=%s',
 };
 

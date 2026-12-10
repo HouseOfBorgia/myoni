@@ -156,6 +156,15 @@ function fillPanel() {
       body.append(el('div', 'section', 'Browsing'));
       body.append(toggle('Swipe for back and forward', 'Drag from the middle of the page: right goes back, left goes forward',
         'swipeNav', s.swipeNav));
+      // Page colours: a three-way choice, tapped round like the search engine.
+      const PC = ['ambience', 'dark', 'light'];
+      const pcName = (v) => v === 'dark' ? 'Dark' : v === 'light' ? 'Light'
+        : `As the ambience (${s.ambienceLight ? 'light' : 'dark'})`;
+      const pcNext = () => set('pageColors', PC[(PC.indexOf(s.pageColors) + 1) % PC.length]);
+      body.append(row({ title: 'Page colours', sub: `${pcName(s.pageColors)}: sites with a dark look of their own use it`,
+        onTap: pcNext, buttons: [{ text: 'Change', go: pcNext }] }));
+      body.append(toggle('Darken all pages', 'Also pages with no dark look (Chromium\'s automatic dark mode); after a restart',
+        'darkenAll', s.darkenAll));
       const i = s.engines.findIndex((x) => x.url === s.search);
       body.append(row({ title: 'Search with', sub: s.searchName, onTap: () => set('search', s.engines[(i + 1) % s.engines.length].url),
         buttons: [{ text: 'Change', go: () => set('search', s.engines[(i + 1) % s.engines.length].url) }] }));

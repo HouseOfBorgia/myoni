@@ -643,6 +643,30 @@ if (isTop) {
   // ---- frame timing, as the probes logged it (tools/myoni.sh reads it)
   function raf() {
     let last = 0, n = 0, l12 = 0, l17 = 0, l33 = 0, t0 = performance.now();
+    // Long animation frames (Chromium's LoAF, >= 50 ms of main-thread work
+    // for one frame): how many, their time, and whose scripts (site names
+    // only) took it. scrollY stays the line's last field (myoni.sh).
+    let loafN = 0, loafMs = 0;
+    const loafBy = new Map();
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) {
+          loafN++;
+          loafMs += e.duration;
+          for (const sc of e.scripts || []) {
+            let host;
+            try {
+              host = new URL(sc.sourceURL).host || sc.invokerType || '?';
+            } catch (x) {
+              host = sc.invokerType || '?';
+            }
+            loafBy.set(host, (loafBy.get(host) || 0) + sc.duration);
+          }
+        }
+      }).observe({ type: 'long-animation-frame' });
+    } catch (e) {
+      /* no LoAF: the fields stay 0 */
+    }
     function f(t) {
       if (last) {
         const d = t - last;
@@ -654,8 +678,13 @@ if (isTop) {
       n++;
       if (t - t0 >= 2000) {
         ipcRenderer.send('page:raf', `[raf] frames=${n} fps=${(n * 1000 / (t - t0)).toFixed(1)} ` +
-          `late12=${l12} late17=${l17} late33=${l33} scrollY=${Math.round(window.scrollY)}`);
-        n = l12 = l17 = l33 = 0;
+          `late12=${l12} late17=${l17} late33=${l33} loaf=${loafN} loaf_ms=${Math.round(loafMs)} ` +
+          `scrollY=${Math.round(window.scrollY)}`);
+        if (loafBy.size)
+          ipcRenderer.send('page:raf', '[loaf] ' + [...loafBy].sort((a, b) => b[1] - a[1]).slice(0, 4)
+            .map(([h, ms]) => `${h.replace(/[\s=]/g, '_')}=${Math.round(ms)}`).join(' '));
+        loafBy.clear();
+        n = l12 = l17 = l33 = loafN = loafMs = 0;
         t0 = t;
       }
       requestAnimationFrame(f);

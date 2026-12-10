@@ -24,6 +24,11 @@
 #             not wait for the GPU; a helper thread hands the finished frame
 #             to lipstick, so the next frame is drawn while the GPU finishes
 #             this one; libswapahead.so, Myoni only, nothing phone-wide)
+#   cb        the page processes' compositor (scrolling) threads on the big
+#             cores only (taskset per thread, from the 2 s sampler)
+#   rn        the page processes' other threads at a lower priority (nice 5;
+#             a process may lower its own), so the scrolling thread goes first
+#             (the IO thread, which brings the touches, stays as it is)
 #   v         verbose (Chromium INFO log, page console messages)
 # Log: ~/myoni/logs/<arm>.log. Press Enter to stop; a report follows.
 # From the Electron probe's launcher (baltic-engine commit bde08a9).
@@ -52,7 +57,7 @@ export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 # px wide. GTK is a stand-in: Chromium's fallback toolkit instead.
 FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
 GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
-PIN="" WL="" NICE=""
+PIN="" WL="" NICE="" CB="" RN=""
 _ifs=$IFS; IFS=+; set -f; set -- $ARM; set +f; IFS=$_ifs
 for a in "$@"; do
   case "$a" in
@@ -70,6 +75,8 @@ for a in "$@"; do
     cr)   FLAGS="$FLAGS --disable-gpu-rasterization" ;;
     m0)   FLAGS="$FLAGS --gpu-rasterization-msaa-sample-count=0" ;;
     ni)   NICE="nice -n 10" ;;
+    cb)   CB=1 ;;
+    rn)   RN=1 ;;
     sa)   ;;   # the default now
     nsa)  SA="" ;;
     big)  BIG=$(for c in /sys/devices/system/cpu/cpu[0-9]*; do
@@ -78,7 +85,7 @@ for a in "$@"; do
                   END { s = ""; for (i = 1; i <= NR; i++) if (cap[i] == cap[NR]) s = s (s ? "," : "") id[i]; print s }')
           command -v taskset >/dev/null || { echo "taskset not found (util-linux)"; exit 1; }
           PIN="taskset -c $BIG" ;;
-    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v ol nf cr m0 ni nsa)"; exit 1 ;;
+    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v ol nf cr m0 ni nsa cb rn)"; exit 1 ;;
   esac
 done
 
@@ -131,7 +138,16 @@ fast() {
     esac
   done
   echo "[gpu] sources:${gs:- none readable}"
-  rt=""
+  rt="" DONE=" "
+  if [ -n "$CB" ]; then
+    BIGC=$(for c in /sys/devices/system/cpu/cpu[0-9]*; do
+             echo "$(cat "$c/cpu_capacity" 2>/dev/null || echo 0) ${c##*cpu}"
+           done | sort -n | awk '{ cap[NR] = $1; id[NR] = $2 }
+             END { s = ""; for (i = 1; i <= NR; i++) if (cap[i] == cap[NR]) s = s (s ? "," : "") id[i]; print s }')
+    command -v taskset >/dev/null || { echo "[arm] cb: taskset not found"; CB=""; }
+    echo "[arm] cb: big cores $BIGC"
+  fi
+  [ -n "$RN" ] && echo "[arm] rn: page threads other than the compositor at nice 5"
   while sleep 2; do
     if [ -n "$lp" ]; then
       [ -n "$rt" ] && [ -r "/proc/$lp/task/$rt/schedstat" ] || \
@@ -140,6 +156,35 @@ fast() {
       r=$( [ -n "$rt" ] && awk '{ print $1 "," $2 }' "/proc/$lp/task/$rt/schedstat" 2>/dev/null)
       echo "[lip] main=${m:-0,0} render=${r:-0,0} rtid=${rt:-?}"
     fi
+    # Myoni's page processes: the main thread, the compositor thread (it
+    # scrolls) and the tile workers, summed per renderer (cumulative ns on
+    # a CPU, ns waiting for one). Shell builtins only, no process per thread.
+    for p in $(pgrep -f "${PAT}.*--type=renderer" 2>/dev/null); do
+      mr=0 mq=0 cr=0 cq=0 wr=0 wq=0
+      for t in /proc/$p/task/*; do
+        read -r c 2>/dev/null < "$t/comm" || continue
+        read -r a b x 2>/dev/null < "$t/schedstat" || continue
+        case "${t##*/}:$c" in
+          "$p":*) mr=$((mr + a)); mq=$((mq + b)) ;;
+          *:Compositor) cr=$((cr + a)); cq=$((cq + b)) ;;
+          *:CompositorTile*) wr=$((wr + a)); wq=$((wq + b)) ;;
+        esac
+      done
+      echo "[rthr] pid=$p main=$mr,$mq comp=$cr,$cq tiles=$wr,$wq"
+      # arms cb / rn: each page thread once
+      [ -n "$CB$RN" ] || continue
+      for t in /proc/$p/task/*; do
+        id=${t##*/}
+        case "$DONE" in *" $id "*) continue ;; esac
+        DONE="$DONE $id "
+        read -r c 2>/dev/null < "$t/comm" || continue
+        if [ "$c" = Compositor ]; then
+          [ -n "$CB" ] && taskset -p -c "$BIGC" "$id" >/dev/null 2>&1 && echo "[arm] compositor thread $id on cores $BIGC"
+        elif [ -n "$RN" ] && [ "$c" != Chrome_ChildIOT ]; then   # (it brings the touches)
+          renice -n 5 -p "$id" >/dev/null 2>&1
+        fi
+      done
+    done
     if [ -n "$gs" ]; then
       g=""
       for f in $gs; do
@@ -237,6 +282,38 @@ report() {
         n[k]++; S[k] += ps; G[k] += pg; G3[k] += p3; O[k] += po; C[k] += pc; T[k] += pt; have = 0 }
       END { for (k in n) printf "%-11s %3d windows: %.1f swaps/s; missed one refresh %.2f/s, two or more %.2f/s; Chromium late %.2f/s, lipstick late %.2f/s\n",
               k, n[k], 1000 * S[k] / T[k], 1000 * (G[k] - G3[k]) / T[k], 1000 * G3[k] / T[k], 1000 * O[k] / T[k], 1000 * C[k] / T[k] }'
+  fi
+  grep '^\[arm\]' "$L" | head -4
+  if grep -q '^\[rthr\]' "$L"; then
+    # The busiest page process (most CPU over the run), per 2 s sample:
+    # while Myoni was drawing (swapping >= 40/s) or idle.
+    echo "-- page process threads (busiest renderer; ms per second: on a CPU / waiting for one)"
+    grep '^\[eglswap\]\|^\[rthr\]' "$L" | awk '
+      /^\[eglswap\]/ { delete v; for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        drawing = (v["swaps"] + 0 >= 10 && v["fps"] + 0 >= 40); next }
+      { delete w; for (i = 2; i <= NF; i++) { split($i, kv, "="); w[kv[1]] = kv[2] }
+        p = w["pid"]; k = drawing ? "drawing" : "idle"
+        for (j = 1; j <= 3; j++) { th = j == 1 ? "main" : j == 2 ? "comp" : "tiles"; split(w[th], a, ",")
+          if ((p, th) in R && a[1] >= R[p, th]) { DR[p, k, th] += a[1] - R[p, th]; DQ[p, k, th] += a[2] - Q[p, th]; tot[p] += a[1] - R[p, th]; ok = 1 }
+          R[p, th] = a[1]; Q[p, th] = a[2] }
+        if ((p, "seen") in R) N[p, k]++; R[p, "seen"] = 1 }
+      END { best = ""; for (p in tot) if (best == "" || tot[p] > tot[best]) best = p
+        if (best == "") { print "too few samples"; exit }
+        for (s = 1; s <= 2; s++) { k = s == 1 ? "drawing" : "idle"; n = N[best, k]; if (!n) continue
+          printf "while %s (%d samples): main thread %.0f / %.1f, compositor (scrolling) %.0f / %.1f, tile workers %.0f / %.1f\n", k, n,
+            DR[best, k, "main"] / n / 2e6, DQ[best, k, "main"] / n / 2e6, DR[best, k, "comp"] / n / 2e6, DQ[best, k, "comp"] / n / 2e6,
+            DR[best, k, "tiles"] / n / 2e6, DQ[best, k, "tiles"] / n / 2e6 } }'
+  fi
+  if grep -q '^\[raf\].*loaf=' "$L"; then
+    echo "-- long animation frames (page scripts holding a frame >= 50 ms)"
+    grep '^\[raf\]' "$L" | awk '
+      { y = $NF; sub(/scrollY=/, "", y); d = y - last; if (d < 0) d = -d
+        k = !seen ? "" : d > 300 ? "scrolling" : "other"; seen = 1; last = y; if (k == "") next
+        for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        n[k]++; F[k] += v["loaf"]; M[k] += v["loaf_ms"] }
+      END { for (k in n) printf "%s: %d windows, %.2f long frames/s, %.0f ms/s of them\n", k, n[k], F[k] / n[k] / 2, M[k] / n[k] / 2 }'
+    grep '^\[loaf\]' "$L" | awk '{ for (i = 2; i <= NF; i++) { j = index($i, "="); if (j) T[substr($i, 1, j - 1)] += substr($i, j + 1) } }
+      END { for (h in T) printf "%d %s\n", T[h], h }' | sort -rn | head -6 | awk 'NR == 1 { printf "scripts in them (ms in all):" } { printf " %s %s", $2, $1 } END { if (NR) print "" }'
   fi
   if grep -q '^\[swapahead\]' "$L"; then
     echo "-- swap-ahead (the GPU wait moved off Chromium's thread)"

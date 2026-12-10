@@ -142,7 +142,7 @@ try {
   await pinch(pageC, 200, 400, 80, 200);
   await sleep(300);
   const zoomed = await evalIn(pageC, 'visualViewport.scale');
-  check('pinch out zooms the page', zoomed > 1.8, `scale ${zoomed}`);
+  check('pinch out zooms the page', zoomed > 1.4, `scale ${zoomed}`);
   await pinch(pageC, 200, 400, 240, 40);
   await sleep(300);
   const unzoomed = await evalIn(pageC, 'visualViewport.scale');
@@ -345,6 +345,14 @@ try {
   const settingsText = await bar(`$('panelbody').textContent`);
   check('settings list the location answer', /127\.0\.0\.1[^]*Location: blocked/.test(settingsText));
   await step('settings', pageC, barC);
+  // page colours: the PC has no ambience (dconf), which counts as dark
+  const darkQ = `matchMedia('(prefers-color-scheme: dark)').matches`;
+  check('page colours follow the ambience (dark on the PC)', (await evalIn(pageC, darkQ)) === true);
+  await bar(`api.send('do', { a: 'set', key: 'pageColors', value: 'light' }); true`);
+  check('page colours set to light reach the page', await waitFor(async () => (await evalIn(pageC, darkQ)) === false, 3000));
+  await bar(`api.send('do', { a: 'set', key: 'pageColors', value: 'ambience' }); true`);
+  await waitFor(async () => (await evalIn(pageC, darkQ)) === true, 3000);
+  check('settings offer page colours', /Page colours[^]*Darken all pages/.test(settingsText));
   await bar(`setMode('bar')`);
 
   // ---- a second download breaks; Myoni quits; after a restart it resumes

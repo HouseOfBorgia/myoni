@@ -249,10 +249,10 @@ report() {
   fi
   # M2: the cover (libmyonicover.so, main/lipstick.js), links for other
   # apps, location, notifications, reader view, web apps
-  if grep -q -E '^\[(cover|loc|notify)\]|\] t=[0-9.]+ (cover:|opened in another app|location|notification|reader view|web app)' "$L"; then
+  if grep -q -E '^\[(cover|loc|notify)\]|\] t=[0-9.]+ (cover:|opened in another app|location|notification|reader view|web app|window lost focus|window has focus|pages hidden|pages shown|window shown|window in the background)' "$L"; then
     echo "-- Sailfish integration (cover, links, location, notifications, reader, web apps)"
-    grep -E '^\[(cover|loc|notify)\]|\] t=[0-9.]+ (cover:|opened in another app|could not open|location|notification|reader|web app)' "$L" \
-      | sed 's/^\[myoni\] //' | cut -c1-200 | awk '{ k = $0; sub(/^t=[0-9.]+ /, "", k); if (!(k in s)) { s[k] = 1; print } }' | head -24
+    grep -E '^\[(cover|loc|notify)\]|\] t=[0-9.]+ (cover:|opened in another app|could not open|location|notification|reader|web app|window lost focus|window has focus|pages hidden|pages shown|window shown|window in the background)' "$L" \
+      | sed 's/^\[myoni\] //' | cut -c1-200 | awk '{ k = $0; sub(/^t=[0-9.]+ /, "", k); if (k ~ /focus|pages (hidden|shown)|^window (shown|in the)/ || !(k in s)) { s[k] = 1; print } }' | head -40
   fi
   if grep -q 'theme:' "$L"; then
     echo "-- Sailfish theme as Myoni read it (dconf; sizes and colours of the bar)"

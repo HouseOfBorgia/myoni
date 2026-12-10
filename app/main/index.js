@@ -196,6 +196,7 @@ function setBackground(on) {
   if (on === inBackground || !win || !tabs || !tabs.active)
     return;
   inBackground = on;
+  log(on ? 'pages hidden (Myoni in the background)' : 'pages shown');
   const views = () => [tabs.active.view, bar, reader.view].filter(Boolean);
   if (on) {
     const t = tabs.active;
@@ -826,8 +827,25 @@ function createWindow() {
       toast('Opening in another app');
   });
   tabs.on('media', (t, playing) => lipstick.media(t, playing));
-  win.on('blur', () => lipstick.schedule(300, true));  // the switcher: a fresh picture
-  win.on('focus', () => setBackground(false));         // never left hidden in front
+  // Losing focus = lipstick made another window active (the switcher,
+  // another app). A fresh cover picture; and if lipstick sends no window
+  // visibility (app-visible) of its own, the pages hide after 1 s of it.
+  // Focus back shows them at once.
+  let blurTimer = null;
+  win.on('blur', () => {
+    log('window lost focus');
+    lipstick.schedule(300, true);
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      if (lipstick.appVisible === null && !win.isFocused())
+        setBackground(true);
+    }, 1000);
+  });
+  win.on('focus', () => {
+    log('window has focus');
+    clearTimeout(blurTimer);
+    setBackground(false);
+  });
   tabs.on('session', (s) => setupSession(s, { priv: true }));
   tabs.on('changed', () => pushState());
   tabs.on('activated', (t, old) => {

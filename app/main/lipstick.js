@@ -68,6 +68,8 @@ class Lipstick {
 
   // Removes our files and the folder (only the names we know).
   stop() {
+    this.stopped = true;  // no more writes: the folder goes
+    clearTimeout(this.drawTimer);
     if (this.watcher)
       this.watcher.close();
     let names = [];
@@ -91,6 +93,8 @@ class Lipstick {
   }
 
   write(name, data) {
+    if (this.stopped)
+      return false;
     const p = path.join(this.dir, name);
     try {
       fs.writeFileSync(p + '.tmp', data, { mode: 0o600 });

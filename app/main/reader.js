@@ -1,0 +1,147 @@
+// reader.js -- reader view: the page's article alone, in the ambience's
+// colours. Mozilla's Readability (app/vendor/readability, Apache-2.0) finds
+// the article inside the tab, in an isolated world of its own (the page's
+// scripts don't see it). The article is shown in a view of its own over the
+// page (ui/reader.html): sandboxed, its own in-memory session, no scripts of
+// the page's (removed, and the view's CSP allows only its own). Links in it
+// open in the tab. Back, a navigation or another tab closes it.
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { WebContentsView } = require('electron');
+const { log, displayHost, WEB } = require('./util');
+
+const WORLD = 1069;
+const MIN_TEXT = 250;  // characters: less is no article
+
+let source = null;
+function readability() {
+  if (source === null) {
+    try {
+      const src = fs.readFileSync(path.join(__dirname, '..', 'vendor', 'readability', 'Readability.js'), 'utf8');
+      source = `(() => { const module = {}; ${src}\n; return module.exports || Readability; })()`;
+    } catch (e) {
+      log(`reader: Readability missing (${e.message})`);
+      source = '';
+    }
+  }
+  return source;
+}
+
+class Reader {
+  // opts: zoom, look() -> {dark, colors, font}, changed() (bar state), open(url)
+  constructor(opts) {
+    this.opts = opts;
+    this.view = null;
+    this.tab = null;
+  }
+
+  isOpen(t) {
+    return !!this.view && (!t || this.tab === t);
+  }
+
+  // Reads the tab's article; null if there is none.
+  async extract(t) {
+    const src = readability();
+    if (!src)
+      return null;
+    const run = `(() => {
+      const R = ${src};
+      const doc = document.cloneNode(true);
+      const a = new R(doc, { charThreshold: ${MIN_TEXT} }).parse();
+      if (!a || !a.content) return null;
+      return { title: String(a.title || ''), byline: String(a.byline || ''), site: String(a.siteName || ''),
+               content: String(a.content), lang: String(a.lang || ''), dir: String(a.dir || ''),
+               length: a.length | 0, published: String(a.publishedTime || '') };
+    })()`;
+    try {
+      const a = await t.wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: run }], false);
+      return a && a.length >= MIN_TEXT ? a : null;
+    } catch (e) {
+      log(`reader: ${e.message}`);
+      return null;
+    }
+  }
+
+  // win: the window; above: views to keep over it (the bar)
+  async open(t, win, bounds, above) {
+    if (this.view)
+      this.close();
+    const a = await this.extract(t);
+    if (!a)
+      return false;
+    const view = new WebContentsView({
+      webPreferences: {
+        partition: 'myoni-reader',   // in memory: nothing of the article kept
+        preload: path.join(__dirname, '..', 'preload', 'reader.js'),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        javascript: true,             // its own script only (CSP)
+        zoomFactor: this.opts.zoom,
+        spellcheck: false,
+      },
+    });
+    const wc = view.webContents;
+    wc.on('will-navigate', (e) => e.preventDefault());
+    wc.setWindowOpenHandler((d) => {
+      if (WEB.test(d.url))
+        this.opts.open(d.url);
+      return { action: 'deny' };
+    });
+    wc.on('did-finish-load', () => {
+      wc.setZoomFactor(this.opts.zoom);
+      wc.send('reader:article', Object.assign({ url: t.url, host: displayHost(t.url) }, a, { look: this.opts.look() }));
+    });
+    this.view = view;
+    this.tab = t;
+    this.win = win;
+    view.setBounds(bounds);
+    win.contentView.addChildView(view);
+    for (const v of above)
+      win.contentView.addChildView(v);  // back on top
+    wc.loadFile(path.join(__dirname, '..', 'ui', 'reader.html'));
+    log(`reader view: ${displayHost(t.url)} (${a.length} characters)`);
+    this.opts.changed();
+    return true;
+  }
+
+  // Theme or page colours changed while open.
+  restyle() {
+    if (this.view && !this.view.webContents.isDestroyed())
+      this.view.webContents.send('reader:look', this.opts.look());
+  }
+
+  setBounds(b) {
+    if (this.view)
+      this.view.setBounds(b);
+  }
+
+  // From the reader's preload: a link tapped.
+  link(e, url) {
+    if (!this.view || e.sender !== this.view.webContents)
+      return;
+    const t = this.tab;
+    if (WEB.test(String(url))) {
+      this.close();
+      t.load(String(url));
+    }
+  }
+
+  close() {
+    if (!this.view)
+      return;
+    const v = this.view;
+    this.view = null;
+    this.tab = null;
+    try {
+      this.win.contentView.removeChildView(v);
+    } catch (e) { /* the window went */ }
+    if (!v.webContents.isDestroyed())
+      v.webContents.close();
+    this.opts.changed();
+  }
+}
+
+module.exports = { Reader };

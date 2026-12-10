@@ -168,6 +168,189 @@ window.addEventListener('click', (e) => {
   }, () => { filePicking = false; });
 }, true);
 
+// ---- location (main/geo.js): Chromium has no location provider on
+// Sailfish, so navigator.geolocation is answered from here; positions come
+// from the phone's positioning through the main process, after the site's
+// permission (the bar's prompt). The page's world gets the same objects as
+// Chromium's (GeolocationPosition etc., by prototype).
+let geoSeq = 0;
+const geoCbs = new Map();
+ipcRenderer.on('geo:pos', (e, id, pos) => {
+  const cb = geoCbs.get(id);
+  if (cb)
+    cb(pos);
+});
+const geoBridge = {
+  get: (o) => ipcRenderer.invoke('geo:get', o).catch(() => ({ code: 2, msg: 'Position unavailable' })),
+  watch(o, onPos, onErr) {
+    const id = ++geoSeq;
+    geoCbs.set(id, onPos);
+    ipcRenderer.invoke('geo:watch', id, o).then((r) => {
+      if (!r || r.code) {
+        geoCbs.delete(id);
+        onErr(r && r.code ? r.code : 2, (r && r.msg) || 'Position unavailable');
+      }
+    }, () => onErr(2, 'Position unavailable'));
+    return id;
+  },
+  clear(id) {
+    if (geoCbs.delete(id))
+      ipcRenderer.send('geo:clear', id);
+  },
+};
+try {
+  contextBridge.executeInMainWorld({ args: [geoBridge], func: (B) => {
+    if (typeof Geolocation !== 'function' || typeof GeolocationCoordinates !== 'function')
+      return;
+    const def = (proto, fields) => {
+      const o = Object.create(proto);
+      for (const k of Object.keys(fields))
+        Object.defineProperty(o, k, { value: fields[k], enumerable: true });
+      Object.defineProperty(o, 'toJSON', { value: function toJSON() {
+        const r = {};
+        for (const k of Object.keys(fields))
+          r[k] = fields[k] && typeof fields[k] === 'object' && fields[k].toJSON ? fields[k].toJSON() : fields[k];
+        return r;
+      } });
+      return o;
+    };
+    const position = (p) => def(GeolocationPosition.prototype, {
+      coords: def(GeolocationCoordinates.prototype, {
+        latitude: p.lat, longitude: p.lon, altitude: p.alt, accuracy: p.acc,
+        altitudeAccuracy: p.altacc, heading: p.heading, speed: p.speed,
+      }),
+      timestamp: p.t,
+    });
+    const error = (code, msg) => def(GeolocationPositionError.prototype, { code, message: String(msg) });
+    const call = (f, v) => { if (typeof f === 'function') setTimeout(() => f(v), 0); };
+    const opts = (o) => ({
+      enableHighAccuracy: !!(o && o.enableHighAccuracy),
+      timeout: o && o.timeout !== undefined ? Number(o.timeout) : null,
+      maximumAge: o && o.maximumAge !== undefined ? Number(o.maximumAge) : 0,
+    });
+    const need = (f) => {
+      if (typeof f !== 'function')
+        throw new TypeError("Failed to execute on 'Geolocation': parameter 1 is not of type 'Function'.");
+    };
+    const watching = new Map();  // the page's id -> ours
+    let next = 1;
+    const G = Geolocation.prototype;
+    const methods = {
+      getCurrentPosition(ok, fail, o) {
+        need(ok);
+        B.get(opts(o)).then((r) => (r && r.pos ? call(ok, position(r.pos))
+          : call(fail, error((r && r.code) || 2, (r && r.msg) || 'Position unavailable'))));
+      },
+      watchPosition(ok, fail, o) {
+        need(ok);
+        const id = next++;
+        const ours = B.watch(opts(o), (p) => { if (watching.has(id)) call(ok, position(p)); },
+                             (code, msg) => { watching.delete(id); call(fail, error(code, msg)); });
+        watching.set(id, ours);
+        return id;
+      },
+      clearWatch(id) {
+        const ours = watching.get(id);
+        if (ours !== undefined) {
+          watching.delete(id);
+          B.clear(ours);
+        }
+      },
+    };
+    for (const k of Object.keys(methods))
+      Object.defineProperty(G, k, { value: methods[k], writable: true, configurable: true, enumerable: true });
+  } });
+} catch (e) { /* Chromium's own then */ }
+
+// ---- notifications (main/notify.js): Electron shows them with libnotify,
+// which Sailfish lacks; the page's Notification is replaced by one that
+// sends them to lipstick through the main process. Permission stays
+// Chromium's (Notification.permission / requestPermission, the bar's
+// prompt). Events: show, error, click (a tap), close.
+const noteCbs = new Map();
+const noteFire = (id, types) => {
+  const cb = noteCbs.get(id);
+  if (!cb)
+    return;
+  if (types.includes('close'))
+    noteCbs.delete(id);
+  for (const t of types)
+    cb(t);
+};
+ipcRenderer.on('notify:click', (e, id) => noteFire(id, ['click', 'close']));
+ipcRenderer.on('notify:closed', (e, id) => noteFire(id, ['close']));
+const noteBridge = {
+  show(o, cb) {
+    noteCbs.set(o.pageId, cb);
+    ipcRenderer.invoke('notify:show', o).then((r) => {
+      if (r && r.ok)
+        cb('show');
+      else
+        noteFire(o.pageId, ['error', 'close']);
+    }, () => noteFire(o.pageId, ['error', 'close']));
+  },
+  close(id) {
+    if (noteCbs.delete(id))
+      ipcRenderer.send('notify:close', id);
+  },
+};
+try {
+  contextBridge.executeInMainWorld({ args: [noteBridge], func: (B) => {
+    const N0 = window.Notification;
+    if (typeof N0 !== 'function')
+      return;
+    let seq = 0;
+    const TYPES = ['show', 'error', 'click', 'close'];
+    class Notification extends EventTarget {
+      constructor(title, options) {
+        super();
+        if (arguments.length < 1)
+          throw new TypeError("Failed to construct 'Notification': 1 argument required, but only 0 present.");
+        const o = options || {};
+        const id = ++seq;
+        const fields = {
+          title: String(title), body: String(o.body || ''), tag: String(o.tag || ''),
+          icon: String(o.icon || ''), badge: String(o.badge || ''), image: String(o.image || ''),
+          dir: o.dir || 'auto', lang: String(o.lang || ''), data: o.data === undefined ? null : o.data,
+          silent: o.silent === undefined ? null : !!o.silent, requireInteraction: !!o.requireInteraction,
+          renotify: !!o.renotify, timestamp: Number(o.timestamp) || Date.now(), actions: [],
+          vibrate: [],
+        };
+        for (const k of Object.keys(fields))
+          Object.defineProperty(this, k, { value: fields[k], enumerable: true });
+        let closed = false;
+        const fire = (type) => {
+          if (type === 'close') {
+            if (closed)
+              return;
+            closed = true;
+          }
+          const ev = new Event(type, { cancelable: type === 'click' });
+          const h = this['on' + type];
+          if (typeof h === 'function')
+            try { h.call(this, ev); } catch (err) { setTimeout(() => { throw err; }); }
+          this.dispatchEvent(ev);
+        };
+        Object.defineProperty(this, 'close', { value: function close() {
+          B.close(id);
+          setTimeout(() => fire('close'), 0);
+        } });
+        if (N0.permission !== 'granted') {
+          setTimeout(() => { fire('error'); fire('close'); }, 0);
+          return;
+        }
+        B.show({ pageId: id, title: fields.title, body: fields.body, tag: fields.tag, silent: !!fields.silent }, fire);
+      }
+      static get permission() { return N0.permission; }
+      static requestPermission(cb) { return N0.requestPermission(cb); }
+      static get maxActions() { return 0; }
+    }
+    for (const t of TYPES)
+      Notification.prototype['on' + t] = null;
+    Object.defineProperty(window, 'Notification', { value: Notification, writable: true, configurable: true, enumerable: false });
+  } });
+} catch (e) { /* Electron's own then */ }
+
 const kf = myoniKbdField((o) => {
   if (o && o.vp && !isTop)
     return;

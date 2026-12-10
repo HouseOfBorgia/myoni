@@ -567,3 +567,9 @@ body.fs > .turn { display: block !important; position: fixed; inset: 0; }
 body.turnon .turnbtn { opacity: 1; }
 .turnbtn:active { color: var(--hl); background: color-mix(in srgb, var(--hlbg) 45%, rgba(0, 0, 0, 0.55)); }
 .turnbtn .ic { width: 60%; height: 60%; }
+
+/* a web app from the App Grid (main/webapps.js): one page, no tabs, the
+   address not editable */
+.app #tabsbtn {
+  display: none;
+}

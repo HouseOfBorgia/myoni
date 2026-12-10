@@ -1,0 +1,231 @@
+// sfos.cpp -- see sfos.h.
+#include "sfos.h"
+
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QHash>
+#include <QStringList>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusVirtualObject>
+#include <QDateTime>
+#include <QGeoCoordinate>
+#include <QGeoPositionInfo>
+#include <QGeoPositionInfoSource>
+#include <QObject>
+#include <QtMath>
+
+#include <unistd.h>
+
+#include <cstdio>
+
+namespace sfos {
+namespace {
+
+Put g_put;
+QString g_service, g_path;
+
+uint pidOf(const QString& name) {
+  QDBusConnectionInterface* i = QDBusConnection::sessionBus().interface();
+  if (!i)
+    return 0;
+  QDBusReply<uint> r = i->servicePid(name);
+  return r.isValid() ? r.value() : 0;
+}
+
+class Cover : public QDBusVirtualObject {
+ public:
+  QString introspect(const QString&) const override {
+    return QStringLiteral(
+        "<interface name=\"org.myoni.Cover\">"
+        "<method name=\"trigger\"><arg name=\"id\" type=\"i\" direction=\"in\"/></method>"
+        "<method name=\"activate\"><arg name=\"id\" type=\"i\" direction=\"in\"/></method>"
+        "</interface>");
+  }
+  bool handleMessage(const QDBusMessage& m, const QDBusConnection& bus) override {
+    const bool tap = m.member() == QLatin1String("activate");
+    if (m.member() != QLatin1String("trigger") && !tap)
+      return false;
+    // only lipstick may press our cover buttons (as Silica checks)
+    const uint caller = pidOf(m.service());
+    const uint lipstick = pidOf(QStringLiteral("com.jolla.lipstick"));
+    if (!caller || caller != lipstick) {
+      fprintf(stderr, "[cover] trigger from pid %u refused (lipstick is %u)\n", caller, lipstick);
+      bus.send(m.createErrorReply(QDBusError::AccessDenied, QStringLiteral("not lipstick")));
+      return true;
+    }
+    const int n = m.arguments().value(0).toInt();
+    bus.send(m.createReply());
+    if (g_put)
+      g_put(tap ? QJsonObject{{"ev", "notify-click"}, {"id", n}} : QJsonObject{{"ev", "cover"}, {"n", n}});
+    return true;
+  }
+};
+Cover g_cover;
+
+// Chromium's MPRIS name: org.mpris.MediaPlayer2.chromium.instance<n>,
+// owned by Myoni's browser process (our parent).
+QString mprisName() {
+  QDBusConnectionInterface* i = QDBusConnection::sessionBus().interface();
+  if (!i)
+    return QString();
+  const QStringList names = i->registeredServiceNames().value();
+  for (const QString& n : names)
+    if (n.startsWith(QLatin1String("org.mpris.MediaPlayer2.chromium.")) && pidOf(n) == uint(getppid()))
+      return n;
+  return QString();
+}
+
+// Notifications: lipstick's org.freedesktop.Notifications (Electron's need
+// libnotify, which Sailfish lacks). ours: Myoni's id; theirs: lipstick's.
+const QString kNote = QStringLiteral("org.freedesktop.Notifications");
+const QString kNotePath = QStringLiteral("/org/freedesktop/Notifications");
+QHash<int, uint> g_noteTheirs; // ours -> theirs
+
+// A remote action argument as lipstick wants it: a QVariant in QDataStream
+// form, base64 (here an int: type 2, not null, the value; big endian).
+QString remoteInt(int v) {
+  QByteArray b;
+  for (uint x : {0u, 0u, 0u, 2u, 0u})
+    b.append(char(x));
+  for (int s = 24; s >= 0; s -= 8)
+    b.append(char((uint(v) >> s) & 0xff));
+  return QString::fromLatin1(b.toBase64());
+}
+
+void notify(const QJsonObject& o) {
+  const int ours = o.value("id").toInt();
+  const QString title = o.value("title").toString().left(200);
+  const QString body = o.value("body").toString().left(1000);
+  const uint replaces = g_noteTheirs.value(o.value("replaces").toInt(), 0);
+  QVariantMap hints;
+  hints["x-nemo-preview-summary"] = title;
+  hints["x-nemo-preview-body"] = body;
+  hints["x-nemo-feedback"] = QStringLiteral("default");
+  hints["category"] = QStringLiteral("x-nemo.general");
+  // a tap calls activate(<id>) on our cover object (lipstick only)
+  hints["x-nemo-remote-action-default"] =
+      QString("%1 %2 org.myoni.Cover activate %3").arg(g_service, g_path, remoteInt(ours));
+  if (o.value("silent").toBool())
+    hints["x-nemo-feedback"] = QString();
+  QDBusMessage m = QDBusMessage::createMethodCall(kNote, kNotePath, kNote, "Notify");
+  m << QStringLiteral("Myoni") << replaces << QStringLiteral("icon-lock-information")
+    << title << body << QStringList{QStringLiteral("default"), QStringLiteral("Open")}
+    << hints << int(-1);
+  QDBusPendingCallWatcher* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m));
+  QObject::connect(w, &QDBusPendingCallWatcher::finished, [ours](QDBusPendingCallWatcher* w) {
+    QDBusPendingReply<uint> r = *w;
+    w->deleteLater();
+    if (r.isError()) {
+      fprintf(stderr, "[notify] lipstick refused: %s\n", qPrintable(r.error().message()));
+      g_put(QJsonObject{{"ev", "notify-closed"}, {"id", ours}});
+      return;
+    }
+    g_noteTheirs.insert(ours, r.value());
+  });
+}
+
+void notifyClose(int ours) {
+  const uint theirs = g_noteTheirs.take(ours);
+  if (!theirs)
+    return;
+  QDBusMessage m = QDBusMessage::createMethodCall(kNote, kNotePath, kNote, "CloseNotification");
+  m << theirs;
+  QDBusConnection::sessionBus().asyncCall(m);
+}
+
+QGeoPositionInfoSource* g_loc = nullptr;
+bool g_locOn = false;
+
+void locStart(bool high) {
+  if (!g_loc) {
+    g_loc = QGeoPositionInfoSource::createDefaultSource(nullptr);
+    if (!g_loc) {
+      g_put(QJsonObject{{"ev", "loc-error"}, {"msg", "no positioning on this phone"}});
+      return;
+    }
+    fprintf(stderr, "[loc] source %s\n", qPrintable(g_loc->sourceName()));
+    QObject::connect(g_loc, &QGeoPositionInfoSource::positionUpdated, [](const QGeoPositionInfo& p) {
+      if (!g_locOn || !p.isValid())
+        return;
+      const QGeoCoordinate c = p.coordinate();
+      QJsonObject o{{"ev", "loc"}, {"lat", c.latitude()}, {"lon", c.longitude()},
+                    {"t", double(p.timestamp().toMSecsSinceEpoch())}};
+      o["acc"] = p.hasAttribute(QGeoPositionInfo::HorizontalAccuracy)
+                     ? p.attribute(QGeoPositionInfo::HorizontalAccuracy) : 1000.0;
+      if (c.type() == QGeoCoordinate::Coordinate3D)
+        o["alt"] = c.altitude();
+      if (p.hasAttribute(QGeoPositionInfo::VerticalAccuracy))
+        o["altacc"] = p.attribute(QGeoPositionInfo::VerticalAccuracy);
+      if (p.hasAttribute(QGeoPositionInfo::Direction))
+        o["heading"] = p.attribute(QGeoPositionInfo::Direction);
+      if (p.hasAttribute(QGeoPositionInfo::GroundSpeed))
+        o["speed"] = p.attribute(QGeoPositionInfo::GroundSpeed);
+      g_put(o);
+    });
+    QObject::connect(g_loc, static_cast<void (QGeoPositionInfoSource::*)(QGeoPositionInfoSource::Error)>(
+                                &QGeoPositionInfoSource::error),
+                     [](QGeoPositionInfoSource::Error e) {
+                       g_put(QJsonObject{{"ev", "loc-error"}, {"msg", QString("positioning error %1").arg(int(e))}});
+                     });
+  }
+  g_loc->setPreferredPositioningMethods(high ? QGeoPositionInfoSource::AllPositioningMethods
+                                             : QGeoPositionInfoSource::NonSatellitePositioningMethods);
+  g_loc->setUpdateInterval(1000);
+  g_locOn = true;
+  // the last known position at once, if there is one
+  const QGeoPositionInfo last = g_loc->lastKnownPosition();
+  if (last.isValid())
+    Q_EMIT g_loc->positionUpdated(last);
+  g_loc->startUpdates();
+}
+
+void locStop() {
+  g_locOn = false;
+  if (g_loc)
+    g_loc->stopUpdates();
+}
+
+}  // namespace
+
+void start(Put put) {
+  g_put = std::move(put);
+  const int pid = int(getppid());  // Myoni's browser process started us
+  g_service = QString("org.sailfishos.coveraction.org.myoni.pid%1.id1").arg(pid);
+  g_path = "/" + QString(g_service).replace('.', '/');
+  QDBusConnection bus = QDBusConnection::sessionBus();
+  if (bus.registerVirtualObject(g_path, &g_cover) && bus.registerService(g_service)) {
+    g_put(QJsonObject{{"ev", "cover-service"}, {"service", g_service}});
+  } else {
+    fprintf(stderr, "[cover] could not claim %s: %s\n", qPrintable(g_service),
+            qPrintable(bus.lastError().message()));
+  }
+}
+
+void handle(const QString& op, const QJsonObject& o) {
+  if (op == "mpris") {
+    const QString cmd = o.value("cmd").toString();
+    if (cmd != "PlayPause" && cmd != "Play" && cmd != "Pause" && cmd != "Next" && cmd != "Previous")
+      return;
+    const QString name = mprisName();
+    if (name.isEmpty()) {
+      fprintf(stderr, "[cover] no media player of Myoni's on the bus\n");
+      return;
+    }
+    QDBusMessage m = QDBusMessage::createMethodCall(name, "/org/mpris/MediaPlayer2",
+                                                    "org.mpris.MediaPlayer2.Player", cmd);
+    QDBusConnection::sessionBus().asyncCall(m);
+  } else if (op == "loc-start") {
+    locStart(o.value("high").toInt() != 0);
+  } else if (op == "loc-stop") {
+    locStop();
+  } else if (op == "notify") {
+    notify(o);
+  } else if (op == "notify-close") {
+    notifyClose(o.value("id").toInt());
+  }
+}
+
+}  // namespace sfos

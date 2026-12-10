@@ -1,7 +1,8 @@
 // sfoshelper -- Myoni's Sailfish side: a Qt process with no UI that does what
 // needs Qt or Sailfish D-Bus, so the Electron process stays free of Qt: the
-// keyboard bridge (kbd.cpp, from the CEF probe, engine commit bde08a9) and
-// downloads in Sailfish Transfers (xfer.cpp). Started by app/main/helper.js.
+// keyboard bridge (kbd.cpp, from the CEF probe, engine commit bde08a9),
+// downloads in Sailfish Transfers (xfer.cpp), and cover buttons, media
+// commands and location (sfos.cpp). Started by app/main/helper.js.
 // MYONI_KBD=0 leaves the keyboard out.
 //
 // stdin, one JSON object per line, from Myoni's main process:
@@ -18,6 +19,7 @@
 // field had it. Word prediction follows MYONI_KBD_PREDICT=1.
 
 #include "kbd.h"
+#include "sfos.h"
 #include "xfer.h"
 
 #include <QCoreApplication>
@@ -72,6 +74,8 @@ static void handle(const QByteArray& line) {
     kbd::blur();
   } else if (op.startsWith("xfer-")) {
     xfer::handle(op, o);
+  } else if (op == "mpris" || op.startsWith("loc-") || op.startsWith("notify")) {
+    sfos::handle(op, o);
   }
 }
 
@@ -110,6 +114,7 @@ int main(int argc, char* argv[]) {
   if (useKbd)
     kbd::start(std::move(s), predict);
   xfer::start(put);
+  sfos::start(put);
 
   QByteArray buf;
   QSocketNotifier in(STDIN_FILENO, QSocketNotifier::Read);

@@ -33,6 +33,7 @@ class Kbd {
     this.target = null;
     this.counts = { commits: 0, chars: 0, preedits: 0, keys: 0 };
     this.onXfer = null;
+    this.onOther = null;  // the helper's other events (cover, loc, notify)
   }
 
   start() {
@@ -151,6 +152,11 @@ class Kbd {
     if (typeof ev.ev === 'string' && ev.ev.startsWith('xfer-')) {
       if (this.onXfer)
         this.onXfer(ev);
+      return;
+    }
+    if (!['commit', 'preedit', 'key', 'closed'].includes(ev.ev)) {
+      if (this.onOther)
+        this.onOther(ev);
       return;
     }
     const t = this.live();

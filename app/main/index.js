@@ -14,6 +14,10 @@
 //   downloads.js  downloads, Sailfish Transfers, resuming
 //   tabs.js       tabs and session restore
 //   kbd.js        the Sailfish keyboard, and the sfoshelper process
+//   lipstick.js   the cover, cover buttons, links for other apps
+//   geo.js        location for pages (Qt Positioning via sfoshelper)
+//   notify.js     web notifications in lipstick
+//   files.js      the file picker for uploads; consent.js cookie pop-ups
 //
 // (M0 had an iOS-style bar floating over the page; content ending under it,
 // app-like pages and the folding cost more than they gave, so it went.)
@@ -31,6 +35,11 @@ const { Downloads } = require('./downloads');
 const { Theme } = require('./theme');
 const { Consent } = require('./consent');
 const { Files } = require('./files');
+const { Lipstick } = require('./lipstick');
+const { Geo } = require('./geo');
+const { Notify } = require('./notify');
+const { Reader } = require('./reader');
+const { WebApps, keyOf } = require('./webapps');
 
 // Search engines the settings offer (%s = the words).
 const SEARCH = [
@@ -43,6 +52,16 @@ const SEARCH = [
 ];
 
 app.setName('myoni');
+// A web app from the App Grid (myoni-app.sh, main/webapps.js): its own
+// profile, its page only, one copy running.
+if (cfg.app) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'myoni-apps', keyOf(cfg.app)));
+  cfg.url = cfg.app;
+  if (!app.requestSingleInstanceLock()) {
+    process.stderr.write('[myoni] this web app runs already: raising it\n');
+    app.exit(0);
+  }
+}
 const store = new Store(app.getPath('userData'));
 const theme = new Theme(cfg.zoom);
 seedDefaultZoom(app.getPath('userData'), cfg.zoom);
@@ -135,6 +154,45 @@ const perms = new Perms({
   cancel: (id) => uiSend('prompt-gone', id),
 });
 const downloads = new Downloads({ store, helper: kbd, toast: (t) => toast(t), changed: () => uiSend('downloads') });
+const geo = new Geo({ helper: kbd, perms, tabOf });
+let lipstick = null;  // with the tabs (createWindow)
+const notify = new Notify({
+  helper: kbd, perms, tabOf,
+  focus: (t) => { if (tabs && tabs.tabs.includes(t)) tabs.activate(t); },
+  raise: () => { if (lipstick) lipstick.raise(); },
+});
+kbd.onOther = (ev) => {
+  if (ev.ev === 'loc' || ev.ev === 'loc-error')
+    geo.event(ev);
+  else if (ev.ev === 'notify-click' || ev.ev === 'notify-closed')
+    notify.event(ev);
+  else if (lipstick)
+    lipstick.event(ev);
+};
+
+const reader = new Reader({
+  zoom: cfg.zoom,
+  look: () => ({ dark: nativeTheme.shouldUseDarkColors, hl: theme.colors.highlightColor }),
+  changed: () => pushState(),
+  open: (url) => { if (tabs) tabs.create({ url, priv: !!(reader.tab && reader.tab.priv) }); },
+});
+const webApps = new WebApps({
+  render: (spec) => renderCover(spec),
+  launcher: path.join(path.dirname(process.execPath), 'myoni-app.sh'),
+});
+
+// The cover's picture, drawn by the bar's page (ui/cover.js): spec in, a PNG
+// data URL out (null if the bar doesn't answer).
+const coverDraws = new Map();
+let coverSeq = 0;
+function renderCover(spec) {
+  return new Promise((resolve) => {
+    const id = ++coverSeq;
+    coverDraws.set(id, resolve);
+    setTimeout(() => { if (coverDraws.delete(id)) resolve(null); }, 5000);
+    uiSend('cover', Object.assign({ id }, spec));
+  });
+}
 const L = {
   full: false,       // the bar covers the window (editor, menu, tab grid)
   fullscreen: false, // a page is in HTML fullscreen (video)
@@ -188,6 +246,7 @@ function endTurn() {
 theme.on('changed', () => {
   applyPageColors();  // the ambience may have turned light or dark
   uiSend('theme', themeForUi());
+  reader.restyle();
   L.placed = '';
   layout();
 });
@@ -210,6 +269,7 @@ function layout() {
   const barH = Math.min(H, Math.round(barCss() * cfg.zoom));
   const pageH = L.fullscreen ? H : Math.max(1, H - barH);
   tabs.active.view.setBounds({ x: 0, y: 0, width: W, height: pageH });
+  reader.setBounds({ x: 0, y: 0, width: W, height: pageH });
   if (L.fullscreen) {
     if (L.turnShown) {
       const z = cfg.zoom, s = Math.round(TURN_CSS * z), m = Math.round(TURN_MARGIN * z);
@@ -261,9 +321,11 @@ function pageNav(t) {
 
 // Back: the tab's history, else from a tab a link opened to the opener.
 function canBack(t) {
-  return !!t && !t.wc.isDestroyed() && (t.wc.navigationHistory.canGoBack() || !!tabs.openerOf(t));
+  return !!t && !t.wc.isDestroyed() && (reader.isOpen(t) || t.wc.navigationHistory.canGoBack() || !!tabs.openerOf(t));
 }
 function goBack(t) {
+  if (reader.isOpen(t))
+    return reader.close();  // Back from the reader view: the page
   const h = t.wc.navigationHistory;
   if (h.canGoBack())
     h.goBack();
@@ -300,11 +362,13 @@ function pushState() {
         canFwd: !!(h && h.canGoForward()),
         priv: t.priv,
         desktop: t.desktop,
+        reader: reader.isOpen(t),
         theme: t.theme,
         bookmarked: !t.priv && /^https?:/i.test(t.url) && store.bookmarked(t.url),
         blocked: privacy.on() ? privacy.blockedOn(t.wc) : -1,
       },
       fullscreen: L.fullscreen,
+      app: !!cfg.app,
     });
   });
 }
@@ -334,6 +398,7 @@ function applyPageColors() {
   const src = want === 'light' || want === 'dark' ? want : theme.light ? 'light' : 'dark';
   if (nativeTheme.themeSource !== src) {
     nativeTheme.themeSource = src;
+    reader.restyle();
     log(`page colours: ${src}${want === 'ambience' ? ' (ambience)' : ''}${store.settings.darkenAll ? ', all pages darkened' : ''}`);
   }
 }
@@ -612,6 +677,15 @@ function setupIpc() {
         break;
     }
   });
+  ipcMain.on('bar:cover', (e, d) => {
+    if (!fromBar(e) || !d)
+      return;
+    const done = coverDraws.get(d.id | 0);
+    if (done) {
+      coverDraws.delete(d.id | 0);
+      done(typeof d.png === 'string' && d.png.length < 8e6 ? d.png : null);
+    }
+  });
   ipcMain.on('bar:menu', (e, d) => {
     const t = tabs.active;
     if (!fromBar(e) || !t || !d)
@@ -628,8 +702,27 @@ function setupIpc() {
       case 'quit':
         app.quit();
         break;
+      case 'reader':
+        if (reader.isOpen(t)) {
+          reader.close();
+        } else {
+          reader.open(t, win, t.view.getBounds(), [bar]).then((ok) => {
+            if (!ok)
+              toast('No article found on this page');
+          });
+        }
+        break;
+      case 'webapp':
+        if (t.priv || !/^https?:/.test(t.url))
+          break;
+        webApps.add(t).then((r) => toast(`${r.name} added to the App Grid`), (err) => {
+          log(`web app not added: ${err.message}`);
+          toast('Could not add to the App Grid');
+        });
+        break;
     }
   });
+  ipcMain.on('reader:link', (e, url) => reader.link(e, url));
   ipcMain.on('bar:kbd', (e, d) => {
     if (!fromBar(e) || !d || typeof d !== 'object' || Array.isArray(d.vp))
       return;
@@ -692,9 +785,21 @@ function createWindow() {
   bwc.loadFile(path.join(__dirname, '..', 'ui', 'bar.html'));
 
   tabs = new TabManager(app.getPath('userData'));
+  lipstick = new Lipstick({ helper: kbd, tabs, render: renderCover });
+  tabs.outsideTest = (url) => lipstick.outside(url);
+  lipstick.start();
+  tabs.on('outside', (t, url) => {
+    if (t !== tabs.active)
+      return;  // only the shown page may open other apps
+    if (lipstick.open(url))
+      toast('Opening in another app');
+  });
+  tabs.on('media', (t, playing) => lipstick.media(t, playing));
+  win.on('blur', () => lipstick.schedule(300, true));  // the switcher: a fresh picture
   tabs.on('session', (s) => setupSession(s, { priv: true }));
   tabs.on('changed', () => pushState());
   tabs.on('activated', (t, old) => {
+    reader.close();
     if (old) {
       kbd.forget(old.wc, 'tab switch');
       if (!old.wc.isDestroyed())
@@ -706,9 +811,16 @@ function createWindow() {
     layout();
     t.wc.focus();
     perms.tabShown(t);
+    lipstick.pageChanged();
   });
   tabs.on('closing', (t) => {
+    if (reader.isOpen(t))
+      reader.close();
     files.tabGone(t.wc);
+    geo.dropWc(t.wc);
+    notify.dropWc(t.wc);
+    lipstick.tabGone(t);
+    lipstick.pageChanged();
     kbd.forget(t.wc, 'tab closed');
     perms.dropTab(t, 'tab closed');
     win.contentView.removeChildView(t.view);
@@ -718,7 +830,11 @@ function createWindow() {
     pushState();
   });
   tabs.on('navigating', (t) => {
+    if (reader.isOpen(t))
+      reader.close();
     files.tabGone(t.wc);
+    geo.dropWc(t.wc);
+    lipstick.tabGone(t);
     kbd.forget(t.wc, 'navigation');
     perms.dropTab(t, 'page left');
   });
@@ -732,6 +848,8 @@ function createWindow() {
       store.visit(t.url, t.title);
   });
   tabs.on('titled', (t) => {
+    if (t === tabs.active)
+      lipstick.pageChanged();
     if (!t.priv)
       store.title(t.url, t.title);
   });
@@ -743,6 +861,8 @@ function createWindow() {
     if (t !== tabs.active)
       return;
     L.fullscreen = on;
+    if (on)
+      reader.close();
     log(`fullscreen ${on ? 'on' : 'off'}`);
     endTurn();
     layout();
@@ -780,6 +900,8 @@ app.on('before-quit', (e) => {
   quitting = true;
   e.preventDefault();
   theme.stop();
+  if (lipstick)
+    lipstick.stop();
   if (tabs)
     tabs.saveNow();
   const s = session.defaultSession;
@@ -797,6 +919,8 @@ app.on('before-quit', (e) => {
 });
 
 app.on('window-all-closed', () => app.quit());
+// A web app's icon tapped again while it runs: its window comes up.
+app.on('second-instance', () => { if (lipstick) lipstick.raise(); });
 app.on('child-process-gone', (e, d) =>
   log(`child process gone: type=${d.type} reason=${d.reason} exitCode=${d.exitCode}`));
 
@@ -813,6 +937,8 @@ app.whenReady().then(() => {
   applyPageColors();
   setupSession(session.defaultSession);
   setupIpc();
+  geo.attach();
+  notify.attach();
   kbd.start();
   createWindow();
   if (cfg.stats) {

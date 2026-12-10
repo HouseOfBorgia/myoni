@@ -39,6 +39,8 @@ PAT="$D/myon[i] "   # Myoni and its subprocesses, not this script
 # swap-ahead (Chromium's swap does not wait for the GPU; arm nsa leaves it out).
 PRE="$D/libcrashtrace.so $D/libgtkhide.so"
 SA="$D/libswapahead.so"
+# the cover in the app switcher (needs swap-ahead's window; MYONI_COVER=0 off)
+[ -f "$D/libmyonicover.so" ] && PRE="$PRE $D/libmyonicover.so"
 ARM="${1:-std}"
 [ "$(id -u)" = 0 ] && { echo "Run as defaultuser, not root (exit devel-su first)."; exit 1; }
 mkdir -p "$D/logs"
@@ -91,10 +93,29 @@ done
 
 # Every 10 s: CPU ticks (100/s) and RSS of each process, by type.
 # Once at 20 s: is each process sandboxed (own pid/user namespace, seccomp)?
+# Media controls: the MPRIS players on the session bus (what the lock screen
+# reads), and the state of Chromium's, logged when it changes.
+mpris_get() {   # name property
+  dbus-send --session --print-reply --dest="$1" /org/mpris/MediaPlayer2 org.freedesktop.DBus.Properties.Get \
+    string:org.mpris.MediaPlayer2${3:+.$3} string:"$2" 2>/dev/null | sed -n 's/.*variant *//p' | head -1 | tr -d '"' | sed 's/^[a-z0-9]* //'
+}
 sample() {
-  t=0; me=$(readlink /proc/self/ns/user)
+  t=0; me=$(readlink /proc/self/ns/user); lastmp=""
+  command -v dbus-send >/dev/null 2>&1 || echo "[mpris] dbus-send missing: players not checked"
   while sleep 10; do
     t=$((t + 10))
+    if command -v dbus-send >/dev/null 2>&1; then
+      mp=$(dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null |
+        grep -o 'org\.mpris\.MediaPlayer2\.[^"]*' | tr '\n' ' ')
+      st=""
+      for n in $mp; do
+        case $n in *chromium*|*myoni*)
+          st="$st ${n#org.mpris.MediaPlayer2.}: id=$(mpris_get "$n" Identity) status=$(mpris_get "$n" PlaybackStatus Player) control=$(mpris_get "$n" CanControl Player) play=$(mpris_get "$n" CanPlay Player) pause=$(mpris_get "$n" CanPause Player)" ;;
+        esac
+      done
+      line="players: ${mp:-none};${st:- no Myoni player}"
+      [ "$line" != "$lastmp" ] && echo "[mpris] t=$t $line" && lastmp=$line
+    fi
     for p in $(pgrep -f "$PAT"); do
       ty=$(tr '\000' ' ' < /proc/$p/cmdline 2>/dev/null | grep -o -- '--type=[a-z-]*' | head -1)
       ty=${ty#--type=}; ty=${ty:-browser}
@@ -124,6 +145,9 @@ fast() {
       */lipstick|lipstick) p=${c%/cmdline}; echo "${p#/proc/}"; break ;; esac; done)
   if [ -n "$lp" ]; then
     echo "[lip] lipstick pid $lp ($(cat "/proc/$lp/comm" 2>/dev/null)), schedstat $([ -r "/proc/$lp/schedstat" ] && echo readable || echo NOT readable)"
+    # the lock screen's media controls see the players on lipstick's bus
+    lb=$(tr '\0' '\n' < "/proc/$lp/environ" 2>/dev/null | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p')
+    echo "[mpris] session bus: lipstick ${lb:-(environ not readable)}, Myoni $DBUS_SESSION_BUS_ADDRESS"
   else
     echo "[lip] lipstick not found (pgrep -x, /proc/*/comm, /proc/*/cmdline)"
   fi
@@ -210,6 +234,22 @@ report() {
     grep '^\[media\]\|^\[scroll\]' "$L" | awk '
       { k = $0; gsub(/@[0-9.]+ /, "", k); gsub(/t=[0-9.]+ /, "", k); gsub(/frames=[0-9]+ dropped=[0-9]+/, "", k)
         if (k != last || ++n % 15 == 0) { print; n = 0 } last = k }' | cut -c1-400 | head -40
+  fi
+  if grep -q '^\[mpris\]' "$L"; then
+    echo "-- media controls (MPRIS players on the session bus, as the lock screen sees them; 10 s samples)"
+    grep '^\[mpris\]' "$L" | cut -c1-400 | head -12
+    # lipstick's MPRIS library (Amber) logs players it could not read
+    if command -v journalctl >/dev/null 2>&1; then
+      j=$(journalctl -b --since "-$(( $(date +%s) - ${RUN0:-$(date +%s)} + 5 ))s" 2>/dev/null | grep -i -E 'mpris|amber' | grep -v myoni.sh | tail -8)
+      echo "journal (mpris/amber lines this run): ${j:-none readable}"
+    fi
+  fi
+  # M2: the cover (libmyonicover.so, main/lipstick.js), links for other
+  # apps, location, notifications, reader view, web apps
+  if grep -q -E '^\[(cover|loc|notify)\]|\] t=[0-9.]+ (cover:|opened in another app|location|notification|reader view|web app)' "$L"; then
+    echo "-- Sailfish integration (cover, links, location, notifications, reader, web apps)"
+    grep -E '^\[(cover|loc|notify)\]|\] t=[0-9.]+ (cover:|opened in another app|could not open|location|notification|reader|web app)' "$L" \
+      | sed 's/^\[myoni\] //' | cut -c1-200 | awk '{ k = $0; sub(/^t=[0-9.]+ /, "", k); if (!(k in s)) { s[k] = 1; print } }' | head -24
   fi
   if grep -q 'theme:' "$L"; then
     echo "-- Sailfish theme as Myoni read it (dconf; sizes and colours of the bar)"
@@ -396,6 +436,7 @@ report() {
 
 pkill -f "$PAT" 2>/dev/null; sleep 1
 : > "$L"
+RUN0=$(date +%s)
 echo "[run] arm=$ARM url=${MYONI_URL:-(session)} flags=$GFX $FLAGS" >> "$L"
 [ -n "$PIN" ] && echo "[run] pinned: $PIN" >> "$L"
 [ -n "$NICE" ] && echo "[run] priority: $NICE" >> "$L"

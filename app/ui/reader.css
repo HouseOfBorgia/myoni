@@ -1,0 +1,121 @@
+/* reader.css -- the reader view: the article in the ambience's highlight
+   colour and Silica's font, on the page colours' background (light or
+   dark). Sizes in CSS px; the view is zoomed like the pages. */
+
+:root {
+  --bg: #121417;
+  --fg: #eceff2;
+  --dim: rgba(236, 239, 242, 0.62);
+  --hl: #6fcfff;
+  --rule: rgba(236, 239, 242, 0.16);
+  --size: 19px;
+  color-scheme: dark;
+}
+:root.light {
+  --bg: #fbfaf7;
+  --fg: #1d1f22;
+  --dim: rgba(29, 31, 34, 0.62);
+  --rule: rgba(29, 31, 34, 0.16);
+  color-scheme: light;
+}
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--size)/1.6 "Sail Sans Pro Light", "Source Sans Pro", sans-serif;
+  -webkit-text-size-adjust: none;
+}
+body {
+  margin: 0;
+  padding: 18px 18px 64px;
+  overflow-wrap: break-word;
+}
+article {
+  max-width: 40em;
+  margin: 0 auto;
+}
+.site {
+  margin: 0 0 6px;
+  color: var(--hl);
+  font-size: 0.8em;
+}
+h1 {
+  margin: 0 0 8px;
+  font-size: 1.55em;
+  line-height: 1.2;
+  font-family: "Sail Sans Pro ExtraLight", "Sail Sans Pro Light", "Source Sans Pro", sans-serif;
+  font-weight: normal;
+}
+.byline {
+  margin: 0 0 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--dim);
+  font-size: 0.82em;
+}
+.byline:empty {
+  padding: 0;
+}
+.body h1, .body h2, .body h3, .body h4 {
+  line-height: 1.25;
+  font-weight: 600;
+  margin: 1.4em 0 0.5em;
+}
+.body h2 { font-size: 1.25em; }
+.body h3 { font-size: 1.1em; }
+.body h1 { font-size: 1.35em; }
+.body p {
+  margin: 0 0 1em;
+}
+.body a {
+  color: var(--hl);
+  text-decoration: none;
+}
+.body img, .body video, .body picture, .body svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.8em auto;
+  border-radius: 4px;
+}
+.body figure {
+  margin: 1em 0;
+}
+.body figcaption {
+  color: var(--dim);
+  font-size: 0.82em;
+  line-height: 1.4;
+}
+.body blockquote {
+  margin: 1em 0;
+  padding: 0 0 0 14px;
+  border-left: 3px solid var(--hl);
+  color: var(--dim);
+}
+.body pre, .body code {
+  font-family: monospace;
+  font-size: 0.85em;
+}
+.body pre {
+  overflow-x: auto;
+  padding: 10px;
+  background: var(--rule);
+  border-radius: 4px;
+}
+.body table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.88em;
+}
+.body td, .body th {
+  border: 1px solid var(--rule);
+  padding: 4px 6px;
+}
+.body hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+.body ul, .body ol {
+  padding-left: 1.3em;
+}

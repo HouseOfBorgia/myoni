@@ -26,6 +26,7 @@ function envb(k, d) {
 // Settings for this run. tools/myoni.sh sets them from its arms.
 const cfg = {
   url: env('MYONI_URL', ''),                       // open only this (no session restore)
+  app: env('MYONI_APP', ''),                       // a web app's address (myoni-app.sh)
   zoom: Math.min(5, Math.max(0.25, parseFloat(env('MYONI_ZOOM', '2.5')) || 2.5)),
   stats: envb('MYONI_STATS', false),               // page frame timing ([raf] lines)
   kbd: envb('MYONI_KBD', true),

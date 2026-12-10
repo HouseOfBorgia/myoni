@@ -9,6 +9,8 @@
 #   - sfoshelper, the Sailfish side (keyboard bridge, Transfers) (sfoshelper/);
 #   - libcrashtrace.so, preloaded to print a stack on a crash (preload/);
 #   - libgtkhide.so, preloaded so Chromium never loads GTK (preload/);
+#   - libmyonicover.so, preloaded: Myoni's cover in the app switcher, with
+#     cover buttons (preload/cover.c; needs libswapahead.so's window);
 #   - libswapahead.so, preloaded (arm nsa leaves it out): swaps stop waiting
 #     for the GPU, a helper thread hands the frame to lipstick (preload/).
 # Copied from the Electron probe (baltic-engine commit bde08a9, baltic/eprobe
@@ -20,7 +22,7 @@ if(NOT STUBS_DIR)
   message(FATAL_ERROR "pass -DSTUBS_DIR=<gen-stubs output>")
 endif()
 
-find_package(Qt5 REQUIRED COMPONENTS Core DBus)
+find_package(Qt5 REQUIRED COMPONENTS Core DBus Positioning)
 
 file(STRINGS "${STUBS_DIR}/stubs.list" STUB_SONAMES)
 foreach(soname IN LISTS STUB_SONAMES)
@@ -58,7 +60,12 @@ set_target_properties(swapahead PROPERTIES NO_SONAME TRUE)
 target_compile_options(swapahead PRIVATE -O2 -Wall)
 target_link_libraries(swapahead PRIVATE dl pthread)
 
-add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp sfoshelper/xfer.cpp)
+add_library(myonicover SHARED preload/cover.c)
+set_target_properties(myonicover PROPERTIES NO_SONAME TRUE)
+target_compile_options(myonicover PRIVATE -O2 -Wall)
+target_link_libraries(myonicover PRIVATE dl pthread)
+
+add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp sfoshelper/xfer.cpp sfoshelper/sfos.cpp)
 target_compile_options(sfoshelper PRIVATE -std=c++17 -fPIC -O2 -Wall)
 target_compile_definitions(sfoshelper PRIVATE QT_NO_KEYWORDS)
-target_link_libraries(sfoshelper PRIVATE Qt5::DBus Qt5::Core pthread)
+target_link_libraries(sfoshelper PRIVATE Qt5::DBus Qt5::Positioning Qt5::Core pthread)

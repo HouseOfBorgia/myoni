@@ -95,7 +95,9 @@ class Tab {
       // window.open and target=_blank: a new tab, at most one per second per
       // tab (Electron has no popup blocker of its own).
       const now = Date.now();
-      if (WEB.test(d.url) && now - (this.lastOpen || 0) > 1000) {
+      if (this.mgr.emitOutside(this, d.url)) {
+        /* another app's link (mailto:, tel:, ...) */
+      } else if (WEB.test(d.url) && now - (this.lastOpen || 0) > 1000) {
         this.lastOpen = now;
         const bg = d.disposition === 'background-tab';
         setImmediate(() => this.mgr.create({ url: d.url, priv: this.priv, background: bg, opener: this }));
@@ -107,7 +109,8 @@ class Tab {
     wc.on('will-navigate', (e) => {
       if (!WEB.test(e.url)) {
         e.preventDefault();
-        log(`navigation to a non-web address refused: ${String(e.url).slice(0, 60)}`);
+        if (!this.mgr.emitOutside(this, e.url))
+          log(`navigation to a non-web address refused: ${String(e.url).slice(0, 60)}`);
       }
     });
     wc.on('did-start-navigation', (e) => {
@@ -173,8 +176,14 @@ class Tab {
     });
     wc.on('enter-html-full-screen', () => this.mgr.emit('fullscreen', this, true));
     wc.on('leave-html-full-screen', () => this.mgr.emit('fullscreen', this, false));
-    wc.on('media-started-playing', () => log(`media started playing tab=${this.id}`));
-    wc.on('media-paused', () => log(`media paused tab=${this.id}`));
+    wc.on('media-started-playing', () => {
+      log(`media started playing tab=${this.id}`);
+      this.mgr.emit('media', this, true);
+    });
+    wc.on('media-paused', () => {
+      log(`media paused tab=${this.id}`);
+      this.mgr.emit('media', this, false);
+    });
     wc.on('console-message', (e) => {
       if (cfg.verbose && typeof e.message === 'string')
         process.stderr.write(`[console] tab=${this.id} ${e.message.slice(0, 300)}\n`);
@@ -230,6 +239,19 @@ class TabManager extends EventEmitter {
     this.file = path.join(userData, 'session.json');
     this.saveTimer = null;
     this.privSession = null;
+  }
+
+  // A link for another app (mailto:, tel:, ...): true if it is one. The
+  // 'outside' listener decides (main/lipstick.js); at most one a second.
+  emitOutside(t, url) {
+    if (!this.outsideTest || !this.outsideTest(url))
+      return false;
+    const now = Date.now();
+    if (now - (this.lastOutside || 0) > 1000) {
+      this.lastOutside = now;
+      this.emit('outside', t, String(url));
+    }
+    return true;
   }
 
   privateSession() {

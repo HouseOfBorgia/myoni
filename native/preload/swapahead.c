@@ -412,6 +412,13 @@ static int args_from_va(const char* sig, union wl_argument* args, va_list ap) {
   return i;
 }
 
+/* Myoni's window surface and display (Chromium's connection), as hybris
+ * uses them: libmyonicover.so adds the cover's window properties there. */
+static void* g_main_surface;
+static void* g_main_display;
+void* myoni_main_surface(void) { return __atomic_load_n(&g_main_surface, __ATOMIC_ACQUIRE); }
+void* myoni_main_display(void) { return myoni_main_surface() ? g_main_display : NULL; }
+
 struct wl_proxy* wl_proxy_marshal_flags(struct wl_proxy* proxy, uint32_t opcode,
                                         const struct wl_interface* iface,
                                         uint32_t version, uint32_t flags, ...) {
@@ -430,6 +437,12 @@ struct wl_proxy* wl_proxy_marshal_flags(struct wl_proxy* proxy, uint32_t opcode,
   va_start(ap, flags);
   int na = args_from_va(pi->methods[opcode].signature, args, ap);
   va_end(ap);
+
+  /* the window surface hybris draws to, for libmyonicover.so */
+  if (!g_main_surface && opcode == ATTACH && !strcmp(pi->name, "wl_surface") && args[0].o) {
+    g_main_display = real_get_display ? real_get_display(proxy) : NULL;
+    __atomic_store_n(&g_main_surface, (void*)proxy, __ATOMIC_RELEASE);
+  }
 
   if (in_swap && !strcmp(pi->name, "wl_surface")) {
     int held = opcode == ATTACH || opcode == DAMAGE || opcode == DAMAGE_BUFFER ||

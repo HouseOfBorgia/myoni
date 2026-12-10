@@ -9,6 +9,7 @@
 import http from 'node:http';
 import { writeFileSync, readFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { sleep, launch, targets, connect, evalIn, stepper, tap, pinch } from './cdp.mjs';
 
 const [electron, appDir, out] = process.argv.slice(2);
@@ -81,6 +82,31 @@ const server = http.createServer((req, res) => {
       '<a id="nt" href="/n" target="_blank" style="display:inline-block;padding:10px">in a new tab</a></body>');
   if (u.pathname === '/n')
     return html('<title>New tab page</title><body style="font:18px sans-serif;padding:12px;height:1400px">opened by a link</body>');
+  // location allowed (a fixed position, MYONI_FAKE_LOC), a watch too
+  if (u.pathname === '/geo2')
+    return html('<title>Where2</title><body><p id=r>asking</p><script>' +
+      'navigator.geolocation.getCurrentPosition(p=>{r.textContent=[p.coords.latitude,p.coords.longitude,p.coords.accuracy,' +
+      'p instanceof GeolocationPosition,JSON.parse(JSON.stringify(p)).coords.latitude].join(" ")},e=>r.textContent="error "+e.code);' +
+      'navigator.geolocation.watchPosition(p=>{window.watched=(window.watched||0)+1})</script></body>');
+  if (u.pathname === '/note')
+    return html('<title>Note</title><body><script>window.events=[];Notification.requestPermission().then(p=>{window.perm=p;' +
+      'if(p==="granted"){const n=new Notification("Hello",{body:"from the test",tag:"t"});n.onshow=()=>events.push("show");' +
+      'n.addEventListener("error",()=>events.push("error"));window.isN=n instanceof Notification}})</script></body>');
+  if (u.pathname === '/mail')
+    return html('<title>Mail</title><body style="margin:0"><a id=m href="mailto:someone@example.org?subject=hi" ' +
+      'style="display:block;padding:30px;background:#ddd">mail</a></body>');
+  if (u.pathname === '/icon.svg') {
+    res.writeHead(200, { 'content-type': 'image/svg+xml' });
+    return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192"><rect width="192" height="192" fill="#2a7"/></svg>');
+  }
+  if (u.pathname === '/article') {
+    const para = (i) => `<p>Paragraph ${i} of the reader test. ` + 'The quick brown fox jumps over the lazy dog, again and again, so there is text enough. '.repeat(4) + '</p>';
+    return html('<title>Reader test article</title><link rel="icon" href="/icon.svg" sizes="192x192"><body>' +
+      '<nav><a href="/a">Home</a> <a href="/b">Other</a></nav><article><h1>Reader test headline</h1>' +
+      '<p class="byline">By Test Writer</p>' + [1, 2, 3, 4, 5, 6, 7, 8].map(para).join('') +
+      '<p><img src="/icon.svg" onerror="window.bad=1" alt="pic"> <a href="/b" onclick="window.bad=1">a link to Beta</a></p>' +
+      '<script>window.inArticle=1</script></article><footer>footer links</footer></body>');
+  }
   if (u.pathname === '/geo')
     return html('<title>Where</title><body style="font:18px sans-serif;padding:12px"><p id=r>asking</p><script>' +
       'navigator.geolocation.getCurrentPosition(()=>r.textContent="got",e=>r.textContent="error "+e.code)</script></body>');
@@ -117,7 +143,11 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const P = server.address().port;
 const base = `http://127.0.0.1:${P}`;
 
-const run = launch(electron, appDir, out, `${base}/a`, {}, 9334);
+// a fixed position for location; the cover's files under out/run
+const runDir = join(out, 'run');
+mkdirSync(runDir, { recursive: true });
+const run = launch(electron, appDir, out, `${base}/a`,
+  { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir }, 9334);
 const step = stepper(out);
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -396,6 +426,89 @@ try {
   await waitFor(async () => bar(`mode === 'panel' && panelKind === 'files'`), 5000);
   await bar(`$('paneldone').click(); true`);
   check('Back in the picker cancels', await waitFor(async () => evalIn(pageC, 'window.cancelled === true'), 3000));
+
+  // ---- location allowed (main/geo.js): the position reaches the page as
+  // Chromium's own objects, a watch gets it too. Another origin than /geo's.
+  const lbase = `http://localhost:${P}`;
+  await evalIn(pageC, `location.href = '${lbase}/geo2'`);
+  await waitFor(async () => bar(`mode === 'prompt'`), 5000);
+  await bar(`$('promptyes').click()`);
+  const where = await waitFor(async () => { const t = await evalIn(pageC, `document.getElementById('r') && document.getElementById('r').textContent`); return t && t !== 'asking' && t; }, 5000);
+  check('location reaches the page', where === '60.17 24.94 15 true 60.17', String(where));
+  check('a location watch gets positions', await waitFor(async () => evalIn(pageC, 'window.watched >= 1'), 3000));
+
+  // ---- notifications (main/notify.js): asked, then shown (to lipstick on the phone)
+  await evalIn(pageC, `location.href = '${lbase}/note'`);
+  await waitFor(async () => bar(`mode === 'prompt'`), 5000);
+  await bar(`$('promptyes').click()`);
+  const shown = await waitFor(async () => evalIn(pageC, `window.events && window.events.join(',')`), 4000);
+  check('a notification is shown', shown === 'show' && (await evalIn(pageC, 'window.isN === true')) &&
+    /notification from localhost/.test(run.log()), String(shown));
+
+  // ---- a mailto: link goes to another app (lipstick on the phone), the page stays
+  await evalIn(pageC, `location.href = '${base}/mail'`);
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Mail');
+  await tap(pageC, 60, 30);
+  check('a mailto: link is handed to another app', await waitFor(async () => /outside \(test\): mailto:someone@example\.org/.test(run.log()), 3000) &&
+    (await evalIn(pageC, 'document.title')) === 'Mail');
+
+  // ---- reader view (main/reader.js): the article alone, nothing of the page's that runs
+  await evalIn(pageC, `location.href = '${lbase}/article'`);
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Reader test article');
+  await sleep(300);
+  await menuItem('Reader view');
+  const readerT = await waitFor(async () => (await targets(run.port)).find((t) => t.url.endsWith('ui/reader.html')), 5000);
+  let readerOk = false, readerText = '';
+  if (readerT) {
+    const rc = connect(readerT.webSocketDebuggerUrl);
+    await rc.ready;
+    readerText = await waitFor(async () => evalIn(rc, `document.getElementById('title').textContent && [document.getElementById('title').textContent,
+      document.querySelectorAll('#body p').length, document.scripts.length, document.querySelectorAll('[onerror],[onclick]').length,
+      !!document.querySelector('#body a[href$="/b"]'), document.getElementById('body').textContent.includes('footer links')].join('|')`), 4000);
+    readerOk = /^Reader test (headline|article)\|(9|10)\|1\|0\|true\|false$/.test(String(readerText));
+    await step('reader', rc, barC);
+    rc.close();
+  }
+  check('reader view shows the article only', readerOk, String(readerText));
+  check('the bar knows the reader view is open', await bar('st.active.reader === true'));
+  await bar(`nav('back'); true`);
+  check('Back closes the reader view', await waitFor(async () => (await bar('st.active.reader === false')) &&
+    !(await targets(run.port)).some((t) => t.url.endsWith('ui/reader.html')), 3000) &&
+    (await evalIn(pageC, 'document.title')) === 'Reader test article');
+
+  // ---- Add to App Grid (main/webapps.js): an entry and a 256 px icon
+  await menuItem('Add to App Grid');
+  const appUrl = `${lbase}/article`;
+  const appKey = createHash('sha256').update(appUrl).digest('hex').slice(0, 12);
+  const entryFile = join(out, '.local', 'share', 'applications', `myoni-app-${appKey}.desktop`);
+  await waitFor(async () => existsSync(entryFile), 6000);
+  const entry = existsSync(entryFile) ? readFileSync(entryFile, 'utf8') : '';
+  const iconFile = (/^Icon=(.*)$/m.exec(entry) || [])[1] || '';
+  const png = iconFile && existsSync(iconFile) ? readFileSync(iconFile) : Buffer.alloc(0);
+  const pngSize = png.length > 24 ? `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'none';
+  check('Add to App Grid writes a launcher entry', /^Name=Reader test article$/m.test(entry) &&
+    entry.includes(`myoni-app.sh" "${appUrl}"`) && /X-Nemo-Application-Type=no-invoker/.test(entry), entry.split('\n').slice(0, 6).join(' / '));
+  check('the web app gets the site\'s icon, 256 px', pngSize === '256x256' && png.length > 500, `${pngSize}, ${png.length} bytes`);
+
+  // ---- the cover (main/lipstick.js): as libmyonicover.so would, say the
+  // bridge is ready and the size lipstick asks for; a picture comes
+  const coverDir = join(runDir, `myoni-cover-${run.child.pid}`);
+  writeFileSync(join(coverDir, 'size'), '200 320\n');
+  writeFileSync(join(coverDir, 'ready'), '1\n');
+  writeFileSync(join(coverDir, 'visible'), '1\n');
+  const coverBin = join(coverDir, 'cover.bin');
+  await waitFor(async () => existsSync(coverBin), 6000);
+  const cb = existsSync(coverBin) ? readFileSync(coverBin) : Buffer.alloc(0);
+  writeFileSync(join(out, 'cover.bin'), cb);  // a copy to look at (the folder goes at quit)
+  check('the cover picture is drawn at lipstick\'s size', cb.length === 12 + 200 * 320 * 4 && cb.toString('latin1', 0, 4) === 'MYCV' &&
+    cb.readInt32LE(4) === 200 && cb.readInt32LE(8) === 320, `${cb.length} bytes`);
+  // some text drawn (not all clear)
+  let lit = 0;
+  for (let i = 12 + 3; i < cb.length; i += 4)
+    if (cb[i] > 0)
+      lit++;
+  check('the cover shows the page', lit > 1000, `${lit} pixels drawn`);
+  check('no cover button without media', existsSync(join(coverDir, 'actions')) && readFileSync(join(coverDir, 'actions'), 'utf8') === '\n');
 
   // ---- a second download breaks; Myoni quits; after a restart it resumes
   await evalIn(pageC, `location.href = '/file2'`);

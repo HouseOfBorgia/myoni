@@ -135,18 +135,40 @@ doesn't expose it, so it would need our own Electron build later.
   - find in page, desktop site, private tabs, settings page
 - **M2, Sailfish integration:**
   - lock-screen media controls: Electron's own MPRIS works on the PC (identity "myoni",
-    metadata from navigator.mediaSession, Pause from D-Bus pauses); to check on lipstick;
-    DesktopEntry/icon comes with the M3 .desktop file
+    metadata from navigator.mediaSession, Pause from D-Bus pauses); WORKS on the phone's lock
+    screen (2026-12-10, no code needed).
+  - cover tile (M2 build, to test on the phone): libmyonicover.so (native/preload/cover.c,
+    preloaded) does what Silica does, learned from Silica's cover log and dbus-monitor
+    (2026-12-10): a second Wayland window of the same process (CATEGORY=cover, WINID=1, wl_shell,
+    shm picture), the app window's SAILFISH_COVER_WINDOW="__winref:1", and _APP_COVER_ACTION =
+    per button "<service>\ntrigger\n<n>\n<icon url>\n" then the last index. Lipstick calls
+    <service> trigger(int32) (path = service with / for .); sfoshelper owns
+    org.sailfishos.coveraction.org.myoni.pid<pid>.id1, accepts lipstick only, sends PlayPause to
+    Myoni's MPRIS player. The picture (main/lipstick.js, drawn by ui/cover.js): the page snapshot,
+    title, site; or what plays (artwork, title, artist); private tabs show nothing
+  - external links (mailto:, tel:, sms:, geo:, ...): qt_windowmanager.open_url on the cover
+    library's own lipstick connection (what Qt.openUrlExternally does; lipstick links
+    libcontentaction and picks the app for x-scheme-handler/<scheme>); no
+    org.sailfishos.fileservice on this release. Only from the shown tab, one a second
+  - notifications: Electron needs libnotify, which Sailfish lacks (Electron's were silently off).
+    The page's Notification is replaced (preload) and sent to lipstick by sfoshelper
+    (org.freedesktop.Notifications, x-nemo-preview hints); a tap = remote action to the
+    helper's cover object -> Myoni raised (qt_extended_surface.raise), its tab shown, click event.
+    Service-worker (push) notifications not covered
+  - location: navigator.geolocation answered by the preload (Chromium has no provider here);
+    Qt Positioning in sfoshelper, after the site's permission prompt; GPS only while a page
+    asks or watches (off 15 s after); https and same-origin frames only
+  - reader view: Mozilla Readability 0.6.0 (vendored) in an isolated world of the tab; the
+    article in its own sandboxed view (no page scripts: removed, CSP), ambience colours
+  - web apps: menu "Add to App Grid" writes ~/.local/share/applications/myoni-app-<key>.desktop
+    (Exec myoni-app.sh <url>, no-invoker, Sandboxing=Disabled while Myoni isn't jailed) and a
+    256 px icon from the site's manifest/apple-touch/favicon; each app its own profile
+    (~/.config/myoni-apps/<key>), window and cover; one copy running (a second tap raises it).
+    The bar stays (Back), without tabs or address editing
   - file uploads (M1.9, main/files.js): the preload catches file inputs (and showPicker),
     the bar shows Myoni's picker (Recent + Places: Downloads, Documents, Pictures, Camera,
     Screenshots, Videos, Music, memory cards = what sailjail can grant; real paths checked),
     files go back as bytes into File objects; 256 MB per pick
-  - web apps in the App Grid (`~/.local/share/applications/myoni-app-<key>.desktop`, a
-    bar-less window)
-  - external links via `org.sailfishos.fileservice`
-  - notifications: lipstick implements org.freedesktop.Notifications; to verify
-  - location via a geolocation shim fed by Qt Positioning
-  - reader view
 - **M3, packaging & hardening:**
   - RPM in the store layout (`/usr/share/myoni/...`, private libs, filtered Requires,
     `/usr/bin/myoni`)

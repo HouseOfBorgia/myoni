@@ -5,10 +5,11 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
-const SEND = new Set(['nav', 'tab', 'size', 'menu', 'kbd', 'do']);
+const SEND = new Set(['nav', 'tab', 'size', 'menu', 'kbd', 'do', 'cover']);
 const INVOKE = new Set(['tabs', 'get']);
 const EVENTS = new Set(['state', 'toast', 'open', 'kbd-apply', 'kbd-closed', 'prompt', 'prompt-gone',
-                        'downloads', 'found', 'theme', 'place', 'turn', 'files', 'files-gone']);
+                        'downloads', 'found', 'theme', 'place', 'turn', 'files', 'files-gone',
+                        'cover']);
 
 contextBridge.exposeInMainWorld('myoni', {
   send(ch, data) {

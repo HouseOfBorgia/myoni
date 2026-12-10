@@ -42,6 +42,8 @@ const ICONS = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2L18 18M6 18l1.8-1.8M16.2 7.8L18 6"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
   dn: '<path d="M6 9l6 6 6-6"/>',
+  reader: '<path d="M5 6.5h14M5 10.5h14M5 14.5h14M5 18.5h8.5"/>',
+  grid: '<rect x="5" y="5" width="5.5" height="5.5" rx="1.2"/><rect x="13.5" y="5" width="5.5" height="5.5" rx="1.2"/><rect x="5" y="13.5" width="5.5" height="5.5" rx="1.2"/><path d="M16.25 13.5v5.5M13.5 16.25h5.5"/>',
   globe: '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2.5 2.5 2.5 12.5 0 15M12 4.5c-2.5 2.5-2.5 12.5 0 15"/>',
 };
 
@@ -169,6 +171,7 @@ function render() {
     mode === 'find' ? 'finding' : '',
     a && a.priv ? 'priv' : '',
     a && a.loading ? 'loading' : '',
+    st && st.app ? 'app' : '',
   ].filter(Boolean).join(' ');
   if (!a)
     return;
@@ -219,7 +222,7 @@ $('menubtn').addEventListener('click', () => {
     setMode('menu');
   }
 });
-$('site').addEventListener('click', openEditor);
+$('site').addEventListener('click', () => { if (!(st && st.app)) openEditor(); });
 $('backdrop').addEventListener('click', () => setMode('bar'));
 
 // Swipes along the bar: left/right for the next/previous tab, up for the grid.
@@ -383,13 +386,21 @@ $('cancel').addEventListener('click', () => setMode('bar'));
 function menuGroups() {
   const a = st.active;
   const web = !!a.host;
+  const page = [
+    { icon: 'reader', label: a.reader ? 'Close reader view' : 'Reader view', on: web || a.reader,
+      go: () => api.send('menu', { a: 'reader' }) },
+    { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
+      on: web, go: () => api.send('menu', { a: 'desktop' }) },
+    { icon: 'find', label: 'Find in page', on: web, go: openFind },
+    { icon: 'copy', label: 'Copy link', on: web, go: () => api.send('menu', { a: 'copy' }) },
+  ];
+  // a web app (App Grid): its page, and Quit
+  if (st.app)
+    return [page, [{ icon: 'power', label: 'Quit', go: () => api.send('menu', { a: 'quit' }) }]];
+  page.push({ icon: 'grid', label: 'Add to App Grid', on: web && !a.priv,
+              go: () => api.send('menu', { a: 'webapp' }) });
   return [
-    [
-      { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
-        on: web, go: () => api.send('menu', { a: 'desktop' }) },
-      { icon: 'find', label: 'Find in page', on: web, go: openFind },
-      { icon: 'copy', label: 'Copy link', on: web, go: () => api.send('menu', { a: 'copy' }) },
-    ],
+    page,
     [
       { icon: 'mask', label: 'Private tab', go: () => api.send('tab', { a: 'newPrivate' }) },
     ],
@@ -405,6 +416,8 @@ function menuGroups() {
 function menuFooter() {
   const a = st.active;
   const web = !!a.host;
+  if (st.app)
+    return [{ icon: 'forward', label: 'Forward', on: a.canFwd, go: () => nav('forward') }];
   return [
     { icon: 'newtab', label: 'New tab', go: () => api.send('tab', { a: 'new' }) },
     { icon: 'closetab', label: 'Close tab', go: () => api.send('tab', { a: 'close' }) },

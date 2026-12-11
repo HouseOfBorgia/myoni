@@ -219,6 +219,22 @@ void handle(const QString& op, const QJsonObject& o) {
     QDBusMessage m = QDBusMessage::createMethodCall(name, "/org/mpris/MediaPlayer2",
                                                     "org.mpris.MediaPlayer2.Player", cmd);
     QDBusConnection::sessionBus().asyncCall(m);
+  } else if (op == "raise") {
+    // What invoker --single-instance does, with Myoni's real program name:
+    // lipstick raises the window of the process running that binary.
+    // (invoker sends /bin/sh, the App Grid entry's program, so it misses.)
+    QDBusMessage m = QDBusMessage::createMethodCall("org.nemomobile.lipstick", "/WindowModel",
+                                                    "local.Lipstick.WindowModel", "launchProcess");
+    m << o.value("binary").toString();
+    QDBusPendingCallWatcher* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m));
+    QObject::connect(w, &QDBusPendingCallWatcher::finished, [](QDBusPendingCallWatcher* c) {
+      QDBusPendingReply<> r = *c;
+      if (r.isError())
+        fprintf(stderr, "[sfos] lipstick launchProcess: %s\n", qPrintable(r.error().message()));
+      else
+        fprintf(stderr, "[sfos] lipstick asked to raise Myoni\n");
+      c->deleteLater();
+    });
   } else if (op == "loc-start") {
     locStart(o.value("high").toInt() != 0);
   } else if (op == "loc-stop") {

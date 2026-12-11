@@ -975,7 +975,15 @@ app.on('before-quit', (e) => {
 
 app.on('window-all-closed', () => app.quit());
 // A web app's icon tapped again while it runs: its window comes up.
-app.on('second-instance', () => { if (lipstick) lipstick.raise(); });
+// A second start (the App Grid icon again) hands over here: ask lipstick
+// to raise the window, both through the window itself and over D-Bus by
+// program name (what invoker's single-instance does, with our real binary).
+app.on('second-instance', () => {
+  log('started again: raising Myoni');
+  if (lipstick)
+    lipstick.raise();
+  kbd.send({ op: 'raise', binary: process.execPath });
+});
 app.on('child-process-gone', (e, d) =>
   log(`child process gone: type=${d.type} reason=${d.reason} exitCode=${d.exitCode}`));
 

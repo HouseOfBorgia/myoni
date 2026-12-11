@@ -74,7 +74,7 @@ static void handle(const QByteArray& line) {
     kbd::blur();
   } else if (op.startsWith("xfer-")) {
     xfer::handle(op, o);
-  } else if (op == "mpris" || op.startsWith("loc-") || op.startsWith("notify")) {
+  } else if (op == "mpris" || op == "raise" || op.startsWith("loc-") || op.startsWith("notify")) {
     sfos::handle(op, o);
   }
 }

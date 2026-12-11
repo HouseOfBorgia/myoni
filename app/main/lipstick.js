@@ -37,6 +37,7 @@ class Lipstick {
     this.tabs = opts.tabs;
     this.render = opts.render;
     this.background = opts.background || (() => {});
+    this.close = opts.close || (() => {});
     this.appVisible = null;
     const rt = process.env.XDG_RUNTIME_DIR || '/tmp';
     this.dir = path.join(rt, `myoni-cover-${process.pid}`);
@@ -79,7 +80,7 @@ class Lipstick {
       return;
     }
     for (const n of names)
-      if (/^(ready|size|visible|app-visible|actions|cover\.bin|raise|open-\d+)(\.tmp)?$/.test(n))
+      if (/^(ready|size|visible|app-visible|close|actions|cover\.bin|raise|open-\d+)(\.tmp)?$/.test(n))
         try { fs.unlinkSync(path.join(this.dir, n)); } catch (e) { /* gone */ }
     try { fs.rmdirSync(this.dir); } catch (e) { /* not empty or gone */ }
   }
@@ -122,6 +123,9 @@ class Lipstick {
           this.schedule(0);
         }
       }
+    } else if (name === 'close' && this.read('close') === '1') {
+      log('lipstick closes Myoni');
+      this.close();
     } else if (name === 'app-visible') {
       // QWindow visibility: 0 hidden, 3 minimized = in the background
       const v = parseInt(this.read('app-visible') || '', 10);

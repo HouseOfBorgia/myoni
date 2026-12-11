@@ -820,7 +820,8 @@ function createWindow() {
   bwc.loadFile(path.join(__dirname, '..', 'ui', 'bar.html'));
 
   tabs = new TabManager(app.getPath('userData'));
-  lipstick = new Lipstick({ helper: kbd, tabs, render: renderCover, background: setBackground });
+  lipstick = new Lipstick({ helper: kbd, tabs, render: renderCover, background: setBackground,
+                            close: () => app.quit() });
   tabs.outsideTest = (url) => lipstick.outside(url);
   lipstick.start();
   tabs.on('outside', (t, url) => {

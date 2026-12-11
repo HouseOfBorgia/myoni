@@ -60,12 +60,16 @@ class WebApps {
       `Icon=${icon}`,
       `Exec=/bin/sh ${execArg(this.launcher)}`,
       'X-Nemo-Application-Type=no-invoker',
+      // a second tap starts a second copy, which hands over to the first
+      // (it raises its window); invoker's own single-instance could not
+      'X-Nemo-Single-Instance=no',
       '',
       '[X-Sailjail]',
       'Sandboxing=Disabled',
       '',
     ].join('\n');
     const file = path.join(this.appsDir, 'myoni.desktop');
+    this.updateApps();
     try {
       if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === entry)
         return;
@@ -75,6 +79,27 @@ class WebApps {
       log('Myoni added to the App Grid (myoni.desktop)');
     } catch (e) {
       log(`App Grid entry not written: ${e.message}`);
+    }
+  }
+
+  // Web-app entries written before X-Nemo-Single-Instance=no get it.
+  updateApps() {
+    let names = [];
+    try {
+      names = fs.readdirSync(this.appsDir).filter((n) => /^myoni-app-[0-9a-f]{12}\.desktop$/.test(n));
+    } catch (e) {
+      return;
+    }
+    for (const n of names) {
+      const f = path.join(this.appsDir, n);
+      try {
+        const s = fs.readFileSync(f, 'utf8');
+        if (/^X-Nemo-Single-Instance=/m.test(s))
+          continue;
+        fs.writeFileSync(f + '.tmp', s.replace(/^(X-Nemo-Application-Type=.*)$/m, '$1\nX-Nemo-Single-Instance=no'));
+        fs.renameSync(f + '.tmp', f);
+        log(`web app entry updated: ${n}`);
+      } catch (e) { /* left as it is */ }
     }
   }
 
@@ -170,6 +195,7 @@ class WebApps {
       `Icon=${iconPath}`,
       `Exec=/bin/sh ${execArg(this.launcher)} ${execArg(url)}`,
       'X-Nemo-Application-Type=no-invoker',
+      'X-Nemo-Single-Instance=no',
       `X-Myoni-WebApp=${oneLine(url)}`,
       '',
       '[X-Sailjail]',

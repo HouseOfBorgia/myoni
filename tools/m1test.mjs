@@ -527,7 +527,7 @@ try {
   barC.close();
   pageC.close();
 
-  const run2 = launch(electron, appDir, out, `${base}/b`, {}, 9336);
+  const run2 = launch(electron, appDir, out, `${base}/b`, { XDG_RUNTIME_DIR: runDir }, 9336);
   try {
     const l2 = await targets(run2.port);
     const barT2 = l2.find((t) => t.url.endsWith('ui/bar.html'));
@@ -547,6 +547,21 @@ try {
     const ok2 = existsSync(f2) && statSync(f2).size === SIZE && Buffer.compare(readFileSync(f2), body) === 0;
     check('resumed after a restart and complete', !!done2 && ok2,
       `ranges ${JSON.stringify(hits.ranges.slice(-3))}, file ${existsSync(f2) ? statSync(f2).size : 'missing'} bytes`);
+
+    // ---- one copy per profile: a second start (the App Grid icon again)
+    // hands over and ends; the first runs on
+    const run3 = launch(electron, appDir, out, `${base}/a`, { XDG_RUNTIME_DIR: runDir }, 9337);
+    const ended = await waitFor(async () => run3.child.exitCode !== null || run3.child.signalCode !== null, 8000);
+    check('a second copy hands over to the running one and ends', ended && /Myoni runs already/.test(run3.log()) &&
+      run2.child.exitCode === null, `exit ${run3.child.exitCode}`);
+    try { run3.child.kill('SIGKILL'); } catch (e) { /* gone */ }
+
+    // ---- lipstick's close (the switcher's close button, via the cover
+    // library's "close" file): Myoni quits, saved
+    const dir2 = join(runDir, `myoni-cover-${run2.child.pid}`);
+    writeFileSync(join(dir2, 'close'), '1\n');
+    await waitFor(async () => run2.child.exitCode !== null || run2.child.signalCode !== null, 6000);
+    check('lipstick\'s close quits Myoni (saved)', /lipstick closes Myoni/.test(run2.log()) && /exit now \(saved\)/.test(run2.log()));
     barC2.close();
   } finally {
     writeFileSync(join(out, 'myoni2.log'), run2.log());

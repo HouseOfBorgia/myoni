@@ -36,7 +36,8 @@
  *     the cover shows or hides, for the main process to draw again;
  *   - sends the addresses in "open-<n>" files to lipstick, and raises the
  *     window when a "raise" file appears;
- *   - writes "app-visible" when lipstick shows or hides Myoni's window.
+ *   - writes "app-visible" when lipstick shows or hides Myoni's window, and
+ *     "close" when lipstick closes it (the switcher's close button).
  * libwayland-client is the system one, opened with dlopen (the SDK target
  * has no development files for it); its protocol objects are declared here.
  * Logs "[cover]" lines to stderr.
@@ -373,7 +374,10 @@ static void es_visibility(void* data, struct wl_proxy* es, int32_t v) {
 static void es_set_prop(void* data, struct wl_proxy* es, const char* n, struct wl_array* a) {
   (void)data, (void)es, (void)n, (void)a;
 }
-static void es_close(void* data, struct wl_proxy* es) { (void)data, (void)es; }
+static void es_close(void* data, struct wl_proxy* es) { /* the cover's: noted only */
+  (void)data, (void)es;
+  fprintf(stderr, "[cover] lipstick closes the cover\n");
+}
 static void (*es_listener[])(void) = {(void (*)(void))es_visibility, (void (*)(void))es_set_prop,
                                       (void (*)(void))es_close};
 
@@ -519,8 +523,15 @@ static void main_es_visibility(void* data, struct wl_proxy* es, int32_t v) {
   snprintf(t, sizeof t, "%d\n", v);
   write_file("app-visible", t);
 }
+/* Lipstick closes Qt windows with qt_extended_surface.close (the
+ * switcher's close): Myoni quits ("close" file for the main process). */
+static void main_es_close(void* data, struct wl_proxy* es) {
+  (void)data, (void)es;
+  LOG("lipstick closes the window\n");
+  write_file("close", "1\n");
+}
 static void (*main_es_listener[])(void) = {(void (*)(void))main_es_visibility,
-                                           (void (*)(void))es_set_prop, (void (*)(void))es_close};
+                                           (void (*)(void))es_set_prop, (void (*)(void))main_es_close};
 
 static int main_link(void* surface, struct wl_display* d) {
   M.d = d;

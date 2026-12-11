@@ -57,11 +57,14 @@ app.setName('myoni');
 if (cfg.app) {
   app.setPath('userData', path.join(app.getPath('appData'), 'myoni-apps', keyOf(cfg.app)));
   cfg.url = cfg.app;
-  if (!app.requestSingleInstanceLock()) {
-    process.stderr.write('[myoni] this web app runs already: raising it\n');
-    app.exit(0);
-  }
 }
+// One copy per profile: the App Grid icon tapped while it runs raises it.
+if (!app.requestSingleInstanceLock()) {
+  process.stderr.write(`[myoni] ${cfg.app ? 'this web app' : 'Myoni'} runs already: raising it\n`);
+  app.exit(0);
+}
+// Myoni's icon in the bundle (icons/, the harbour-myoni set)
+const ICON = path.join(path.dirname(process.execPath), 'icons', '172x172', 'harbour-myoni.png');
 const store = new Store(app.getPath('userData'));
 const theme = new Theme(cfg.zoom);
 seedDefaultZoom(app.getPath('userData'), cfg.zoom);
@@ -164,7 +167,7 @@ const downloads = new Downloads({ store, helper: kbd, toast: (t) => toast(t), ch
 const geo = new Geo({ helper: kbd, perms, tabOf });
 let lipstick = null;  // with the tabs (createWindow)
 const notify = new Notify({
-  helper: kbd, perms, tabOf,
+  helper: kbd, perms, tabOf, icon: ICON,
   focus: (t) => { if (tabs && tabs.tabs.includes(t)) tabs.activate(t); },
   raise: () => { if (lipstick) lipstick.raise(); },
 });
@@ -992,6 +995,8 @@ app.whenReady().then(() => {
   notify.attach();
   kbd.start();
   createWindow();
+  if (!cfg.app)
+    webApps.ensureLauncher(ICON);
   if (cfg.stats) {
     app.getGPUInfo('complete').then((i) => {
       const a = i.auxAttributes || {};

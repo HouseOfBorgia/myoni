@@ -72,10 +72,11 @@ node "$R/app/main/adblock-worker.js" "$R/app/adblock.bin"
 cp "$R/app/adblock.bin" "$A/"
 install -m 755 "$R/tools/myoni.sh" "$B/myoni.sh"
 install -m 755 "$R/tools/myoni-app.sh" "$B/myoni-app.sh"
+mkdir -p "$B/icons" && cp -r "$R/icons/." "$B/icons/"   # harbour-myoni (App Grid, notifications)
 chmod 755 "$B"/*.so* "$B/myoni"
 
 tar -C "$OUT/bundle" -czf "$OUT/myoni-bundle.tar.gz" myoni
-(cd "$OUT/bundle" && { ls myoni/myoni.sh myoni/myoni-app.sh myoni/sfoshelper; find myoni/resources/app -type f
+(cd "$OUT/bundle" && { ls myoni/myoni.sh myoni/myoni-app.sh myoni/sfoshelper; find myoni/icons myoni/resources/app -type f
    sed 's|^|myoni/|' "$OUT/stubs-src/stubs.list" | grep .
    echo myoni/libgdk_pixbuf-2.0.so.0; echo myoni/libatk-1.0.so.0; echo myoni/libEGL.so.1
    echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; echo myoni/libswapahead.so; echo myoni/libmyonicover.so; } \

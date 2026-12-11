@@ -21,6 +21,7 @@ class Notify {
     this.tabOf = opts.tabOf;
     this.focus = opts.focus;
     this.raise = opts.raise;
+    this.icon = require('fs').existsSync(opts.icon || '') ? opts.icon : '';
     this.live = new Map();   // our id -> { wc, frame, pageId, origin, tag }
     this.nextId = 1;
   }
@@ -62,7 +63,7 @@ class Notify {
     const title = String(o.title || '').slice(0, 200) || host;
     const body = String(o.body || '').slice(0, 1000);
     // the site's name with the text, as Sailfish Browser shows them
-    this.helper.send({ op: 'notify', id, replaces, title, body: body ? `${body}\n${host}` : host, silent: !!o.silent });
+    this.helper.send({ op: 'notify', id, replaces, title, body: body ? `${body}\n${host}` : host, silent: !!o.silent, icon: this.icon });
     log(`notification from ${host}`);
     return { ok: 1 };
   }

@@ -29,7 +29,7 @@ void start(Put put);
 //                                  "alt":..,"altacc":..,"heading":..,"speed":..,"t":ms}
 //                                 {"ev":"loc-error","msg":".."}
 // {"op":"loc-stop"}
-// {"op":"notify","id":7,"title":"..","body":"..","replaces":6,"silent":false}
+// {"op":"notify","id":7,"title":"..","body":"..","replaces":6,"silent":false,"icon":"/path.png"}
 //   -> {"ev":"notify-click","id":7}     (tapped: lipstick calls our
 //                                        cover object's activate(7))
 //      {"ev":"notify-closed","id":7}    (lipstick refused it)

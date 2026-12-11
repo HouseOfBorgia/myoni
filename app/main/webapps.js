@@ -45,6 +45,39 @@ class WebApps {
     this.iconDir = path.join(home, '.local', 'share', 'myoni', 'apps');
   }
 
+  // Myoni's own App Grid entry (myoni.desktop: myoni-app.sh with no address,
+  // the harbour-myoni icon from the bundle), written when missing or out of
+  // date. Only when running from the phone bundle (myoni-app.sh beside the
+  // binary). The M3 package brings its own harbour-myoni.desktop instead.
+  ensureLauncher(icon) {
+    if (!fs.existsSync(this.launcher) || !fs.existsSync(icon))
+      return;
+    const entry = [
+      '[Desktop Entry]',
+      'Type=Application',
+      'Name=Myoni',
+      'Comment=Web browser',
+      `Icon=${icon}`,
+      `Exec=/bin/sh ${execArg(this.launcher)}`,
+      'X-Nemo-Application-Type=no-invoker',
+      '',
+      '[X-Sailjail]',
+      'Sandboxing=Disabled',
+      '',
+    ].join('\n');
+    const file = path.join(this.appsDir, 'myoni.desktop');
+    try {
+      if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === entry)
+        return;
+      fs.mkdirSync(this.appsDir, { recursive: true });
+      fs.writeFileSync(file + '.tmp', entry);
+      fs.renameSync(file + '.tmp', file);
+      log('Myoni added to the App Grid (myoni.desktop)');
+    } catch (e) {
+      log(`App Grid entry not written: ${e.message}`);
+    }
+  }
+
   // What the page says about itself: name, colour, icons (from its world).
   async about(t) {
     const code = `(() => {

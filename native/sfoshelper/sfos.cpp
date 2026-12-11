@@ -111,7 +111,9 @@ void notify(const QJsonObject& o) {
   if (o.value("silent").toBool())
     hints["x-nemo-feedback"] = QString();
   QDBusMessage m = QDBusMessage::createMethodCall(kNote, kNotePath, kNote, "Notify");
-  m << QStringLiteral("Myoni") << replaces << QStringLiteral("icon-lock-information")
+  // Myoni's icon (a file in the bundle), else the theme's
+  const QString icon = o.value("icon").toString();
+  m << QStringLiteral("Myoni") << replaces << (icon.isEmpty() ? QStringLiteral("icon-lock-information") : icon)
     << title << body << QStringList{QStringLiteral("default"), QStringLiteral("Open")}
     << hints << int(-1);
   QDBusPendingCallWatcher* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m));

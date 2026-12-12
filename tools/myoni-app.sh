@@ -8,11 +8,18 @@
 # The App Grid entries end with a marker word (myoni-browser, or
 # myoni-app-<key> for a web app) that this script also hands to the binary:
 # lipstick ties a window to its icon by finding a word of the entry's Exec
-# line among the window process's arguments (the switcher's spinner tile, a
-# second tap raising the running copy). The quoted paths never match.
+# line among the window process's arguments, whole or after their last '/'
+# (the switcher's spinner tile, a second tap raising the running copy). The
+# quoted paths never match. Chromium rewrites its process title into ONE
+# argument ("<binary> <switches> <args>"), so the marker goes last, after a
+# '/': myoni-entry:/<marker>; the part after the title's last '/' is then
+# exactly the marker. (Positional, so it stays last: Chromium puts switches
+# before arguments.)
 # POSIX sh (BusyBox); sits next to myoni.sh in ~/myoni/. The setup is
 # myoni.sh's default arm (std, swap-ahead); keep the two in step. No report:
-# the log is ~/myoni/logs/myoni.log or app-<key>.log, the last run's.
+# the log is ~/myoni/logs/myoni.log or app-<key>.log, runs appended (a
+# second start must not empty the running copy's log), "[run]" lines
+# between them; moved to .old past 4 MB.
 D=$(cd "$(dirname "$0")" && pwd)
 URL="$1"
 [ "$URL" = myoni-browser ] && URL=""
@@ -40,5 +47,6 @@ PRE="$D/libcrashtrace.so $D/libgtkhide.so $D/libswapahead.so"
 [ -f "$D/libmyonicover.so" ] && PRE="$PRE $D/libmyonicover.so"
 
 cd "$D" || exit 1
-echo "[run] ${URL:+web app }${URL:-myoni (App Grid)}" > "$L"
-LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/myoni" $GFX $FLAGS "$MARK" < /dev/null >> "$L" 2>&1
+[ -f "$L" ] && [ "$(wc -c < "$L")" -gt 4000000 ] && mv -f "$L" "$L.old"
+echo "[run] ${URL:+web app }${URL:-myoni (App Grid)} $(date '+%Y-%m-%d %H:%M:%S') pid $$" >> "$L"
+LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/myoni" $GFX $FLAGS "myoni-entry:/$MARK" < /dev/null >> "$L" 2>&1

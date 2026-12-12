@@ -9,7 +9,8 @@ export const W = 413, H = 874;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Starts Myoni; returns { child, log() , port }.
-export function launch(electron, appDir, out, url, extraEnv = {}, port = 9333) {
+// tail: arguments after the app directory (myoni-app.sh's marker).
+export function launch(electron, appDir, out, url, extraEnv = {}, port = 9333, tail = []) {
   mkdirSync(out, { recursive: true });
   const env = Object.assign({}, process.env, {
     MYONI_WINDOW: `${W}x${H}`, MYONI_ZOOM: '1', MYONI_KBD: '0', MYONI_URL: url,
@@ -18,7 +19,7 @@ export function launch(electron, appDir, out, url, extraEnv = {}, port = 9333) {
   // MYONI_TEST_ARGS: extra Chromium switches, space-separated
   const extra = (process.env.MYONI_TEST_ARGS || '').split(' ').filter(Boolean);
   const child = spawn(electron, ['--ozone-platform=headless', '--touch-events=enabled', ...extra,
-    `--remote-debugging-port=${port}`, appDir], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    `--remote-debugging-port=${port}`, appDir, ...tail], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => { log += d; });
   child.stderr.on('data', (d) => { log += d; });

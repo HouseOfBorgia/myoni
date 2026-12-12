@@ -162,7 +162,25 @@ const base = `http://127.0.0.1:${P}`;
 const runDir = join(out, 'run');
 mkdirSync(runDir, { recursive: true });
 const run = launch(electron, appDir, out, `${base}/a`,
-  { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir }, 9334);
+  { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir }, 9334,
+  ['myoni-entry:/myoni-browser']);   // as myoni-app.sh starts Myoni
+
+// Lipstick's window-to-icon match (JollaSystemInfo.matchingPidForCommand,
+// from lipstick's code): the entry's Exec split on whitespace, invoker /
+// sailjail / sailfish-qml and words starting with '-' or of <= 2 characters
+// skipped; each other word scores its length when it equals one of the
+// process's /proc/<pid>/cmdline arguments, whole or after its last '/'.
+function lipstickScore(exec, pid) {
+  let args = [];
+  try {
+    args = readFileSync(`/proc/${pid}/cmdline`, 'latin1').split('\0').filter(Boolean);
+  } catch (e) {
+    return -1;
+  }
+  return exec.split(/\s+/).filter((w) => w.length > 2 && !w.startsWith('-') &&
+    !/^(\/usr\/bin\/)?(invoker|sailjail|sailfish-qml)$/.test(w))
+    .reduce((n, w) => n + (args.some((a) => a === w || a.slice(a.lastIndexOf('/') + 1) === w) ? w.length : 0), 0);
+}
 const step = stepper(out);
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -193,6 +211,14 @@ try {
   const bar = (js) => evalIn(barC, js);
   const menuItem = (label) => bar(`buildMenu(); setMode('menu');
     [...document.querySelectorAll('#menu button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(); true`);
+
+  // ---- lipstick can tie Myoni's window to its App Grid icon (Chromium
+  // joins its command line into one argument: the marker goes last, after a '/')
+  const myoniExec = '/bin/sh "/home/defaultuser/myoni/myoni-app.sh" myoni-browser';
+  const appExec = '/bin/sh "/home/defaultuser/myoni/myoni-app.sh" "https://a.example/" myoni-app-0123456789ab';
+  const sMain = lipstickScore(myoniExec, run.child.pid), sOther = lipstickScore(appExec, run.child.pid);
+  check('lipstick matches Myoni\'s window to its icon (only)', sMain > 0 && sOther === 0,
+    `score ${sMain} / web app's ${sOther}; ${readFileSync(`/proc/${run.child.pid}/cmdline`, 'latin1').slice(-60)}`);
 
   // ---- pinch zoom on a tab's first page (Electron starts tabs at 1-1;
   // the first page once lost a preload-only fix), then back to 1x so the

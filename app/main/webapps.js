@@ -59,7 +59,7 @@ class WebApps {
       'Comment=Web browser',
       `Icon=${icon}`,
       // the bare last word is the marker lipstick matches windows by
-      // (myoni-app.sh hands it to the binary; see there)
+      // (myoni-app.sh hands it to the binary as myoni-entry:/<marker>; see there)
       `Exec=/bin/sh ${execArg(this.launcher)} myoni-browser`,
       'X-Nemo-Application-Type=no-invoker',
       '',

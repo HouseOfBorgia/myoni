@@ -5,18 +5,24 @@
 #   sh ~/myoni/myoni-app.sh <address>   a web app: one site, its own profile
 #                                       and window (app/main/webapps.js
 #                                       writes their entries)
+# The App Grid entries end with a marker word (myoni-browser, or
+# myoni-app-<key> for a web app) that this script also hands to the binary:
+# lipstick ties a window to its icon by finding a word of the entry's Exec
+# line among the window process's arguments (the switcher's spinner tile, a
+# second tap raising the running copy). The quoted paths never match.
 # POSIX sh (BusyBox); sits next to myoni.sh in ~/myoni/. The setup is
 # myoni.sh's default arm (std, swap-ahead); keep the two in step. No report:
 # the log is ~/myoni/logs/myoni.log or app-<key>.log, the last run's.
 D=$(cd "$(dirname "$0")" && pwd)
 URL="$1"
+[ "$URL" = myoni-browser ] && URL=""
 [ "$(id -u)" = 0 ] && { echo "Run as defaultuser, not root." >&2; exit 1; }
 mkdir -p "$D/logs"
 case "$URL" in
-  "") L="$D/logs/myoni.log" ;;
+  "") L="$D/logs/myoni.log"; MARK=myoni-browser ;;
   http://*|https://*)
     KEY=$(printf %s "$URL" | sha256sum | cut -c1-12)
-    L="$D/logs/app-$KEY.log" ;;
+    L="$D/logs/app-$KEY.log"; MARK="myoni-app-$KEY" ;;
   *) echo "usage: $0 [https address]" >&2; exit 2 ;;
 esac
 
@@ -35,4 +41,4 @@ PRE="$D/libcrashtrace.so $D/libgtkhide.so $D/libswapahead.so"
 
 cd "$D" || exit 1
 echo "[run] ${URL:+web app }${URL:-myoni (App Grid)}" > "$L"
-LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/myoni" $GFX $FLAGS < /dev/null >> "$L" 2>&1
+LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/myoni" $GFX $FLAGS "$MARK" < /dev/null >> "$L" 2>&1

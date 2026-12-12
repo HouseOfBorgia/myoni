@@ -492,7 +492,7 @@ try {
   const png = iconFile && existsSync(iconFile) ? readFileSync(iconFile) : Buffer.alloc(0);
   const pngSize = png.length > 24 ? `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'none';
   check('Add to App Grid writes a launcher entry', /^Name=Reader test article$/m.test(entry) &&
-    entry.includes(`myoni-app.sh" "${appUrl}"`) && /X-Nemo-Application-Type=no-invoker/.test(entry), entry.split('\n').slice(0, 6).join(' / '));
+    entry.includes(`myoni-app.sh" "${appUrl}" myoni-app-${appKey}\n`) && !/Single-Instance/.test(entry) && /X-Nemo-Application-Type=no-invoker/.test(entry), entry.split('\n').slice(0, 6).join(' / '));
   check('the web app gets the site\'s icon, 256 px', pngSize === '256x256' && png.length > 500, `${pngSize}, ${png.length} bytes`);
 
   // ---- the cover (main/lipstick.js): as libmyonicover.so would, say the

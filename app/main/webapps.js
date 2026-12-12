@@ -58,11 +58,10 @@ class WebApps {
       'Name=Myoni',
       'Comment=Web browser',
       `Icon=${icon}`,
-      `Exec=/bin/sh ${execArg(this.launcher)}`,
+      // the bare last word is the marker lipstick matches windows by
+      // (myoni-app.sh hands it to the binary; see there)
+      `Exec=/bin/sh ${execArg(this.launcher)} myoni-browser`,
       'X-Nemo-Application-Type=no-invoker',
-      // a second tap starts a second copy, which hands over to the first
-      // (it raises its window); invoker's own single-instance could not
-      'X-Nemo-Single-Instance=no',
       '',
       '[X-Sailjail]',
       'Sandboxing=Disabled',
@@ -82,7 +81,9 @@ class WebApps {
     }
   }
 
-  // Web-app entries written before X-Nemo-Single-Instance=no get it.
+  // Web-app entries from before the marker word: Exec gets it, and the
+  // X-Nemo-Single-Instance=no of M2.4 goes (lipstick raises the running copy
+  // itself once it can match the window).
   updateApps() {
     let names = [];
     try {
@@ -92,11 +93,14 @@ class WebApps {
     }
     for (const n of names) {
       const f = path.join(this.appsDir, n);
+      const mark = n.slice(0, -'.desktop'.length);
       try {
         const s = fs.readFileSync(f, 'utf8');
-        if (/^X-Nemo-Single-Instance=/m.test(s))
+        const t = s.replace(/^X-Nemo-Single-Instance=no\n/m, '')
+          .replace(/^(Exec=.*?)( myoni-app-[0-9a-f]{12})?$/m, `$1 ${mark}`);
+        if (t === s)
           continue;
-        fs.writeFileSync(f + '.tmp', s.replace(/^(X-Nemo-Application-Type=.*)$/m, '$1\nX-Nemo-Single-Instance=no'));
+        fs.writeFileSync(f + '.tmp', t);
         fs.renameSync(f + '.tmp', f);
         log(`web app entry updated: ${n}`);
       } catch (e) { /* left as it is */ }
@@ -193,9 +197,8 @@ class WebApps {
       `Name=${name}`,
       `Comment=${oneLine(host)} in Myoni`,
       `Icon=${iconPath}`,
-      `Exec=/bin/sh ${execArg(this.launcher)} ${execArg(url)}`,
+      `Exec=/bin/sh ${execArg(this.launcher)} ${execArg(url)} myoni-app-${key}`,
       'X-Nemo-Application-Type=no-invoker',
-      'X-Nemo-Single-Instance=no',
       `X-Myoni-WebApp=${oneLine(url)}`,
       '',
       '[X-Sailjail]',

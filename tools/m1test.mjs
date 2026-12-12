@@ -52,6 +52,10 @@ const server = http.createServer((req, res) => {
       'onclick="s.showPicker()">pick</button><script>window.ev=[];' +
       's.addEventListener("input",()=>ev.push("input:"+s.value));s.addEventListener("change",()=>ev.push("change:"+s.value));' +
       'for(const k of ["pointerdown","mousedown","click","change"])m.addEventListener(k,()=>ev.push("m-"+k+":"+m.selectedIndex))</script></body>');
+  // A fixed background, the site's rule !important (Myoni makes it scroll)
+  if (u.pathname === '/fixedbg')
+    return html('<title>Fixed bg</title><body style="background: linear-gradient(#fff, #69c) fixed !important;' +
+      'margin:0"><div id="d" style="height:3000px;background:url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) fixed"></div></body>');
   // A OneTrust cookie banner (its markup; the reject button records the answer).
   if (u.pathname === '/consent')
     return html('<title>Consent</title><body><p>shop</p><div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk" ' +
@@ -496,6 +500,13 @@ try {
   await sleep(500);
   const listStyle = `${await bar(`mode + ' ' + panelKind`)} | ${await evalIn(pageC, `ev.join(' ')`)}`;
   check('list-style selects stay Chromium\'s', /^bar  \|.* m-change:1$/.test(listStyle), listStyle);
+
+  // ---- fixed backgrounds scroll with the page (repainted every scroll frame
+  // otherwise; see page.src.js), the site's !important included
+  await evalIn(pageC, `location.href = '/fixedbg'`);
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Fixed bg');
+  const att = await evalIn(pageC, `[document.body, document.getElementById('d')].map((e) => getComputedStyle(e).backgroundAttachment).join(' ')`);
+  check('fixed backgrounds scroll with the page', att === 'scroll scroll', String(att));
 
   // ---- pages see a touch screen: coarse pointer, no hover
   const media = await evalIn(pageC, `['(pointer: coarse)', '(hover: none)', '(any-pointer: fine)', '(any-hover: hover)']

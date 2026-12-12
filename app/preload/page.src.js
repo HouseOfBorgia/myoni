@@ -19,6 +19,18 @@ const isTop = window === window.top;
 const PINCH_MAX = 5;   // as main/tabs.js
 let pcfg = { stats: false };
 
+// Fixed backgrounds scroll with the page (as Safari on iPhone has always
+// had them). Chromium can't move a page over a background-attachment: fixed
+// background on the compositor: every scroll frame repaints and re-rasters
+// the whole view on the page's main thread (palemoon.org, a PC fling: 87
+// repaints and 1468 raster jobs against 0 and 12 with this rule), so the
+// phone drops frames and moving text smears and judders ("shimmers"). A
+// user-origin !important rule wins over the site's own, !important included.
+// Inserted at document start in every frame, before the first paint.
+try {
+  webFrame.insertCSS('*, *::before, *::after { background-attachment: scroll !important; }', { cssOrigin: 'user' });
+} catch (e) { /* not Electron's preload */ }
+
 // Myoni's own bits in pages are built with DOM calls, never innerHTML: pages
 // with Trusted Types (YouTube) make an innerHTML assignment throw, here too.
 function h(tag, attrs, kids) {

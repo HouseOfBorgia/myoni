@@ -1,5 +1,6 @@
 // panels.js -- the bar's full-window panels: bookmarks, history, downloads,
-// settings (with site permissions), the file picker for uploads, and the
+// settings (with site permissions), the file picker for uploads, a page's
+// dropdown list, and the
 // prompt when a site asks for a permission. Uses bar.js's globals (api, $, svg, setMode, mode, modeHooks).
 'use strict';
 
@@ -66,7 +67,8 @@ function openPanel(kind) {
   panelKind = kind;
   $('paneltitle').textContent = { bookmarks: 'Bookmarks', history: 'History', downloads: 'Downloads',
                                    settings: 'Settings',
-                                   files: pick && pick.multiple ? 'Choose files' : 'Choose a file' }[kind] || '';
+                                   files: pick && pick.multiple ? 'Choose files' : 'Choose a file',
+                                   choose: (choice && choice.title) || 'Choose' }[kind] || '';
   $('panelbody').textContent = '';
   setMode('panel');
   fillPanel();
@@ -82,6 +84,8 @@ function fillPanel() {
   const kind = panelKind;
   if (kind === 'files') {
     fillFiles(body);
+  } else if (kind === 'choose') {
+    fillChoice(body);
   } else if (kind === 'bookmarks') {
     api.invoke('get', { what: 'bookmarks' }).then((list) => {
       if (panelKind !== kind) return;
@@ -318,6 +322,64 @@ api.on('downloads', () => {
     fillPanel();
 });
 
+// ------------------------------------------------------------- dropdowns
+
+let choice = null;   // { id, host, title, selected, options: [{ label, group, disabled, hidden }] }
+
+function fillChoice(body) {
+  const q = choice;
+  if (!q)
+    return;
+  body.textContent = '';
+  let group = '';
+  let current = null;
+  q.options.forEach((o, i) => {
+    if (o.hidden)
+      return;
+    if (o.group !== group) {
+      group = o.group;
+      if (group)
+        body.append(el('div', 'section', group));
+    }
+    const r = row({ title: o.label || '\u00a0', onTap: o.disabled ? null : () => choose(i) });
+    r.classList.add('opt');
+    if (o.disabled)
+      r.classList.add('off');
+    if (i === q.selected) {
+      r.classList.add('chosen');
+      current = r;
+    }
+    body.append(r);
+  });
+  if (current)
+    requestAnimationFrame(() => current.scrollIntoView({ block: 'center' }));
+}
+
+function choose(index) {
+  const q = choice;
+  if (!q)
+    return;
+  choice = null;
+  api.send('do', { a: 'choose', id: q.id, index });
+  setMode('bar');
+}
+
+api.on('choose', (q) => {
+  if (!q || !Array.isArray(q.options))
+    return;
+  if (choice)
+    api.send('do', { a: 'choose', id: choice.id, index: -1 });
+  choice = { id: q.id, host: q.host || '', title: q.title || '', selected: q.selected, options: q.options };
+  openPanel('choose');
+});
+api.on('choose-gone', (id) => {
+  if (choice && choice.id === id) {
+    choice = null;
+    if (mode === 'panel' && panelKind === 'choose')
+      setMode('bar');
+  }
+});
+
 // ------------------------------------------------------------- permission prompts
 
 function showPrompt() {
@@ -365,6 +427,11 @@ modeHooks.push((m) => {
   if (m !== 'panel' && pick) {
     api.send('do', { a: 'files', id: pick.id, paths: [] });
     pick = null;
+  }
+  // the same for a dropdown's list
+  if (m !== 'panel' && choice) {
+    api.send('do', { a: 'choose', id: choice.id, index: -1 });
+    choice = null;
   }
   if (m === 'bar' && prompts.length)
     setTimeout(showPrompt, 0);

@@ -18,6 +18,7 @@
 //   geo.js        location for pages (Qt Positioning via sfoshelper)
 //   notify.js     web notifications in lipstick
 //   files.js      the file picker for uploads; consent.js cookie pop-ups
+//   choices.js    dropdowns (a page's <select>): Myoni's list in the bar
 //
 // (M0 had an iOS-style bar floating over the page; content ending under it,
 // app-like pages and the folding cost more than they gave, so it went.)
@@ -25,7 +26,9 @@
 
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen, nativeTheme } = require('electron');
 const path = require('path');
-const { log, uptime, cfg, fixup, displayHost, mobileUA, WEB } = require('./util');
+const { log, uptime, cfg, fixup, displayHost, mobileUA, WEB, dropLauncherLock } = require('./util');
+for (const p of dropLauncherLock())
+  log(`App Grid launcher's lock let go: ${p}`);
 const { TabManager } = require('./tabs');
 const { Kbd } = require('./kbd');
 const { Store } = require('./store');
@@ -35,6 +38,7 @@ const { Downloads } = require('./downloads');
 const { Theme } = require('./theme');
 const { Consent } = require('./consent');
 const { Files } = require('./files');
+const { Choices } = require('./choices');
 const { Lipstick } = require('./lipstick');
 const { Geo } = require('./geo');
 const { Notify } = require('./notify');
@@ -157,6 +161,10 @@ const files = new Files({
   ask: (q) => uiSend('files', q),
   gone: (id) => uiSend('files-gone', id),
   toast: (t) => toast(t),
+});
+const choices = new Choices({
+  ask: (q) => uiSend('choose', q),
+  gone: (id) => uiSend('choose-gone', id),
 });
 const perms = new Perms({
   store, tabOf,
@@ -466,6 +474,8 @@ function setupIpc() {
   // A file input was tapped: Myoni's picker (main/files.js); the files' bytes,
   // or null.
   ipcMain.handle('page:files', (e, o) => (tabOf(e.sender) ? files.request(e, o) : null));
+  // A dropdown was tapped: Myoni's list (main/choices.js); the chosen index, or -1.
+  ipcMain.handle('page:choose', (e, o) => (tabOf(e.sender) ? choices.request(e, o) : -1));
   // A theme icon's coverage, for the page's own controls (the rotate button).
   ipcMain.on('page:icon', (e, name) => {
     e.returnValue = typeof name === 'string' ? theme.alpha(name) : null;
@@ -656,6 +666,9 @@ function setupIpc() {
         break;
       case 'files':           // the picker's answer (paths; none = cancelled)
         files.settle(d.id | 0, Array.isArray(d.paths) ? d.paths.map(String) : []);
+        break;
+      case 'choose':          // a dropdown's answer (index; -1 = closed)
+        choices.settle(d.id | 0, Number.isInteger(d.index) ? d.index : -1);
         break;
       case 'perm':            // answer to a prompt
         perms.settle(d.id | 0, !!d.allow);
@@ -872,6 +885,7 @@ function createWindow() {
     if (reader.isOpen(t))
       reader.close();
     files.tabGone(t.wc);
+    choices.tabGone(t.wc);
     geo.dropWc(t.wc);
     notify.dropWc(t.wc);
     lipstick.tabGone(t);
@@ -888,6 +902,7 @@ function createWindow() {
     if (reader.isOpen(t))
       reader.close();
     files.tabGone(t.wc);
+    choices.tabGone(t.wc);
     geo.dropWc(t.wc);
     lipstick.tabGone(t);
     kbd.forget(t.wc, 'navigation');
@@ -974,15 +989,15 @@ app.on('before-quit', (e) => {
 });
 
 app.on('window-all-closed', () => app.quit());
-// A web app's icon tapped again while it runs: its window comes up.
-// A second start (the App Grid icon again) hands over here: ask lipstick
-// to raise the window, both through the window itself and over D-Bus by
-// program name (what invoker's single-instance does, with our real binary).
+// A second start of the same profile hands over here: the window asks
+// lipstick to come up. (Normally lipstick raises a running copy itself
+// before starting anything: the App Grid entries' marker words. M2.5 also
+// called lipstick's WindowModel.launchProcess, but lipstick answers that
+// only for privileged callers and matches whole command lines: a no-op.)
 app.on('second-instance', () => {
   log('started again: raising Myoni');
   if (lipstick)
     lipstick.raise();
-  kbd.send({ op: 'raise', binary: process.execPath });
 });
 app.on('child-process-gone', (e, d) =>
   log(`child process gone: type=${d.type} reason=${d.reason} exitCode=${d.exitCode}`));

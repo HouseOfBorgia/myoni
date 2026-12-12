@@ -170,7 +170,7 @@ class Lipstick {
     this.mediaTab = t;
     this.playing = playing;
     this.pushActions();
-    this.schedule(400);
+    this.coverChanged(400);
   }
 
   tabGone(t) {
@@ -178,14 +178,23 @@ class Lipstick {
       this.mediaTab = null;
       this.playing = false;
       this.pushActions();
-      this.schedule(200);
+      this.coverChanged(200);
     }
   }
 
   // The page changed (title, tab): the cover follows if it shows.
   pageChanged() {
+    this.coverChanged(500);
+  }
+
+  // Something the cover shows changed. Drawn only while lipstick shows the
+  // cover: each picture is a commit lipstick handles (System Monitor flagged
+  // lipstick redrawing "without cause" while autoplaying previews on
+  // Reddit/yle.fi started and paused, each a cover picture). Coming into
+  // view draws it fresh anyway ('visible' below).
+  coverChanged(ms) {
     if (this.visible)
-      this.schedule(500);
+      this.schedule(ms);
   }
 
   pushActions(force) {
@@ -232,6 +241,8 @@ class Lipstick {
           head.writeInt32LE(w, 4);
           head.writeInt32LE(h, 8);
           this.write('cover.bin', Buffer.concat([head, px]));
+          this.draws = (this.draws | 0) + 1;
+          log(`cover: picture ${this.draws} (${w}x${h})${this.visible ? '' : ' while not shown'}`);
         }
       }
     } catch (e) {

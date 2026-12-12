@@ -81,4 +81,42 @@ function displayHost(url) {
   }
 }
 
-module.exports = { log, uptime, env, envb, cfg, mobileUA, desktopUA, fixup, displayHost, WEB };
+// The App Grid's launcher (invoker --single-instance, mapplauncherd) takes a
+// lock named after the entry's program, <runtime>/single-instance-locks/
+// <program>/instance.lock, and the launched process inherits it. Every Myoni
+// entry runs /bin/sh, so Myoni and each web app would hold the same lock: an
+// icon tapped while another of them runs would only ask lipstick to raise
+// "/bin/sh" (nothing) and never start. Lipstick raises a running copy itself
+// (the entries' marker words), and each profile's own one-copy lock covers
+// a second start, so the inherited lock is let go at once (before any child
+// process could inherit it). Returns the paths let go.
+function dropLauncherLock() {
+  const fs = require('fs');
+  const out = [];
+  let fds = [];
+  try {
+    fds = fs.readdirSync('/proc/self/fd');
+  } catch (e) {
+    return out;
+  }
+  for (const n of fds) {
+    const fd = parseInt(n, 10);
+    if (!(fd > 2))
+      continue;
+    let target = '';
+    try {
+      target = fs.readlinkSync(`/proc/self/fd/${n}`);
+    } catch (e) {
+      continue;
+    }
+    if (!target.includes('/single-instance-locks/'))
+      continue;
+    try {
+      fs.closeSync(fd);
+      out.push(target);
+    } catch (e) { /* gone already */ }
+  }
+  return out;
+}
+
+module.exports = { log, uptime, env, envb, cfg, mobileUA, desktopUA, fixup, displayHost, WEB, dropLauncherLock };

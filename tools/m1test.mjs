@@ -37,6 +37,21 @@ const server = http.createServer((req, res) => {
       'style="position:absolute;left:20px;top:20px;width:200px;height:60px"><script>' +
       'f.addEventListener("change",async()=>{const x=f.files[0];window.got=x?x.name+" "+x.size+" "+x.type+" "+' +
       '(await x.arrayBuffer()).byteLength:"none"});f.addEventListener("cancel",()=>{window.cancelled=true})</script></body>');
+  // Dropdowns: a plain select (groups, an option turned off, a hidden one), a
+  // list-style one (size 4, Chromium's own), a button calling showPicker();
+  // the page notes the events it gets.
+  if (u.pathname === '/select')
+    return html('<title>Select</title><body style="margin:0;font:18px sans-serif"><label for="s">Fruit</label>' +
+      '<select id="s" style="position:absolute;left:20px;top:40px;width:220px;height:50px">' +
+      '<option value="a">Apple</option><optgroup label="Yellow"><option value="b">Banana</option>' +
+      '<option value="l" disabled>Lemon</option></optgroup><option value="h" hidden>Hidden</option>' +
+      '<option value="c">Cherry</option></select>' +
+      '<select id="m" size="4" style="position:absolute;left:20px;top:120px;width:220px;height:120px">' +
+      '<option>One</option><option>Two</option></select>' +
+      '<button id="b" style="position:absolute;left:20px;top:280px;width:220px;height:50px" ' +
+      'onclick="s.showPicker()">pick</button><script>window.ev=[];' +
+      's.addEventListener("input",()=>ev.push("input:"+s.value));s.addEventListener("change",()=>ev.push("change:"+s.value));' +
+      'for(const k of ["pointerdown","mousedown","click","change"])m.addEventListener(k,()=>ev.push("m-"+k+":"+m.selectedIndex))</script></body>');
   // A OneTrust cookie banner (its markup; the reject button records the answer).
   if (u.pathname === '/consent')
     return html('<title>Consent</title><body><p>shop</p><div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk" ' +
@@ -426,6 +441,35 @@ try {
   await waitFor(async () => bar(`mode === 'panel' && panelKind === 'files'`), 5000);
   await bar(`$('paneldone').click(); true`);
   check('Back in the picker cancels', await waitFor(async () => evalIn(pageC, 'window.cancelled === true'), 3000));
+
+  // ---- dropdowns (main/choices.js): a tap shows Myoni's list in the bar
+  // (Chromium's desktop pop-up takes no touches on the phone); the choice
+  // reaches the page with input and change; Back chooses nothing
+  await evalIn(pageC, `location.href = '/select'`);
+  await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Select');
+  await tap(pageC, 120, 65);
+  const listText = await waitFor(async () => bar(`mode === 'panel' && panelKind === 'choose' &&
+    [$('paneltitle').textContent, ...[...document.querySelectorAll('#panelbody > *')].map((r) => r.className + ':' + r.textContent)].join('|')`), 5000);
+  check('a dropdown tap opens Myoni\'s list', !!listText && /^Fruit\|/.test(listText) &&
+    /row opt chosen:Apple\|section:Yellow\|row opt:Banana\|row opt off:Lemon\|row opt:Cherry$/.test(listText), String(listText));
+  check('Chromium\'s pop-up stays shut', await evalIn(pageC, `(() => { try { return !s.matches(':open'); } catch (e) { return 'no :open'; } })()`) === true);
+  await bar(`[...document.querySelectorAll('#panelbody .row')].find((r) => r.textContent === 'Banana').querySelector('.rowtext').click(); true`);
+  const chosen = await waitFor(async () => evalIn(pageC, `s.value === 'b' && ev.join(' ')`), 3000);
+  check('the chosen option reaches the page', chosen === 'input:b change:b' && await bar(`mode === 'bar'`), String(chosen));
+  await tap(pageC, 120, 65);
+  await waitFor(async () => bar(`mode === 'panel' && panelKind === 'choose'`), 5000);
+  await bar(`$('paneldone').click(); true`);
+  await sleep(300);
+  check('Back in the list chooses nothing', await evalIn(pageC, `s.value === 'b' && ev.length === 2`) === true);
+  await tap(pageC, 120, 305);
+  const viaPicker = await waitFor(async () => bar(`mode === 'panel' && panelKind === 'choose' && $('paneltitle').textContent`), 5000);
+  check('showPicker() opens the list too', viaPicker === 'Fruit', String(viaPicker));
+  await bar(`[...document.querySelectorAll('#panelbody .row')].find((r) => r.textContent === 'Cherry').querySelector('.rowtext').click(); true`);
+  check('… and its choice reaches the page', await waitFor(async () => evalIn(pageC, `s.value === 'c'`), 3000) === true);
+  await tap(pageC, 120, 140);
+  await sleep(500);
+  const listStyle = `${await bar(`mode + ' ' + panelKind`)} | ${await evalIn(pageC, `ev.join(' ')`)}`;
+  check('list-style selects stay Chromium\'s', /^bar  \|.* m-change:1$/.test(listStyle), listStyle);
 
   // ---- pages see a touch screen: coarse pointer, no hover
   const media = await evalIn(pageC, `['(pointer: coarse)', '(hover: none)', '(any-pointer: fine)', '(any-hover: hover)']

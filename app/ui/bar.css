@@ -456,6 +456,11 @@ body.panelopen .bar, body.panelopen .backdrop { display: none; }
 .row:has(.rowtext.tappable:active) .rowsub, .row.pressed .rowsub { color: var(--hl2); }
 .rowtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rowsub { font-size: var(--fs-xs); color: var(--secondary); margin-top: calc(2 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a dropdown's options (ComboBox menu): the current one in the highlight
+   colour, long ones wrap, ones the site turned off dimmed */
+.row.opt .rowtitle { white-space: normal; overflow-wrap: anywhere; }
+.row.opt.chosen .rowtitle { color: var(--hl); }
+.row.opt.off { opacity: 0.4; }
 /* the file picker's thumbnails (or the file's extension) */
 .thumb {
   flex: none;

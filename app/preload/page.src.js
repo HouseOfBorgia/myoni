@@ -4,7 +4,8 @@
 //   - keyboard: shared/kbdfield.js reports the focused text field; typed text
 //     comes back as kbd:apply (to the frame that reported focus);
 //   - every frame: turning a fullscreen video's picture (a button), cookie
-//     pop-ups answered (main/consent.js), file inputs (main/files.js);
+//     pop-ups answered (main/consent.js), file inputs (main/files.js),
+//     dropdowns (main/choices.js);
 //   - top frame only: pinch zoom on, swipe for back/forward, the scroll position after
 //     Back, frame timing and media state when stats are on ([raf] and
 //     [media] lines), and a phone's navigator.userAgentData for page scripts.
@@ -167,6 +168,83 @@ window.addEventListener('click', (e) => {
     t.dispatchEvent(new Event('change', { bubbles: true }));
   }, () => { filePicking = false; });
 }, true);
+
+// ---- dropdowns (main/choices.js): Chromium on Linux opens a <select>'s
+// options as a desktop pop-up window, which on the phone takes no touches.
+// A tap (Chromium opens the list on mousedown, also for a touch tap) or
+// showPicker() shows Myoni's list in the bar instead; the choice comes back
+// as an index and fires input and change as a real one. Selects drawn as
+// lists (multiple, size > 1) and customizable ones (appearance: base-select,
+// whose list is part of the page) are left to Chromium.
+function popupSelect(t) {
+  if (!(t instanceof HTMLSelectElement) || t.multiple || t.size > 1 || t.disabled)
+    return false;
+  try {
+    return getComputedStyle(t).appearance !== 'base-select';
+  } catch (e) {
+    return true;
+  }
+}
+function selectTitle(t) {
+  const lab = t.labels && t.labels[0] ? t.labels[0].textContent : '';
+  return String(t.getAttribute('aria-label') || lab || t.title || '').replace(/\s+/g, ' ').trim();
+}
+let choosing = null;
+function chooseFor(t) {
+  if (choosing)
+    return;
+  choosing = t;
+  const options = [];
+  for (const o of t.options) {
+    const g = o.parentElement instanceof HTMLOptGroupElement ? o.parentElement : null;
+    options.push({ label: String(o.label || o.text || '').replace(/\s+/g, ' ').trim(), group: g ? String(g.label || '') : '',
+                   disabled: o.disabled || !!(g && g.disabled), hidden: o.hidden });
+  }
+  ipcRenderer.invoke('page:choose', { title: selectTitle(t), selected: t.selectedIndex, options }).then((i) => {
+    choosing = null;
+    if (!Number.isInteger(i) || i < 0 || i >= t.options.length || i === t.selectedIndex || !t.isConnected || t.disabled)
+      return;
+    t.selectedIndex = i;
+    t.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    t.dispatchEvent(new Event('change', { bubbles: true }));
+  }, () => { choosing = null; });
+}
+window.addEventListener('mousedown', (e) => {
+  const t = e.composedPath ? e.composedPath()[0] : e.target;
+  if (!e.isTrusted || e.button !== 0 || !popupSelect(t))
+    return;
+  e.preventDefault();   // no pop-up (and no focus: given here)
+  try {
+    t.focus({ preventScroll: true });
+  } catch (err) { /* focus refused */ }
+  chooseFor(t);
+}, true);
+// showPicker() from the page's world: a request the preload hears (only
+// with a user gesture, as Chromium's own).
+const choosePick = '__myoni_choose_' + Math.random().toString(36).slice(2);
+window.addEventListener(choosePick, (e) => {
+  const t = e.composedPath ? e.composedPath()[0] : e.target;
+  if (popupSelect(t) && navigator.userActivation && navigator.userActivation.isActive)
+    chooseFor(t);
+}, true);
+try {
+  contextBridge.executeInMainWorld({ func: (name) => {
+    const P = HTMLSelectElement.prototype;
+    const sp = P.showPicker;
+    if (typeof sp !== 'function')
+      return;
+    Object.defineProperty(P, 'showPicker', { configurable: true, writable: true, value: function showPicker() {
+      if (this.multiple || this.size > 1 || getComputedStyle(this).appearance === 'base-select')
+        return sp.call(this);
+      if (!this.isConnected || this.disabled)
+        throw new DOMException('The select is not available.', 'InvalidStateError');
+      if (!(navigator.userActivation && navigator.userActivation.isActive))
+        throw new DOMException('showPicker() needs a user gesture.', 'NotAllowedError');
+      this.dispatchEvent(new CustomEvent(name, { composed: true }));
+      return undefined;
+    } });
+  }, args: [choosePick] });
+} catch (e) { /* not Electron's preload */ }
 
 // ---- location (main/geo.js): Chromium has no location provider on
 // Sailfish, so navigator.geolocation is answered from here; positions come

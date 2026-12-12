@@ -145,6 +145,25 @@ if (!store.settings.thirdPartyCookies)
   app.commandLine.appendSwitch('blink-settings',
     [given, 'forceAndroidOverlayScrollbar=true', touch, dark].filter(Boolean).join(','));
 }
+// Even scrolling under the finger. Lipstick sends ~80 touches/s to a 90 Hz
+// screen, so with Chromium's defaults about 1 frame in 10 got no new touch
+// and stood still: slow drags rippled. WaitForLateScrollEvents mode
+// UseScrollPredictorForEmptyQueue hands scroll steps over at frame starts
+// and predicts a step for a frame that got no touch. Flings go the same way,
+// and without ResampleScrollEventsForFling a fling step that missed its
+// frame left a stall and then a double (19% / 30% of fling frames). Phone,
+// 2026-12-12 (myoni.sh std/eq/ed/eqr): drag jitter 41% -> 17%, fling jitter
+// 16% -> 9%, Chromium-late frames 2.1/s -> 0.6/s. A command line that names
+// either feature (myoni.sh arms) or MYONI_SCROLL=chromium leaves Chromium's
+// own. (Merged into any enable-features given: a second switch would
+// replace them.)
+{
+  const en = app.commandLine.getSwitchValue('enable-features');
+  const dis = app.commandLine.getSwitchValue('disable-features');
+  if (process.env.MYONI_SCROLL !== 'chromium' && !/WaitForLateScrollEvents|ResampleScrollEventsForFling/.test(`${en},${dis}`))
+    app.commandLine.appendSwitch('enable-features',
+      [en, 'WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue', 'ResampleScrollEventsForFling'].filter(Boolean).join(','));
+}
 app.enableSandbox();  // every renderer, whatever its webPreferences say
 app.userAgentFallback = mobileUA(process.versions.chrome);
 // Chromium's popup and dialog toolkits would be GTK here, which is a stand-in.
@@ -519,7 +538,7 @@ function setupIpc() {
       h.goForward();
   });
   ipcMain.on('page:raf', (e, line) => {
-    if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe|loaf)\] /.test(line))
+    if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe|loaf|drag|fling)\] /.test(line))
       // (media lines with the time, @<s> as the log's t=, to set beside
       // fullscreen and turning)
       process.stderr.write((line.startsWith('[media] ') ? `[media] @${uptime()} ${line.slice(8)}` : line).slice(0, 400) + '\n');

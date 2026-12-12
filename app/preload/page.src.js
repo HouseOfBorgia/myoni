@@ -1039,6 +1039,178 @@ if (isTop) {
     requestAnimationFrame(f);
   }
 
+  // ---- one finger drag that scrolls the page ([drag], stats on, top frame):
+  // the page's scroll each frame while the finger is down, in device
+  // pixels. Even steps = smooth; stalls (no move) and doubles (> 1.6x the
+  // median) = the ripple. speed = slow/mid/fast by the median step. first =
+  // the first move after touch-down (touch slop: Chromium waits for the
+  // finger to leave a small circle, then catches up). Chromium hands the
+  // page few touchmoves while it scrolls (every 200 ms or so), so the
+  // touches' own timing is libtouchtime.so's [touch] line.
+  // ---- the fling after the finger lifts ([fling]): the same steps until the
+  // page stands still. A fling slows down smoothly, so each step should be
+  // close to the mean of its neighbours (jitter); lift = how the hand-over
+  // from finger to fling looks (frames that stood still right after the
+  // lift, and the first fling steps against the finger's last ones).
+  function dragStats() {
+    let d = null, fl = null, looping = false;
+    const dpr = () => window.devicePixelRatio || 1;
+    const median = (a) => {
+      const s = a.slice().sort((x, y) => x - y);
+      return s.length ? s[s.length >> 1] : 0;
+    };
+    // each step against the mean of its two neighbours, % of the mean step
+    // (a finger speeding up or a fling slowing down hardly counts; a stall
+    // or a double does)
+    const jitter = (a) => {
+      let j = 0;
+      for (let i = 1; i < a.length - 1; i++)
+        j += Math.abs(a[i] - (a[i - 1] + a[i + 1]) / 2);
+      const mean = a.reduce((x, y) => x + y, 0) / Math.max(a.length, 1);
+      return Math.round(100 * j / Math.max(a.length - 2, 1) / Math.max(mean, 0.01));
+    };
+    // a lone step against the steps on both sides (an overshoot put right),
+    // not a finger that turned round
+    const backsOf = (a) => {
+      let n = 0;
+      for (let i = 1; i < a.length - 1; i++)
+        if (a[i] !== 0 && Math.sign(a[i - 1]) === -Math.sign(a[i]) && Math.sign(a[i + 1]) === -Math.sign(a[i]))
+          n++;
+      return n;
+    };
+    const lateFrames = (dts) => {
+      const m = median(dts);
+      return dts.filter((x) => x > 1.5 * m).length;
+    };
+    const stepsOf = (f, k) => {
+      const s = [];
+      for (let i = 1; i < f.length; i++)
+        s.push({ s: (f[i][1] - f[i - 1][1]) * k, dt: f[i][0] - f[i - 1][0], t: f[i][0] });
+      return s;
+    };
+    function frame(t) {
+      if (d) {
+        d.f.push([t, window.scrollY]);
+      } else if (fl) {
+        const y = window.scrollY, last = fl.f[fl.f.length - 1][1];
+        fl.f.push([t, y]);
+        fl.still = y === last ? fl.still + 1 : 0;
+        if (fl.still >= 12 || t - fl.t0 > 6000)
+          flingEnd(0);
+      }
+      if (!d && !fl) {
+        looping = false;
+        return;
+      }
+      requestAnimationFrame(frame);
+    }
+    function flingEnd(caught) {
+      const r = fl;
+      fl = null;
+      if (!r)
+        return;
+      const k = dpr();
+      const s = stepsOf(r.f, k);
+      let e = s.length;
+      while (e > 0 && s[e - 1].s === 0)
+        e--;
+      const i0 = s.findIndex((x) => x.s !== 0);
+      if (i0 < 0 || i0 >= e)
+        return;
+      const a = s.slice(i0, e).map((x) => Math.abs(x.s));
+      const v0 = Math.max(...a.slice(0, 3));
+      if (a.length < 10 || v0 < 6)
+        return;   // the page settling after a slow drag, not a fling
+      // the fling's body: from its second step until it crawls (< 2 px)
+      let j = a.length;
+      while (j > 1 && a[j - 1] < 2)
+        j--;
+      const body = a.slice(1, j);
+      if (body.length < 8)
+        return;
+      let doubles = 0, stalls = 0;
+      for (let i = 1; i < body.length - 1; i++) {
+        const nb = (body[i - 1] + body[i + 1]) / 2;
+        if (body[i] === 0)
+          stalls++;
+        else if (body[i] > 1.6 * nb)
+          doubles++;
+      }
+      const backs = backsOf(s.slice(i0, e).map((x) => x.s));
+      const dist = Math.abs(s.slice(i0, e).reduce((x, y) => x + y.s, 0));
+      ipcRenderer.send('page:raf', `[fling] ms=${Math.round(s[e - 1].t - r.t0)} frames=${body.length} dist=${dist.toFixed(0)} ` +
+        `first_steps=${a.slice(0, 4).map((x) => x.toFixed(0)).join(',')} finger_last=${r.lift >= 0 ? r.lift.toFixed(0) : '-'} ` +
+        `lift_pause=${i0} lift_jump=${r.lift > 0 ? (v0 / r.lift).toFixed(2) : '-'} ` +
+        `jitter=${jitter(body)}% stalls=${stalls} doubles=${doubles} backs=${backs} ` +
+        `late_frames=${lateFrames(s.slice(i0, e).map((x) => x.dt))} caught=${caught}`);
+    }
+    addEventListener('touchstart', (e) => {
+      if (fl)
+        flingEnd(1);
+      if (e.touches.length !== 1) {
+        d = null;
+        return;
+      }
+      d = { t0: e.timeStamp, y0: e.touches[0].clientY, m: [], f: [] };
+      if (!looping) {
+        looping = true;
+        requestAnimationFrame(frame);
+      }
+    }, { capture: true, passive: true });
+    addEventListener('touchmove', (e) => {
+      if (!d)
+        return;
+      if (e.touches.length !== 1) {
+        d = null;
+        return;
+      }
+      d.m.push([e.timeStamp, e.touches[0].clientY]);
+    }, { capture: true, passive: true });
+    const end = (e) => {
+      const r = d;
+      d = null;
+      if (!r)
+        return;
+      const k = dpr();
+      const steps = stepsOf(r.f, k);
+      // the finger's last steps, for the hand-over to the fling
+      const tail = steps.slice(-3).map((x) => Math.abs(x.s));
+      fl = { t0: e.timeStamp, f: r.f.length ? [r.f[r.f.length - 1]] : [[e.timeStamp, window.scrollY]], still: 0,
+        lift: tail.length ? median(tail) : -1 };
+      if (!looping) {
+        looping = true;
+        requestAnimationFrame(frame);
+      }
+      const i0 = steps.findIndex((x) => x.s !== 0);
+      if (i0 < 0)
+        return;
+      // the steady part: from 3 frames after the first move to 2 before the end
+      const mid = steps.slice(i0 + 3, steps.length - 2);
+      if (mid.length < 8)
+        return;
+      const abs = mid.map((x) => Math.abs(x.s));
+      const med = median(abs);
+      const mean = abs.reduce((a, b) => a + b, 0) / abs.length;
+      const sd = Math.sqrt(abs.reduce((a, b) => a + (b - mean) ** 2, 0) / abs.length);
+      const stalls = mid.filter((x) => x.s === 0).length;
+      const backs = backsOf(mid.map((x) => x.s));
+      const doubles = mid.filter((x) => Math.abs(x.s) > 1.6 * med).length;
+      // touch slop: how far the finger had gone when the page first moved
+      const tFirst = steps[i0].t;
+      let finger = 0;
+      for (const [t, y] of r.m)
+        if (t <= tFirst)
+          finger = Math.abs(y - r.y0) * k;
+      ipcRenderer.send('page:raf', `[drag] ms=${Math.round(e.timeStamp - r.t0)} speed=${med < 10 ? 'slow' : med < 30 ? 'mid' : 'fast'} touchmoves=${r.m.length} ` +
+        `frames=${mid.length} step_median=${med.toFixed(1)} step_sd=${Math.round(100 * sd / Math.max(mean, 0.01))}% ` +
+        `stalls=${stalls} doubles=${doubles} backs=${backs} late_frames=${lateFrames(mid.map((x) => x.dt))} jitter=${jitter(abs)}% ` +
+        `first_ms=${Math.round(tFirst - r.t0)} first_step=${Math.abs(steps[i0].s).toFixed(0)} first_dt=${steps[i0].dt.toFixed(0)} ` +
+        `finger_then=${finger.toFixed(0)}`);
+    };
+    addEventListener('touchend', end, { capture: true, passive: true });
+    addEventListener('touchcancel', end, { capture: true, passive: true });
+  }
+
   let rafOn = false;
   function setCfg(c) {
     if (!c || typeof c !== 'object')
@@ -1048,6 +1220,8 @@ if (isTop) {
       rafOn = true;
       raf();
       mediaStats();
+      if (isTop)
+        dragStats();
     }
   }
   ipcRenderer.invoke('page:cfg').then(setCfg).catch(() => {});

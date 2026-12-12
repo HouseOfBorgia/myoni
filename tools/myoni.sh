@@ -29,6 +29,41 @@
 #   rn        the page processes' other threads at a lower priority (nice 5;
 #             a process may lower its own), so the scrolling thread goes first
 #             (the IO thread, which brings the touches, stays as it is)
+#   tt        (no effect: lipstick's touches arrive on time, 2026-12-12)
+#             touch times from lipstick (libtouchtime.so: Chromium on
+#             Wayland stamps a touch when it reads it, not when the finger
+#             was there; with tt it gets lipstick's own times, so the
+#             scroll resampler can even the steps out). Without tt the
+#             library only measures ([touch] lines); arm nt leaves it out.
+#   nt        no libtouchtime.so at all
+#   kal       Chromium's Kalman scroll predictor instead of linear resampling
+#             (tried 2026-12-12: awful)
+#   (Since M2.11 Myoni itself turns on eqr's scrolling, so std = eqr; an arm
+#   below that names the features replaces it, cs turns it off.)
+#   cs        Chromium's own scrolling (MYONI_SCROLL=chromium; std before M2.11)
+#   eq        a predicted scroll step for frames that got no new touch
+#             (lipstick sends ~85 touches/s to a 90 Hz screen: without it
+#             about 1 frame in 17 stands still; Chromium's
+#             WaitForLateScrollEvents mode UseScrollPredictorForEmptyQueue,
+#             linear, at most ~6 ms past the last touch)
+#             (tried 2026-12-12: slow drags perfect, something off at mid
+#             speed)
+#   eqx       eq with Chromium's experimental prediction: no ~6 ms limit,
+#             aims 4 ms later (fills those frames fully; may overshoot a
+#             little when the finger stops) (tried: slightly worse than eq)
+#   ed        eq's predicted step, but only when no touch has come ~3 ms into
+#             the frame; touches and fling steps that arrive early in a
+#             frame still go out at once, as without an arm (Chromium's mode
+#             UseScrollPredictorForDeadline). eq holds everything, flings
+#             too, until the next frame starts.
+#   eqr       eq, and flings resampled and predicted the same way
+#             (ResampleScrollEventsForFling): a fling step that misses its
+#             frame is filled in (tried 2026-12-12: best with ed, more
+#             natural; Myoni's default since M2.11)
+#   eqf       eq with Android Chrome's smoothing of predicted steps (one-euro
+#             filter, FilteringScrollPrediction + ScrollPredictorRefined-
+#             HasPrediction, both on by default only on Android)
+#   nrs       no scroll resampling (Chromium's ResamplingScrollEvents off)
 #   q         quiet: no page frame timing ([raf]/[media] lines), which runs a
 #             per-frame loop in every page and frame; for CPU comparisons
 #   v         verbose (Chromium INFO log, page console messages)
@@ -43,6 +78,9 @@ PRE="$D/libcrashtrace.so $D/libgtkhide.so"
 SA="$D/libswapahead.so"
 # the cover in the app switcher (needs swap-ahead's window; MYONI_COVER=0 off)
 [ -f "$D/libmyonicover.so" ] && PRE="$PRE $D/libmyonicover.so"
+# touch timing ([touch] lines; arm tt: lipstick's times; arm nt: left out)
+TT=""
+[ -f "$D/libtouchtime.so" ] && TT="$D/libtouchtime.so"
 ARM="${1:-std}"
 [ "$(id -u)" = 0 ] && { echo "Run as defaultuser, not root (exit devel-su first)."; exit 1; }
 mkdir -p "$D/logs"
@@ -62,6 +100,7 @@ export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
 GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
 PIN="" WL="" NICE="" CB="" RN=""
+FEAT="" DFEAT=""   # Chromium features the arms turn on / off (one switch each)
 _ifs=$IFS; IFS=+; set -f; set -- $ARM; set +f; IFS=$_ifs
 for a in "$@"; do
   case "$a" in
@@ -82,6 +121,16 @@ for a in "$@"; do
     ni)   NICE="nice -n 10" ;;
     cb)   CB=1 ;;
     rn)   RN=1 ;;
+    tt)   export MYONI_TOUCH_TIME=1 ;;
+    nt)   TT="" ;;
+    kal)  FEAT="$FEAT,ResamplingScrollEvents:predictor/kalman" ;;
+    eq)   FEAT="$FEAT,WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue" ;;
+    eqx)  FEAT="$FEAT,WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue,ResamplingScrollEventsExperimentalPrediction" ;;
+    cs)   export MYONI_SCROLL=chromium ;;
+    ed)   FEAT="$FEAT,WaitForLateScrollEvents:mode/UseScrollPredictorForDeadline" ;;
+    eqr)  FEAT="$FEAT,WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue,ResampleScrollEventsForFling" ;;
+    eqf)  FEAT="$FEAT,WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue,FilteringScrollPrediction,ScrollPredictorRefinedHasPrediction" ;;
+    nrs)  DFEAT="$DFEAT,ResamplingScrollEvents" ;;
     sa)   ;;   # the default now
     nsa)  SA="" ;;
     big)  BIG=$(for c in /sys/devices/system/cpu/cpu[0-9]*; do
@@ -90,9 +139,11 @@ for a in "$@"; do
                   END { s = ""; for (i = 1; i <= NR; i++) if (cap[i] == cap[NR]) s = s (s ? "," : "") id[i]; print s }')
           command -v taskset >/dev/null || { echo "taskset not found (util-linux)"; exit 1; }
           PIN="taskset -c $BIG" ;;
-    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v ol nf cr m0 ni nsa cb rn)"; exit 1 ;;
+    *)    echo "unknown arm: $a (std wl kp nk n60 wsw fps big ns v ol nf cr m0 ni nsa cb rn tt nt kal cs eq eqx ed eqr eqf nrs)"; exit 1 ;;
   esac
 done
+[ -n "$FEAT" ] && FLAGS="$FLAGS --enable-features=${FEAT#,}"
+[ -n "$DFEAT" ] && FLAGS="$FLAGS --disable-features=${DFEAT#,}"
 
 # Every 10 s: CPU ticks (100/s) and RSS of each process, by type.
 # Once at 20 s: is each process sandboxed (own pid/user namespace, seccomp)?
@@ -265,6 +316,53 @@ report() {
   if grep -q '^\[swipe\]' "$L"; then
     echo "-- swipe gestures (sideways moves only)"
     grep '^\[swipe\]' "$L" | cut -c1-260 | head -50
+  fi
+  if grep -q '^\[touch\]' "$L"; then
+    echo "-- touch timing (libtouchtime.so; 2 s windows with touches: lipstick's own intervals,"
+    echo "   when Chromium read them, how late against lipstick's clock)"
+    grep '^\[touch\] [a-z]' "$L" | grep -v ' events=' | head -3 | cut -c1-200
+    grep '^\[touch\] events=' "$L" | awk '
+      { for (i = 2; i <= NF; i++) if (split($i, kv, "=") == 2) v[kv[1]] = kv[2]
+        n++; hz += v["hz"]; bun += v["bunched"] + 0
+        if ($0 ~ /arrival_dt_ms/) { split($0, a, "arrival_dt_ms "); split(a[2], b, " "); split(b[2], c, "="); asd += c[2] }
+        split($0, a, "late_ms "); split(a[2], b, " "); split(b[1], c, "="); split(b[2], d, "="); split(b[3], e, "=")
+        lm += c[2]; lsd += d[2]; if (e[2] + 0 > lmax) lmax = e[2] + 0
+        split($0, a, "lipstick_dt_ms "); split(a[2], b, " "); split(b[2], d, "="); dsd += d[2] }
+      END { if (n) printf "windows %d: lipstick %.0f Hz (interval sd %.2f ms); read by Chromium: interval sd %.2f ms, bunched %.0f%%; late mean %.2f ms, sd %.2f, max %.1f\n",
+        n, hz / n, dsd / n, asd / n, bun / n, lm / n, lsd / n, lmax }'
+    grep '^\[touch\] events=' "$L" | head -4 | cut -c1-330
+  fi
+  if grep -q '^\[drag\]' "$L"; then
+    echo "-- finger drags that scrolled the page (steps per frame while the finger is down, device px;"
+    echo "   even = smooth; stalls = frames that did not move, doubles = > 1.6x the median,"
+    echo "   backwards = a lone step against its neighbours (an overshoot put right);"
+    echo "   speed by the median step: slow < 10, mid < 30, fast)"
+    grep '^\[drag\]' "$L" | awk '
+      { delete v; for (i = 2; i <= NF; i++) if (split($i, kv, "=") == 2) v[kv[1]] = kv[2]
+        n++; F += v["frames"]; S += v["stalls"]; D += v["doubles"]; B += v["backs"]; LF += v["late_frames"]; sd[n] = v["step_sd"] + 0; jt[n] = v["jitter"] + 0; fd[n] = v["first_dt"] + 0
+        fm[n] = v["first_ms"] + 0; ft[n] = v["finger_then"] + 0; fs[n] = v["first_step"] + 0
+        c = v["speed"]; if (c == "") c = "slow"; cn[c]++; cF[c] += v["frames"]; cS[c] += v["stalls"]; cD[c] += v["doubles"]; cB[c] += v["backs"]
+        cj[c, cn[c]] = v["jitter"] + 0 }
+      function med(a, n,   i, j, x) { for (i = 2; i <= n; i++) { x = a[i]; j = i - 1; while (j > 0 && a[j] > x) { a[j + 1] = a[j]; j-- } a[j + 1] = x } return a[int((n + 1) / 2)] }
+      END { printf "drags %d, frames %d: JITTER median %d%% (each step against its neighbours; 0 = even); stalls %.1f%%, doubles %.1f%%, backwards %.1f%%, late frames %.1f%%; spread %d%%\n", n, F, med(jt, n), 100 * S / F, 100 * D / F, 100 * B / F, 100 * LF / F, med(sd, n)
+        for (k = 1; k <= 3; k++) { c = k == 1 ? "slow" : k == 2 ? "mid" : "fast"; if (!cn[c]) continue
+          delete a; for (i = 1; i <= cn[c]; i++) a[i] = cj[c, i]
+          printf "  %-4s %2d drags, %4d frames: jitter median %d%%, stalls %.1f%%, doubles %.1f%%, backwards %.1f%%\n", c, cn[c], cF[c], med(a, cn[c]), 100 * cS[c] / cF[c], 100 * cD[c] / cF[c], 100 * cB[c] / cF[c] }
+        printf "start: first move %d ms after touch-down (median), finger had gone %d px, first step %d px over a %d ms frame\n", med(fm, n), med(ft, n), med(fs, n), med(fd, n) }'
+    grep '^\[drag\]' "$L" | tail -6 | cut -c1-280
+  fi
+  if grep -q '^\[fling\]' "$L"; then
+    echo "-- flings after the finger lifted (steps per frame until the page stands still, device px;"
+    echo "   a fling slows down smoothly, so jitter = each step against its neighbours; 0 = even)"
+    grep '^\[fling\]' "$L" | awk '
+      { delete v; for (i = 2; i <= NF; i++) if (split($i, kv, "=") == 2) v[kv[1]] = kv[2]
+        n++; F += v["frames"]; S += v["stalls"]; D += v["doubles"]; B += v["backs"]; LF += v["late_frames"]; C += v["caught"]
+        jt[n] = v["jitter"] + 0; lp[n] = v["lift_pause"] + 0; if (v["lift_pause"] + 0 > 0) LPN++
+        if (v["lift_jump"] != "-") { m++; lj[m] = v["lift_jump"] + 0 } }
+      function med(a, n,   i, j, x) { for (i = 2; i <= n; i++) { x = a[i]; j = i - 1; while (j > 0 && a[j] > x) { a[j + 1] = a[j]; j-- } a[j + 1] = x } return a[int((n + 1) / 2)] }
+      END { printf "flings %d (%d stopped by a touch), frames %d: JITTER median %d%%; stalls %.1f%%, doubles %.1f%%, backwards %.1f%%, late frames %.1f%%\n", n, C, F, med(jt, n), 100 * S / F, 100 * D / F, 100 * B / F, 100 * LF / F
+        printf "hand-over at the lift: page stood still after %d of %d lifts (median %d frames); first fling step / finger'"'"'s last step median %s (1 = seamless)\n", LPN, n, med(lp, n), m ? sprintf("%.2f", med(lj, m)) : "-" }'
+    grep '^\[fling\]' "$L" | tail -6 | cut -c1-280
   fi
   echo "-- page animation frames ([raf], 2 s windows; scrolling = scroll position changed)"
   grep '^\[raf\]' "$L" | awk '
@@ -450,7 +548,7 @@ cd "$D" || exit 1
 # wl: libwayland logs every message; the ones sent each frame or for each
 # touch are left out, the window's own (xdg_*, wl_output, configure) kept.
 WLNOISE='wl_surface@[0-9]+\.(frame|attach|damage|damage_buffer|commit|set_buffer_scale)|wl_callback@[0-9]+\.done|wl_display@1\.delete_id|wl_buffer@[0-9]+\.release|wl_touch@|wl_pointer@|wp_presentation|zwp_linux_buffer|zwp_linux_dmabuf|wl_region@|wl_callback#|wl_buffer#|wl_shm_pool'
-( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE${SA:+ $SA}" setsid $NICE $PIN "$EXE" $GFX $FLAGS < /dev/null
+( LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE${SA:+ $SA}${TT:+ $TT}" setsid $NICE $PIN "$EXE" $GFX $FLAGS < /dev/null
   echo "[run] browser exited, status $?" ) 2>&1 |
   if [ -n "$WL" ]; then grep -E -v "$WLNOISE"; else cat; fi >> "$L" &
 sample >> "$L" 2>/dev/null &

@@ -13,6 +13,9 @@
 #     cover buttons (preload/cover.c; needs libswapahead.so's window);
 #   - libswapahead.so, preloaded (arm nsa leaves it out): swaps stop waiting
 #     for the GPU, a helper thread hands the frame to lipstick (preload/).
+#   - libtouchtime.so, preloaded by myoni.sh (test runs; arm nt leaves it
+#     out): touch timing [touch] lines; arm tt gives Chromium lipstick's
+#     touch times instead of their arrival (preload/touchtime.c).
 # Copied from the Electron probe (baltic-engine commit bde08a9, baltic/eprobe
 # and baltic/cefprobe).
 cmake_minimum_required(VERSION 3.21)
@@ -59,6 +62,11 @@ add_library(swapahead SHARED preload/swapahead.c)
 set_target_properties(swapahead PROPERTIES NO_SONAME TRUE)
 target_compile_options(swapahead PRIVATE -O2 -Wall)
 target_link_libraries(swapahead PRIVATE dl pthread)
+
+add_library(touchtime SHARED preload/touchtime.c)
+set_target_properties(touchtime PROPERTIES NO_SONAME TRUE)
+target_compile_options(touchtime PRIVATE -O2 -Wall)
+target_link_libraries(touchtime PRIVATE dl pthread)
 
 add_library(myonicover SHARED preload/cover.c)
 set_target_properties(myonicover PROPERTIES NO_SONAME TRUE)

@@ -133,7 +133,7 @@ doesn't expose it, so it would need our own Electron build later.
   - ad blocking, third-party cookie blocking, cookie banners (next section)
   - per-site permissions: microphone, location, notifications; camera comes later
   - find in page, desktop site, private tabs, settings page
-- **M2, Sailfish integration:**
+- **M2, Sailfish integration** (done 2026-12-13):
   - lock-screen media controls: Electron's own MPRIS works on the PC (identity "myoni",
     metadata from navigator.mediaSession, Pause from D-Bus pauses); WORKS on the phone's lock
     screen (2026-12-10, no code needed).
@@ -169,6 +169,22 @@ doesn't expose it, so it would need our own Electron build later.
     the bar shows Myoni's picker (Recent + Places: Downloads, Documents, Pictures, Camera,
     Screenshots, Videos, Music, memory cards = what sailjail can grant; real paths checked),
     files go back as bytes into File objects; 256 MB per pick
+  - scrolling (M2.9-M2.11, 2026-12-12): fixed page backgrounds scroll with the page (user CSS
+    background-attachment: scroll, as iOS Safari; palemoon.org repainted every frame); Chromium's
+    WaitForLateScrollEvents mode UseScrollPredictorForEmptyQueue + ResampleScrollEventsForFling
+    on by default (main/index.js): lipstick sends ~80 touches/s to the 90 Hz screen, so about one
+    frame in ten stood still. Phone, yle.fi: drag jitter 41% -> 17%, fling 16% -> 9%. Measured
+    by myoni.sh ([touch] libtouchtime.so, [drag], [fling]; arms cs eq eqx ed eqr eqf ...)
+  - phone status 2026-12-12: confirmed: lock-screen controls, cover tile, App Grid entry and
+    single instance (M2.8), web apps, file uploads, scrolling, location, notifications, tel:
+    and mailto: links, the cover's play/pause button.
+    M2.12 fixes: the reader view showed only a grey line (build.sh copied bar.js alone, the
+    reader's preload was missing; the build now copies every preload and fails on a missing
+    one); the cover's button said play while a yle.fi video played (a second player's pause
+    event), now it follows the MPRIS player's PlaybackStatus (sfoshelper mpris-status).
+  - **M2 done 2026-12-13:** dropdowns, the reader view and the cover button confirmed on the
+    phone too (the first M2.12 unpack had stopped early: unpack with Myoni closed, and
+    check `&& echo unpacked OK`; the log's first lines now say which build runs)
 - **M3, packaging & hardening:**
   - RPM in the store layout (`/usr/share/myoni/...`, private libs, filtered Requires,
     `/usr/bin/myoni`)
@@ -182,6 +198,24 @@ doesn't expose it, so it would need our own Electron build later.
   - an update routine: each Electron patch release, regenerate stubs and run the checks
 - **Later:** hardware video decoding and camera, both tried without a rebuild first
   (below). NFC security keys (not needed yet).
+
+## Backlog (keep an eye on)
+
+- **Start-of-drag jump** (2026-12-12): a drag stands still, then the page catches up ~30-45 px in
+  one frame. Chromium starts the scroll ~3 ms after it hears the finger past its 15 px slop
+  and the page moves the next frame, but the first move it hears of is already ~45 px from
+  the touch-down point (myoni.sh "start, step by step"). Felt in Sailfish Browser on yle.fi
+  too, not in other Sailfish apps: probably the site (yle.fi's header bar). No page touch
+  listener was blocking (0 of 15 drags). Watch other sites.
+- **Kick at the lift** with the default scrolling: the first fling step ~1.2-1.3x the finger's
+  last one (Chromium's fling resampling); mild, may be part of the natural feel.
+- **Desktop-only layouts** (palemoon.org): Chromium desktop ignores the meta viewport; at page
+  zoom 2.5 pages with an ~800 px minimum width scroll sideways. A real fix = device scale 2.5
+  + Blink's mobile viewport settings (bigger change).
+- **WhatsApp links** (wa.me, api.whatsapp.com): open the WhatsApp app instead of its web page,
+  if Android App Support gives the app a link handler on Sailfish (to check on the phone).
+- **date/time/color inputs** probably open the same untouchable desktop popup the dropdowns did
+  (unchecked).
 
 ## Ad blocking, cookies, banners
 

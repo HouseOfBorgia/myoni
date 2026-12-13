@@ -51,6 +51,16 @@ try {
     const HZ = Number(process.env.SHIMMER_TOUCH_HZ || 80), V = Number(process.env.SHIMMER_SPEED || 1);  // css px per report
     await evalIn(c, 'window.scrollTo(0, 3000)');
     await frames();
+    // SHIMMER_BUSY=<ms>: keep the page's main thread busy in <ms> tasks
+    // (like a script-heavy site on the phone's slower cores)
+    // SHIMMER_BLOCK=1: a non-passive touchstart listener on a wrapper round
+    // the whole page (window, document and body would be made passive)
+    // (the page's main thread then decides whether a touch may scroll)
+    if (process.env.SHIMMER_BLOCK)
+      await evalIn(c, `(() => { const w = document.createElement('div'); w.append(...document.body.childNodes); document.body.append(w); w.addEventListener('touchstart', () => {}, { passive: false }); return document.elementFromPoint(200, 700).tagName; })()`).then((t) => console.log('element under the finger:', t));
+    await frames();
+    if (process.env.SHIMMER_BUSY)
+      await evalIn(c, `(() => { const b = ${Number(process.env.SHIMMER_BUSY)}; setInterval(() => { const t = performance.now(); while (performance.now() - t < b) {} }, b + 5); return 1; })()`);
     await evalIn(c, `window.__f = []; (function f(t) { window.__f.push([t, scrollY]); if (window.__f.length < 600) requestAnimationFrame(f); })(performance.now()); 1`);
     // input-path trace: which input stages ran (SHIMMER_TRACE=1)
     const names = {};
@@ -59,8 +69,12 @@ try {
     if (process.env.SHIMMER_TRACE) {
       c.onEvent = (m, p) => {
         if (m === 'Tracing.dataCollected')
-          for (const e of p.value)
-            if (/Predict|Resampl|DeliverInput|Synthetic|InputHandlerProxy|GestureScroll|Dispatch.*Input|MainThread|HitTest|HaveHandler|NonBlocking|DidNotHandle|DropEvent|TouchAction/i.test(e.name) || (e.args && e.args.data && e.args.data.step)) {
+          for (const e of p.value) {
+            // SHIMMER_TRACE=4: a timeline of the drag's start (touch-down to
+            // the first scroll steps), printed after the trace ends
+            if (process.env.SHIMMER_TRACE === '4' && /HandleTouchStart|HandleTouchMove|HitTest|Allowed TouchAction|OnSetTouchAction|OnSetCompositorAllowedTouchAction|HandleGestureScrollBegin|HandleGestureScrollUpdate$|Handle On Impl|Ignore Scroll|ContinueScrollBegin|MainThreadEventQueue::HandleEvent|BeginMainFrame$|ProxyImpl::ScheduledActionDraw|DrawFrame|^GestureScroll|TouchEventQueue|FilterGestureEvent|RenderWidgetHostImpl::ForwardGestureEvent|RenderWidgetHostImpl::ForwardTouchEvent|InputRouterImpl::SendGestureEvent|InputRouterImpl::SendTouchEvent/.test(e.name) && e.ts)
+              (names.tl = names.tl || []).push([e.ts, e.name, e.ph, e.dur ? (e.dur / 1000).toFixed(1) : '', e.args && Object.keys(e.args).length ? JSON.stringify(e.args).slice(0, 160) : '']);
+            if (/Predict|Resampl|DeliverInput|Synthetic|InputHandlerProxy|GestureScroll|Dispatch.*Input|MainThread|HitTest|HaveHandler|NonBlocking|DidNotHandle|DropEvent|TouchAction|Handle On Impl|Ignore Scroll/i.test(e.name) || (e.args && e.args.data && e.args.data.step)) {
               names[e.name] = (names[e.name] || 0) + 1;
               if (process.env.SHIMMER_TRACE === '3' && /ScrollBegin|HitTest|HaveHandler|NonBlocking|DidNotHandle|DropEvent|Adding TouchAction|HandleEvent/.test(e.name) && e.args && Object.keys(e.args).length)
                 console.log('trace', e.name, e.ph, e.dur || '', JSON.stringify(e.args).slice(0, 300));
@@ -69,6 +83,7 @@ try {
               if (/ResampleScrollEvents|HandleGestureScrollUpdate$/.test(e.name) && e.args && Object.keys(e.args).length && (names[e.name] % 20 === 5))
                 console.log('trace args', e.name, e.ph, JSON.stringify(e.args).slice(0, 600));
             }
+          }
         if (m === 'Tracing.tracingComplete')
           traceDone();
       };
@@ -98,7 +113,20 @@ try {
       await c.send('Tracing.end');
       await Promise.race([traceEnd, sleep(5000)]);
       c.onEvent = null;
+      const tl = names.tl;
+      delete names.tl;
       console.log('input trace:', JSON.stringify(names));
+      if (tl) {
+        tl.sort((a, b) => a[0] - b[0]);
+        const t0 = (tl.find((x) => /HandleTouchStart/.test(x[1])) || tl[0])[0];
+        let gsu = 0;
+        for (const [ts, n, ph, dur, args] of tl) {
+          const ms = (ts - t0) / 1000;
+          if (ms < -5 || ms > 400 || (/ScrollUpdate/.test(n) && ++gsu > 12) || (/HandleTouchMove|ForwardTouchEvent|SendTouchEvent|HandleEvent/.test(n) && ms > 150))
+            continue;
+          console.log(`tl ${ms.toFixed(1).padStart(7)} ms ${n} ${ph} ${dur} ${args}`);
+        }
+      }
     }
     const f = await evalIn(c, 'JSON.stringify(window.__f)');
     const fr = JSON.parse(f);

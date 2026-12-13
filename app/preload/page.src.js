@@ -1151,7 +1151,10 @@ if (isTop) {
         d = null;
         return;
       }
-      d = { t0: e.timeStamp, y0: e.touches[0].clientY, m: [], f: [] };
+      // cancelable: Chromium sent the touch to the page's main thread and
+      // waits for it (a non-passive listener where the finger landed) before
+      // it may scroll
+      d = { t0: e.timeStamp, y0: e.touches[0].clientY, m: [], f: [], blocking: e.cancelable };
       if (!looping) {
         looping = true;
         requestAnimationFrame(frame);
@@ -1164,7 +1167,13 @@ if (isTop) {
         d = null;
         return;
       }
-      d.m.push([e.timeStamp, e.touches[0].clientY]);
+      d.m.push([e.timeStamp, e.touches[0].clientY, e.cancelable]);
+    }, { capture: true, passive: true });
+    // Chromium cancels the finger's pointer when it starts a touch scroll
+    // (its TouchScrollStarted), stamped with that moment
+    addEventListener('pointercancel', (e) => {
+      if (d && e.pointerType === 'touch' && !d.pc)
+        d.pc = e.timeStamp;
     }, { capture: true, passive: true });
     const end = (e) => {
       const r = d;
@@ -1201,11 +1210,21 @@ if (isTop) {
       for (const [t, y] of r.m)
         if (t <= tFirst)
           finger = Math.abs(y - r.y0) * k;
+      // where the start's time goes: the page hears of the finger past
+      // Chromium's 15 px (slop; touchmoves come at most once a frame),
+      // Chromium starts the scroll (pointercancel), the page moves (first)
+      const slop = r.m.find(([, y]) => Math.abs(y - r.y0) * k >= 15);
+      let atStart = null;
+      for (const x of r.m)
+        if (r.pc && x[0] <= r.pc)
+          atStart = x;
       ipcRenderer.send('page:raf', `[drag] ms=${Math.round(e.timeStamp - r.t0)} speed=${med < 10 ? 'slow' : med < 30 ? 'mid' : 'fast'} touchmoves=${r.m.length} ` +
         `frames=${mid.length} step_median=${med.toFixed(1)} step_sd=${Math.round(100 * sd / Math.max(mean, 0.01))}% ` +
         `stalls=${stalls} doubles=${doubles} backs=${backs} late_frames=${lateFrames(mid.map((x) => x.dt))} jitter=${jitter(abs)}% ` +
         `first_ms=${Math.round(tFirst - r.t0)} first_step=${Math.abs(steps[i0].s).toFixed(0)} first_dt=${steps[i0].dt.toFixed(0)} ` +
-        `finger_then=${finger.toFixed(0)}`);
+        `finger_then=${finger.toFixed(0)} slop_ms=${slop ? Math.round(slop[0] - r.t0) : '-'} ` +
+        `start_ms=${r.pc ? Math.round(r.pc - r.t0) : '-'} finger_at_start=${atStart ? (Math.abs(atStart[1] - r.y0) * k).toFixed(0) : '-'} ` +
+        `blocking=${r.blocking ? 1 : 0} cancelable_moves=${r.m.filter((x) => x[2]).length}`);
     };
     addEventListener('touchend', end, { capture: true, passive: true });
     addEventListener('touchcancel', end, { capture: true, passive: true });

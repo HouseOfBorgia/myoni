@@ -84,6 +84,12 @@ class Reader {
       },
     });
     const wc = view.webContents;
+    // What the view does, in Myoni's log (its page logs nothing otherwise:
+    // M2.11 on the phone showed an empty view and said nothing)
+    wc.on('preload-error', (e, p, err) => log(`reader: preload error (${err && err.message})`));
+    wc.on('console-message', (e) => log(`reader console: ${String(e.message).slice(0, 200)}`));
+    wc.on('did-fail-load', (e, code, desc) => log(`reader: load failed (${code} ${desc})`));
+    wc.on('render-process-gone', (e, d) => log(`reader: renderer gone (${d.reason})`));
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler((d) => {
       if (WEB.test(d.url))
@@ -93,6 +99,15 @@ class Reader {
     wc.on('did-finish-load', () => {
       wc.setZoomFactor(this.opts.zoom);
       wc.send('reader:article', Object.assign({ url: t.url, host: displayHost(t.url) }, a, { look: this.opts.look() }));
+      // did the article arrive? (bridge, title, paragraphs)
+      setTimeout(() => {
+        if (wc.isDestroyed())
+          return;
+        wc.executeJavaScript(`[typeof window.reader, document.getElementById('title').textContent.length,
+          document.querySelectorAll('#body p').length, innerWidth + 'x' + innerHeight].join(' ')`)
+          .then((r) => log(`reader view shows: bridge=${String(r).replace(/ /, ' title=').replace(/ (\d+) /, ' paragraphs=$1 size=')}`),
+                (err) => log(`reader view check failed (${err.message})`));
+      }, 1500);
     });
     this.view = view;
     this.tab = t;

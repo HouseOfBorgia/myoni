@@ -61,7 +61,15 @@ mkdir -p "$A"
 cp -a "$R/app/package.json" "$R/app/main" "$R/app/ui" "$R/app/shared" "$R/app/vendor" "$A/"
 mkdir -p "$A/preload"
 python3 -I "$R/tools/gen-preload.py" "$R/app/preload/page.src.js" "$A/preload/page.js"
-cp "$R/app/preload/bar.js" "$A/preload/"
+# the others as they are (bar, reader view); page.js is the generated one
+for f in "$R"/app/preload/*.js; do
+  case "$f" in *.src.js|*/page.js) ;; *) cp "$f" "$A/preload/" ;; esac
+done
+# every preload the main process names must be in the bundle (M2's reader
+# view shipped without its preload: an empty grey view on the phone)
+for f in $(grep -ho "'preload', '[a-z.-]*'" "$R"/app/main/*.js | sed "s/.*, '//; s/'\$//" | sort -u); do
+  [ -f "$A/preload/$f" ] || { echo "build: preload/$f missing from the bundle" >&2; exit 1; }
+done
 # Packages (pure JS: Ghostery's ad blocker), exactly as package-lock.json
 # says; npm's peer install of a second Electron is left out.
 (cd "$R/app" && npm ci --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund >/dev/null)
@@ -70,6 +78,8 @@ cp -a "$R/app/node_modules" "$A/"
 # phone only loads it (app/main/privacy.js). Kept in app/ too for PC tests.
 node "$R/app/main/adblock-worker.js" "$R/app/adblock.bin"
 cp "$R/app/adblock.bin" "$A/"
+# which build this is, in the log's first lines (main/index.js)
+echo "$(date -u +%Y%m%d-%H%M) $(git -C "$R" rev-parse --short HEAD 2>/dev/null || echo nogit)$(git -C "$R" diff --quiet HEAD 2>/dev/null || echo +changes)" > "$A/build-id"
 install -m 755 "$R/tools/myoni.sh" "$B/myoni.sh"
 install -m 755 "$R/tools/myoni-app.sh" "$B/myoni-app.sh"
 mkdir -p "$B/icons" && cp -r "$R/icons/." "$B/icons/"   # harbour-myoni (App Grid, notifications)

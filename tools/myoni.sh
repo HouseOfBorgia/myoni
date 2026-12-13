@@ -341,6 +341,8 @@ report() {
       { delete v; for (i = 2; i <= NF; i++) if (split($i, kv, "=") == 2) v[kv[1]] = kv[2]
         n++; F += v["frames"]; S += v["stalls"]; D += v["doubles"]; B += v["backs"]; LF += v["late_frames"]; sd[n] = v["step_sd"] + 0; jt[n] = v["jitter"] + 0; fd[n] = v["first_dt"] + 0
         fm[n] = v["first_ms"] + 0; ft[n] = v["finger_then"] + 0; fs[n] = v["first_step"] + 0
+        if (v["slop_ms"] != "" && v["slop_ms"] != "-" && v["start_ms"] != "-") { q++; sl[q] = v["slop_ms"] + 0; st[q] = v["start_ms"] + 0; fa[q] = v["finger_at_start"] + 0; wt[q] = v["first_ms"] - v["start_ms"] }
+        if (v["blocking"] != "") { nb++; if (v["blocking"] == 1) BL++ }
         c = v["speed"]; if (c == "") c = "slow"; cn[c]++; cF[c] += v["frames"]; cS[c] += v["stalls"]; cD[c] += v["doubles"]; cB[c] += v["backs"]
         cj[c, cn[c]] = v["jitter"] + 0 }
       function med(a, n,   i, j, x) { for (i = 2; i <= n; i++) { x = a[i]; j = i - 1; while (j > 0 && a[j] > x) { a[j + 1] = a[j]; j-- } a[j + 1] = x } return a[int((n + 1) / 2)] }
@@ -348,8 +350,10 @@ report() {
         for (k = 1; k <= 3; k++) { c = k == 1 ? "slow" : k == 2 ? "mid" : "fast"; if (!cn[c]) continue
           delete a; for (i = 1; i <= cn[c]; i++) a[i] = cj[c, i]
           printf "  %-4s %2d drags, %4d frames: jitter median %d%%, stalls %.1f%%, doubles %.1f%%, backwards %.1f%%\n", c, cn[c], cF[c], med(a, cn[c]), 100 * cS[c] / cF[c], 100 * cD[c] / cF[c], 100 * cB[c] / cF[c] }
-        printf "start: first move %d ms after touch-down (median), finger had gone %d px, first step %d px over a %d ms frame\n", med(fm, n), med(ft, n), med(fs, n), med(fd, n) }'
-    grep '^\[drag\]' "$L" | tail -6 | cut -c1-280
+        printf "start: first move %d ms after touch-down (median), finger had gone %d px, first step %d px over a %d ms frame\n", med(fm, n), med(ft, n), med(fs, n), med(fd, n)
+        if (q) printf "start, step by step (medians of %d drags): page heard of the finger past 15 px at %d ms; Chromium started the scroll at %d ms (finger %d px); page moved %d ms after that\n", q, med(sl, q), med(st, q), med(fa, q), med(wt, q)
+        if (nb) printf "touches that waited for the page (a non-passive touch listener under the finger): %d of %d drags\n", BL, nb }'
+    grep '^\[drag\]' "$L" | tail -6 | cut -c1-400
   fi
   if grep -q '^\[fling\]' "$L"; then
     echo "-- flings after the finger lifted (steps per frame until the page stands still, device px;"

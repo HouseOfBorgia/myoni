@@ -9,6 +9,7 @@
 #include <QStringList>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QDBusVirtualObject>
 #include <QDateTime>
 #include <QGeoCoordinate>
@@ -219,6 +220,25 @@ void handle(const QString& op, const QJsonObject& o) {
     QDBusMessage m = QDBusMessage::createMethodCall(name, "/org/mpris/MediaPlayer2",
                                                     "org.mpris.MediaPlayer2.Player", cmd);
     QDBusConnection::sessionBus().asyncCall(m);
+  } else if (op == "mpris-status") {
+    // The player's PlaybackStatus (Playing/Paused/Stopped), as the lock
+    // screen shows it and PlayPause toggles it: the cover's button follows
+    // it (a tab's media events alone can't tell which of several players
+    // paused). "" = no player of Myoni's.
+    const QString name = mprisName();
+    if (name.isEmpty()) {
+      g_put(QJsonObject{{"ev", "mpris-status"}, {"status", ""}});
+      return;
+    }
+    QDBusMessage m = QDBusMessage::createMethodCall(name, "/org/mpris/MediaPlayer2",
+                                                    "org.freedesktop.DBus.Properties", "Get");
+    m << QStringLiteral("org.mpris.MediaPlayer2.Player") << QStringLiteral("PlaybackStatus");
+    auto* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m));
+    QObject::connect(w, &QDBusPendingCallWatcher::finished, [](QDBusPendingCallWatcher* w) {
+      QDBusPendingReply<QDBusVariant> r = *w;
+      g_put(QJsonObject{{"ev", "mpris-status"}, {"status", r.isValid() ? r.value().variant().toString() : QString()}});
+      w->deleteLater();
+    });
   } else if (op == "loc-start") {
     locStart(o.value("high").toInt() != 0);
   } else if (op == "loc-stop") {

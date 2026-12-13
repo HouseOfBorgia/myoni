@@ -47,6 +47,7 @@ class Lipstick {
     this.service = '';           // the helper's cover service
     this.mediaTab = null;
     this.playing = false;
+    this.statusTimer = null;
     this.actions = null;
     this.drawTimer = null;
     this.drawing = false;
@@ -141,8 +142,10 @@ class Lipstick {
       const v = this.read('visible') === '1';
       if (v !== this.visible) {
         this.visible = v;
-        if (v)
+        if (v) {
           this.schedule(0, true);
+          this.askStatus(0);
+        }
       }
     }
   }
@@ -155,12 +158,35 @@ class Lipstick {
     } else if (ev.ev === 'cover') {
       if ((ev.n | 0) === 0 && this.mediaTab) {
         this.helper.send({ op: 'mpris', cmd: 'PlayPause' });
-        // shown at once; the page's events confirm it
+        // shown at once; the player's own state confirms it
         this.playing = !this.playing;
         this.pushActions();
         this.schedule(300);
+        this.askStatus(600);
+      }
+    } else if (ev.ev === 'mpris-status') {
+      // the player's state as the lock screen shows it: a tab's media
+      // events don't say which player they're about (yle.fi: a second
+      // player's pause left the button at play while the video played on)
+      const st = String(ev.status || '');
+      if (this.mediaTab && (st === 'Playing' || st === 'Paused')) {
+        const playing = st === 'Playing';
+        if (playing !== this.playing) {
+          log(`cover: player says ${st}`);
+          this.playing = playing;
+          this.pushActions();
+          this.coverChanged(100);
+        }
       }
     }
+  }
+
+  // Ask the helper for the player's PlaybackStatus (answer: 'mpris-status').
+  askStatus(ms) {
+    if (!this.mediaTab || !this.helper)
+      return;
+    clearTimeout(this.statusTimer);
+    this.statusTimer = setTimeout(() => this.helper.send({ op: 'mpris-status' }), ms);
   }
 
   // ---- media in tabs
@@ -171,6 +197,7 @@ class Lipstick {
     this.playing = playing;
     this.pushActions();
     this.coverChanged(400);
+    this.askStatus(400);   // Chromium's media session follows the page's events
   }
 
   tabGone(t) {

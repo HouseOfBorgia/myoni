@@ -1027,7 +1027,11 @@ process.on('SIGTERM', () => app.quit());
 process.on('SIGINT', () => app.quit());
 
 app.whenReady().then(() => {
-  log(`browser process: myoni ${app.getVersion()} electron ${process.versions.electron} ` +
+  let build = 'source';   // tools/build.sh writes build-id: which build a phone log is from
+  try {
+    build = require('fs').readFileSync(path.join(__dirname, '..', 'build-id'), 'utf8').trim();
+  } catch (e) { /* run from the repo */ }
+  log(`browser process: myoni ${app.getVersion()} build ${build} electron ${process.versions.electron} ` +
       `(Chromium ${process.versions.chrome}) zoom=${cfg.zoom} ` +
       `stats=${cfg.stats ? 1 : 0} keyboard=${cfg.kbd ? 1 : 0}`);
   privacy.load();

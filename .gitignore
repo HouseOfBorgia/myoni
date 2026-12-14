@@ -5,3 +5,4 @@ out/
 *.rpm
 app/preload/page.js
 app/adblock.bin
+app/adblock/

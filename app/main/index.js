@@ -1,8 +1,10 @@
 // index.js -- Myoni's main process.
 //
-// One frameless window, laid out like Atlantic: the shown tab's page fills
-// it down to the bar, a full-width strip along the bottom (ui/bar.html, its
-// own sandboxed view). The bar view grows to the whole window for the
+// One frameless window: the shown tab's page fills it and the bar
+// (ui/bar.html, its own sandboxed view) floats over its bottom edge, folding
+// away while the page scrolls down ("the floating bar" below); docked pages,
+// and all with the setting off, end above a full-width bar along the bottom
+// edge, as in Atlantic. The bar view grows to the whole window for the
 // address editor, the menu, the tab grid and its panels (bookmarks, history,
 // downloads, settings, permission questions). Test settings come from
 // MYONI_* variables (util.js), which tools/myoni.sh sets; the user's settings
@@ -116,7 +118,31 @@ function seedDefaultZoom(dir, zoom) {
 // The bar's height in CSS px: Atlantic's toolbar, 108 Silica units (the bar
 // sets its own CSS from the same theme).
 function barCss() {
-  return Math.max(44, Math.min(100, Math.round(108 * theme.unit())));
+  return Math.max(40, Math.min(90, Math.round(92 * theme.unit())));
+}
+// The bar's view (see "the floating bar" below): the bar and paddingMedium
+// under it, floating or docked (its buttons stay put); folded, a 46 unit
+// strip and the same margin.
+function floatCss() {
+  return barCss() + Math.round(12 * theme.unit());
+}
+function stripCss() {
+  return Math.round((46 + 12) * theme.unit());
+}
+// Above the bar while "Copied to clipboard" shows: Silica's Notice at the
+// bottom (paddingLarge from the edge) raised by itemSizeMedium, as Sailfish
+// Browser places it; itemSizeExtraSmall high (bar.css .notice).
+const NOTICE_MS = 3000;
+function noticeCss() {
+  return Math.max(0, Math.round((24 + 100 + 70 + 12) * theme.unit()) - floatCss());
+}
+// Selected text that is a phone number: its digits (with a leading +).
+function phoneOf(text) {
+  const s = String(text).trim();
+  if (s.length > 40 || !/^\+?[\d\s().\/-]+$/.test(s))
+    return null;
+  const digits = s.replace(/\D/g, '');
+  return digits.length >= 5 && digits.length <= 15 ? (s.startsWith('+') ? '+' : '') + digits : null;
 }
 if (!process.env.MYONI_SEARCH)
   cfg.search = store.settings.search;
@@ -210,7 +236,7 @@ kbd.onOther = (ev) => {
 const reader = new Reader({
   zoom: cfg.zoom,
   look: () => ({ dark: nativeTheme.shouldUseDarkColors, hl: theme.colors.highlightColor }),
-  changed: () => pushState(),
+  changed: () => { pushState(); layout(); },   // the reader view docks the bar
   open: (url) => { if (tabs) tabs.create({ url, priv: !!(reader.tab && reader.tab.priv) }); },
 });
 const webApps = new WebApps({
@@ -260,16 +286,134 @@ const L = {
   fullscreen: false, // a page is in HTML fullscreen (video)
   placed: '',        // the bar's place last sent to it (placeBar)
   turn: 0,           // the fullscreen video's picture turned by (0, 90, 270)
-  turnShown: false,  // the turn button shown over the fullscreen page
+  turnShown: false,  // the turn button (turned: Myoni's video controls) shown
   turnTimer: null,
+  vframe: null,      // turned: the frame with the video (page:vstate)
+  vpaused: true,     // turned: its video paused (the controls stay up then)
+  sel: null,         // text selected and copied in the page: { frame, text, phone }
+  noticeUntil: 0,    // "Copied to clipboard" up until then (the bar's view taller)
+  fold: false,       // the floating bar folded to its strip (the page scrolling down)
+  stripCss: 0,       // the strip's width (CSS px, from the bar: bar.js foldGeom)
+  atEnd: false,      // the page at its very end: the bar static (full width) in the room there
+  foldView: false,   // ... and the bar's view down to the strip (once the page stopped)
+  floatSent: '',     // the last 'float' state sent to the bar
 };
+
+// ---- the floating bar (M4.5; the setting floatBar). The page fills the
+// window and the bar floats over its bottom edge; scrolling down folds it to
+// a strip with the site, scrolling up, the page's end or a tap on the strip
+// bring it back. A user stylesheet (preload/page.js) gives the page the
+// bar's height of room at its end, so its last lines scroll clear of it;
+// at the very end the bar is static there, full width, in that room.
+// Pages that can't do that are docked: they end above the bar (as with the
+// setting off): pages that won't scroll (overflow hidden: app-like pages
+// that scroll inside an element of their own) and pages with something
+// fixed along the bottom edge (bottom navigation, banners). The page looks after load
+// (page:fold look); the answer is kept per site for the next visit, so a
+// page comes up the right way. Docked for a while too: a page's text field
+// with the keyboard up, find in page, the reader view.
+// The first floating bar (M0) folded by resizing its view, a frame at a
+// time: missed frames on the phone. This one folds within its view (an
+// opacity cross-fade, the GPU's work only) and shrinks the view once,
+// after the page stopped (page:fold idle).
+const dockHosts = new Map();   // site -> docked (this run)
+function floatSetting() {
+  return !!store.settings.floatBar;
+}
+// The page's part: stylesheet and reports on (floating) or not (docked).
+function floatCfg(t) {
+  return { enabled: floatSetting(), on: floatSetting() && !t.dock, band: Math.round(floatCss() * cfg.zoom) };
+}
+function sendFloatCfg(t) {
+  if (t && !t.wc.isDestroyed())
+    t.wc.send('page:float', floatCfg(t));
+}
+// The bar floats over this tab's page now (not docked for any reason).
+function floatingNow(t) {
+  return floatSetting() && !L.fullscreen && !!t && !t.dock && !reader.isOpen(t) &&
+    !(L.barFocus && !L.full) && !pageKeyboard(t);
+}
+function pageKeyboard(t) {
+  return !!(kbd.shown && kbd.target && kbd.target.wc === t.wc);
+}
+function setFold(want, fromPage) {
+  want = !!want;
+  if (want && (!floatingNow(tabs.active) || L.full || L.sel))
+    want = false;
+  if (want === L.fold)
+    return;
+  L.fold = want;
+  if (!want && L.foldView) {
+    L.foldView = false;   // the view grows back first, the bar fades in within it
+    layout();
+  }
+  sendFloat();
+  // Unfolded by something else (a tap on the strip, a mode, a copy): the
+  // page reports only changes, and it is still "going down"; it starts
+  // over, so the next scroll down folds the bar again.
+  if (!fromPage && tabs.active)
+    sendFloatCfg(tabs.active);
+}
+// The page's layout (preload/page.js look): docked when it won't scroll
+// or has something fixed along the bottom edge. Back to floating
+// only in the page's first seconds, before a touch (no jumps while reading).
+function pageLook(t, d) {
+  const dock = !d.scrolls || (d.fixed | 0) > 0;
+  const host = displayHost(t.url);
+  if (dock === !!t.dock || (!dock && !d.early)) {
+    if (host && dock === !!t.dock)
+      dockHosts.set(host, dock);
+    return;
+  }
+  t.dock = dock;
+  if (host)
+    dockHosts.set(host, dock);
+  log(`page layout tab=${t.id} ${host}: scrolls=${d.scrolls ? 1 : 0} fixed at bottom=${d.fixed | 0} (${String(d.why || '').slice(0, 20)}) -> ${dock ? 'docked' : 'floating'}`);
+  sendFloatCfg(t);
+  if (t === tabs.active)
+    layout();
+}
+function sendFloat() {
+  const on = !!tabs && floatingNow(tabs.active);
+  if (!on)
+    L.fold = L.foldView = L.atEnd = false;
+  const k = `${on ? 1 : 0}${L.fold ? 1 : 0}${L.atEnd ? 1 : 0}`;
+  if (k !== L.floatSent) {
+    L.floatSent = k;
+    uiSend('float', { on, fold: L.fold, end: L.atEnd });
+  }
+}
+
+// "Copied to clipboard" (bar.css .notice): the bar's view taller for it.
+function showNotice() {
+  L.noticeUntil = Date.now() + NOTICE_MS + 300;
+  setTimeout(layout, NOTICE_MS + 350);
+  uiSend('notice');
+  layout();
+}
+
+// The selection's toolbar goes (Clear, an action, the selection gone, the
+// page or the tab changed); clearPage: the page's selection too.
+function endSel(clearPage) {
+  if (!L.sel)
+    return;
+  if (clearPage) {
+    try { L.sel.frame.send('page:sel-clear'); } catch (e) { /* frame gone */ }
+  }
+  L.sel = null;
+  L.noticeUntil = 0;
+  uiSend('selection', null);
+  layout();
+}
 
 // ---- the button that turns a fullscreen video's picture (preload/page.js
 // does the turning). In fullscreen the bar's view shrinks to the button, a
 // disc at the top left, for 3 s after entering and after each touch: a page
 // can't show it itself (Chromium makes all outside the fullscreen element
 // inert). The angle goes to every frame: the one with a fullscreen video
-// turns it.
+// turns it. Turned, the bar's view covers the page instead: Myoni's own
+// video controls, turned with the picture (preload/page.js hides the
+// site's), shown for 3 s after each tap and while paused.
 const TURN_CSS = 52, TURN_MARGIN = 16;
 function sendTurn(t) {
   if (!t || t.wc.isDestroyed())
@@ -290,17 +434,25 @@ function showTurn() {
   }
   uiSend('turn', { angle: L.turn, shown: true });
   L.turnTimer = setTimeout(() => {
-    uiSend('turn', { angle: L.turn, shown: false });   // fades out
-    L.turnTimer = setTimeout(() => {
-      L.turnShown = false;
-      layout();
-    }, 300);
+    if (L.turn && L.vpaused)
+      return;   // paused: the controls stay
+    hideTurn();
   }, 3000);
+}
+function hideTurn() {
+  clearTimeout(L.turnTimer);
+  uiSend('turn', { angle: L.turn, shown: false });   // fades out
+  L.turnTimer = setTimeout(() => {
+    L.turnShown = false;
+    layout();
+  }, 300);
 }
 function endTurn() {
   clearTimeout(L.turnTimer);
   L.turn = 0;
   L.turnShown = false;
+  L.vframe = null;
+  L.vpaused = true;
   uiSend('turn', null);
 }
 
@@ -324,16 +476,23 @@ function layout() {
   const sizeNow = `${W}x${H}`;
   if (sizeNow !== L.sizeLogged) {
     L.sizeLogged = sizeNow;
+    if (bar && !bar.webContents.isDestroyed())
+      uiSend('theme', themeForUi());   // the notch: in the window or not
     const d = screen.getPrimaryDisplay();
     log(`window ${sizeNow} at ${JSON.stringify(win.getBounds())}; screen ${d.bounds.width}x${d.bounds.height} ` +
         `work area ${JSON.stringify(d.workArea)} scale ${d.scaleFactor}`);
   }
-  const barH = Math.min(H, Math.round(barCss() * cfg.zoom));
-  const pageH = L.fullscreen ? H : Math.max(1, H - barH);
+  const barH = Math.min(H, Math.round(floatCss() * cfg.zoom));   // the bar's band, docked or floating
+  const floating = floatingNow(tabs.active);
+  const pageH = L.fullscreen || floating ? H : Math.max(1, H - barH);
   tabs.active.view.setBounds({ x: 0, y: 0, width: W, height: pageH });
   reader.setBounds({ x: 0, y: 0, width: W, height: pageH });
+  sendFloat();
   if (L.fullscreen) {
-    if (L.turnShown) {
+    if (L.turn) {
+      bar.setBounds({ x: 0, y: 0, width: W, height: H });
+      bar.setVisible(true);
+    } else if (L.turnShown) {
       const z = cfg.zoom, s = Math.round(TURN_CSS * z), m = Math.round(TURN_MARGIN * z);
       bar.setBounds({ x: m, y: m, width: s, height: s });
       bar.setVisible(true);
@@ -343,21 +502,30 @@ function layout() {
     return;
   }
   bar.setVisible(true);
-  const top = L.full ? 0 : H - barH;
-  bar.setBounds({ x: 0, y: top, width: W, height: H - top });
-  placeBar(H, top);
+  const notice = !L.full && Date.now() < L.noticeUntil ? Math.round(noticeCss() * cfg.zoom) : 0;
+  // the bar and its margin; folded and stopped, just the strip (as wide as
+  // the bar says it is: the page beside it takes its own taps)
+  const strip = floating && L.foldView && !L.sel && !L.full;
+  const band = strip ? Math.min(H, Math.round(stripCss() * cfg.zoom)) : barH;
+  const top = L.full ? 0 : Math.max(0, H - band - notice);
+  const w = strip && L.stripCss > 0 ? Math.min(W, Math.round(L.stripCss * cfg.zoom)) : W;
+  const x = Math.round((W - w) / 2);
+  bar.setBounds({ x, y: top, width: w, height: H - top });
+  placeBar(H, top, x);
 }
 
 // Where the bar's view is on the screen, in its CSS px: its glass samples
 // the wallpaper there. The window's own place isn't known on Wayland; it
 // ends at the screen's bottom edge, give or take the rounded corners.
-function placeBar(H, top) {
+function placeBar(H, top, left = 0) {
   const b = screen.getPrimaryDisplay().bounds;
   const { width: W } = win.getContentBounds();
   // (a screen smaller than the window: a PC test run's 1x1 headless screen)
   const d = { width: Math.max(b.width, W), height: Math.max(b.height, H) };
   const z = cfg.zoom;
-  const p = { top: Math.round((d.height - H + top) / z), w: Math.round(d.width / z), h: Math.round(d.height / z) };
+  // vw: the window's width (the bar's row keeps it when the view is narrower)
+  const p = { top: Math.round((d.height - H + top) / z), left: Math.round(left / z), vw: Math.round(W / z),
+              w: Math.round(d.width / z), h: Math.round(d.height / z) };
   const k = JSON.stringify(p);
   if (k !== L.placed) {
     L.placed = k;
@@ -366,11 +534,24 @@ function placeBar(H, top) {
 }
 
 function themeForUi() {
-  return Object.assign(theme.forUi(), { barH: barCss() });
+  const t = Object.assign(theme.forUi(), { barH: barCss() });
+  // lipstick keeps an xdg window (Myoni's) below the notch and off the
+  // rounded corners (XdgWindowWrapper.qml: 2186 of 2272 px): nothing of
+  // Myoni's is under the notch then, so its headers need no room for it
+  if (t.cutoutTop > 0 && win && !win.isDestroyed()) {
+    const H = win.getContentBounds().height;
+    const S = screen.getPrimaryDisplay().bounds.height;
+    if (H > 0 && S - H >= t.cutoutTop)
+      t.cutoutTop = 0;
+  }
+  return t;
 }
 
 function pageCfg() {
-  return { stats: cfg.stats, hl: theme.colors.highlightColor, hlbg: theme.colors.highlightBackgroundColor };
+  // ratio: the theme's pixel ratio (device px per Silica unit; on a PC the
+  // bar's 0.5 CSS px per unit at the page zoom)
+  return { stats: cfg.stats, hl: theme.colors.highlightColor, hlbg: theme.colors.highlightBackgroundColor,
+    ratio: theme.ratioKnown ? theme.ratio : 0.5 * cfg.zoom };
 }
 
 // Back/forward state and the swipe setting, for the page's swipe gesture.
@@ -431,6 +612,10 @@ function pushState() {
       },
       fullscreen: L.fullscreen,
       app: !!cfg.app,
+      tabsLeft: store.settings.tabsSide === 'left',
+      barBlur: !!store.settings.barBlur,
+      adblock: !!store.settings.adblock,   // the menu's switch
+      adblockReady: privacy.ready(),
     });
   });
 }
@@ -468,9 +653,10 @@ function applyPageColors() {
 function settingsView() {
   const st = store.settings;
   return {
-    adblock: st.adblock, adblockReady: !!privacy.blocker, thirdPartyCookies: st.thirdPartyCookies,
+    adblock: st.adblock, adblockReady: privacy.ready(), thirdPartyCookies: st.thirdPartyCookies,
+    adblockAds: st.adblockAds, adblockTrackers: st.adblockTrackers, adblockAnnoyances: st.adblockAnnoyances,
     cookiePopups: st.cookiePopups,
-    swipeNav: st.swipeNav, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
+    swipeNav: st.swipeNav, floatBar: st.floatBar, barBlur: st.barBlur, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
     searchName: (SEARCH.find((x) => x[1] === st.search) || ['Custom'])[0],
     engines: SEARCH.map(([name, url]) => ({ name, url })),
@@ -499,6 +685,36 @@ function setupIpc() {
   ipcMain.on('page:icon', (e, name) => {
     e.returnValue = typeof name === 'string' ? theme.alpha(name) : null;
   });
+  // A colour theme image (the text selection handles), PNG base64, or null.
+  ipcMain.on('page:image', (e, name) => {
+    e.returnValue = typeof name === 'string' && /^icon-m-textselection-(start|end)$/.test(name) ? theme.image(name) : null;
+  });
+  // ---- the floating bar (above, "the floating bar"): the page's part, at
+  // its start (sync: its stylesheet goes in before the first paint), and
+  // its reports: scrolling (dir, top, end), stopped (idle), its layout (look).
+  ipcMain.on('page:float', (e) => {
+    const t = tabs && tabs.byWebContents(e.sender);
+    e.returnValue = t && e.senderFrame === e.sender.mainFrame ? floatCfg(t) : { enabled: false, on: false, band: 0 };
+  });
+  ipcMain.on('page:fold', (e, d) => {
+    const t = activePage(e);
+    if (!t || !d || typeof d !== 'object' || e.senderFrame !== e.sender.mainFrame || !floatSetting())
+      return;
+    if (d.look && typeof d.look === 'object') {
+      pageLook(t, d.look);
+      return;
+    }
+    if (d.idle) {
+      if (L.fold && !L.foldView) {
+        L.foldView = true;
+        layout();
+      }
+      return;
+    }
+    L.atEnd = !!d.end && !d.top;
+    setFold(d.dir === 'down' && !d.top && !d.end, true);
+    sendFloat();
+  });
   ipcMain.on('page:kbd', (e, d) => {
     const t = activePage(e);
     if (!t || !d || typeof d !== 'object')
@@ -522,6 +738,35 @@ function setupIpc() {
       apply: (...a) => { try { frame.send('kbd:apply', ...a); } catch (err) { /* frame gone */ } },
       closed: () => { try { frame.send('kbd:closed'); } catch (err) { /* frame gone */ } },
     }, d, 'the page');
+  });
+  // ---- text selected in a page (preload/page.js): copied; the bar shows
+  // "Copied to clipboard" and the selection's toolbar
+  ipcMain.on('page:copy', (e, d) => {
+    const t = activePage(e);
+    if (!t || !d || typeof d.text !== 'string' || !d.text)
+      return;
+    clipboard.writeText(d.text);
+    setFold(false);
+    const again = !!L.sel;
+    L.sel = { frame: e.senderFrame, text: d.text, phone: phoneOf(d.text) };
+    log(`selection copied (${d.text.length} characters${L.sel.phone ? ', a phone number' : ''})`);
+    uiSend('selection', { phone: !!L.sel.phone });
+    if (!again)
+      showNotice();
+  });
+  ipcMain.on('page:sel-gone', (e) => {
+    if (L.sel && L.sel.frame === e.senderFrame)
+      endSel(false);
+  });
+  ipcMain.on('page:vstate', (e, d) => {
+    if (!L.fullscreen || !L.turn || !d || !tabs.active || tabs.byWebContents(e.sender) !== tabs.active)
+      return;
+    L.vframe = e.senderFrame;
+    const was = L.vpaused;
+    L.vpaused = !!d.paused;
+    uiSend('vstate', { paused: L.vpaused, t: +d.t || 0, d: +d.d });
+    if (was !== L.vpaused)
+      showTurn();   // paused: up and staying; playing again: up, then away
   });
   ipcMain.on('page:fs-touch', (e) => {
     if (L.fullscreen && tabs.active && tabs.byWebContents(e.sender) === tabs.active)
@@ -623,6 +868,7 @@ function setupIpc() {
       return;
     L.full = full;
     L.barFocus = focus;
+    setFold(false);
     if (focus) {
       bar.webContents.focus();
     } else {
@@ -671,10 +917,32 @@ function setupIpc() {
           pushState();
         }
         break;
+      case 'unfold':
+        setFold(false);
+        break;
+      case 'strip': {         // the folded strip's width (bar.js foldGeom)
+        const w = Math.max(0, Math.min(2000, Number(d.w) || 0));
+        if (Math.abs(w - L.stripCss) >= 1) {
+          L.stripCss = w;
+          if (L.foldView)
+            layout();
+        }
+        break;
+      }
       case 'unbookmark':
         store.bookmark(String(d.url || ''), '', false);
         pushState();
         break;
+      case 'copyurl':         // a hold on the address: copied when let go
+      case 'copytext': {      // the address editor's selection
+        const text = d.a === 'copyurl' ? t.url : String(d.text || '').slice(0, 100000);
+        if (text) {
+          clipboard.writeText(text);
+          log(`${d.a === 'copyurl' ? 'address' : 'address text'} copied (${text.length} characters)`);
+          showNotice();
+        }
+        break;
+      }
       case 'forget':
         store.forget(String(d.url || ''));
         break;
@@ -690,26 +958,35 @@ function setupIpc() {
         choices.settle(d.id | 0, Number.isInteger(d.index) ? d.index : -1);
         break;
       case 'perm':            // answer to a prompt
-        perms.settle(d.id | 0, !!d.allow);
+        perms.settle(d.id | 0, !!d.allow, d.remember !== false);
         break;
       case 'permReset':
         perms.reset(String(d.origin || ''), String(d.perm || ''));
         break;
       case 'set': {
         const key = String(d.key || '');
+        if (key === 'tabsSide' && d.value !== 'left' && d.value !== 'right')
+          break;
         if (store.set(key, d.value)) {
           log(`setting ${key} changed`);
           if (key === 'search')
             cfg.search = d.value;
           if (key === 'swipeNav')
             for (const x of tabs.tabs) pageNav(x);
+          if (key === 'floatBar') {
+            for (const x of tabs.tabs) sendFloatCfg(x);
+            setFold(false);
+            layout();
+          }
           if (key === 'thirdPartyCookies')
             toast('Fully applied after a restart');
           if (key === 'pageColors')
             applyPageColors();
           if (key === 'darkenAll')
             toast('Applied after a restart');
-          if (key === 'adblock' || key === 'cookiePopups')
+          if (/^adblock(Ads|Trackers|Annoyances)$/.test(key))
+            privacy.load();
+          if (key.startsWith('adblock') || key === 'cookiePopups')
             for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
           pushState();
         }
@@ -738,8 +1015,44 @@ function setupIpc() {
         if (L.fullscreen) {
           L.turn = { 0: 90, 90: 270, 270: 0 }[L.turn] || 0;
           log(`video turned to ${L.turn} degrees`);
+          if (!L.turn) {
+            L.vframe = null;
+            L.vpaused = true;
+          }
           sendTurn(t);
           showTurn();
+          layout();
+        }
+        break;
+      case 'sel': {           // the selection's toolbar
+        const s = L.sel;
+        if (!s)
+          break;
+        if (d.op === 'call' && s.phone)
+          tabs.emitOutside(t, `tel:${s.phone}`);
+        else if (d.op === 'share')
+          kbd.send({ op: 'share', text: s.text });
+        else if (d.op === 'search')
+          tabs.create({ url: cfg.search.replace('%s', encodeURIComponent(s.text.trim().slice(0, 500))), priv: t.priv, opener: t });
+        log(`selection: ${d.op}`);
+        endSel(true);
+        break;
+      }
+      case 'vshow':           // turned: a tap on the picture
+        if (L.fullscreen)
+          showTurn();
+        break;
+      case 'vhide':
+        if (L.fullscreen && L.turn)
+          hideTurn();
+        break;
+      case 'vctl':            // turned: play/pause, seek, leave fullscreen
+        if (L.fullscreen && L.turn && L.vframe && ['toggle', 'seek', 'exit'].includes(d.op)) {
+          try {
+            L.vframe.send('page:vctl', { op: d.op, t: +d.t || 0 });
+          } catch (e) { /* frame gone */ }
+          if (d.op !== 'exit')
+            showTurn();
         }
         break;
     }
@@ -846,6 +1159,8 @@ function createWindow() {
   bwc.on('did-finish-load', () => {
     log('bar ready');
     pushState();
+    L.floatSent = '';   // a 'float' sent before the bar listened went nowhere
+    sendFloat();
     if (tabs.active && tabs.active.url === 'about:blank' && !tabs.active.pending)
       openEditor();
   });
@@ -886,12 +1201,14 @@ function createWindow() {
   tabs.on('changed', () => pushState());
   tabs.on('activated', (t, old) => {
     reader.close();
+    endSel(true);
     if (old) {
       kbd.forget(old.wc, 'tab switch');
       if (!old.wc.isDestroyed())
         win.contentView.removeChildView(old.view);
     }
     L.fullscreen = false;
+    L.fold = L.foldView = L.atEnd = false;
     t.view.setVisible(true);
     win.contentView.addChildView(t.view);
     win.contentView.addChildView(bar);  // back on top
@@ -917,9 +1234,23 @@ function createWindow() {
     pageNav(t);
     pushState();
   });
-  tabs.on('navigating', (t) => {
+  tabs.on('navigating', (t, url) => {
+    // the site's last layout (pageLook), else floating; the bar unfolds
+    const dock = dockHosts.get(displayHost(url || '')) || false;
+    if (dock !== !!t.dock) {
+      t.dock = dock;
+      if (t === tabs.active)
+        layout();
+    }
+    if (t === tabs.active) {
+      L.atEnd = false;
+      setFold(false);
+      sendFloat();
+    }
     if (reader.isOpen(t))
       reader.close();
+    if (t === tabs.active)
+      endSel(false);
     files.tabGone(t.wc);
     choices.tabGone(t.wc);
     geo.dropWc(t.wc);

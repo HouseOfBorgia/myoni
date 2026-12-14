@@ -5,6 +5,17 @@
 // button, no address editing), its own profile (~/.config/myoni-apps/<key>:
 // its own logins and cookies), its own window and cover. Only files of the
 // user's, nothing phone-wide; removing the entry file removes the app.
+// The entries are Type=Link (URL=https://myoni-app.invalid/<key>): the App
+// Grid's "uninstall" (org.sailfishos.installationhandler) deletes a Link's
+// file itself, and looks any other type up as a package, which ours aren't
+// ("Failed to uninstall": the icon stayed). Lipstick opens a Link with
+// QDesktopServices::openUrl (LauncherItem::launchWithArguments), which goes
+// anywhere only for http, https and mailto (lipstick's own URL handlers);
+// its OpenFileAgent then looks for an app whose MimeType has
+// x-url-handler/<the URL's host> (hidden ones too) and launches it with the
+// URL: myoni-url.desktop, myoni-app.sh again. (M4.3's x-myoni-app:<key>
+// went nowhere.) The entry keeps its Exec line too: lipstick ties a window
+// to its icon by the Exec line's words.
 // The icon: the site's largest icon (web manifest, apple-touch-icon, link
 // rel=icon), drawn by the bar (ui/cover.js) on a rounded square; the site's
 // first letter if it has none.
@@ -17,6 +28,10 @@ const crypto = require('crypto');
 const { log, displayHost } = require('./util');
 
 const ICON_PX = 256;
+const SCHEME = 'x-myoni-app';             // M4.3's, still understood
+const APP_HOST = 'myoni-app.invalid';      // .invalid: never a real site
+const HANDLER = 'myoni-url.desktop';
+const OLD_HANDLER = 'myoni-open.desktop';  // M4.3's (x-myoni-app:)
 const ICON_MAX = 2 * 1024 * 1024;
 
 function keyOf(url) {
@@ -32,6 +47,39 @@ function execArg(s) {
 // Desktop-entry strings stay on one line.
 function oneLine(s) {
   return String(s).replace(/[\r\n\t]+/g, ' ').replace(/\\/g, '\\\\').trim();
+}
+
+// mimeapps.list text s without the line "<mime>=<id>;" (M4.3 wrote one;
+// nothing else in the file changes).
+function withoutDefault(s, mime, id) {
+  const line = `${mime}=${id};`;
+  return s.split('\n').filter((l) => l.trim() !== line).join('\n');
+}
+
+// A web app's App Grid entry (see the top). Name and host as they go in
+// the file (oneLine'd); the address is a URL Chromium gave (one line, no
+// backslashes), so the same in X-Myoni-WebApp and, quoted, in Exec.
+function appEntry({ name, host, icon, url, key, launcher }) {
+  return [
+    '[Desktop Entry]',
+    'Type=Link',
+    `Name=${name}`,
+    `Comment=${host} in Myoni`,
+    `Icon=${icon}`,
+    `URL=https://${APP_HOST}/${key}`,
+    `Exec=/bin/sh ${execArg(launcher)} ${execArg(url)} myoni-app-${key}`,
+    'X-Nemo-Application-Type=no-invoker',
+    `X-Myoni-WebApp=${url}`,
+    '',
+    '[X-Sailjail]',
+    'Sandboxing=Disabled',
+    '',
+  ].join('\n');
+}
+
+function writeAtomic(file, text) {
+  fs.writeFileSync(file + '.tmp', text);
+  fs.renameSync(file + '.tmp', file);
 }
 
 class WebApps {
@@ -50,6 +98,7 @@ class WebApps {
   // date. Only when running from the phone bundle (myoni-app.sh beside the
   // binary). The M3 package brings its own harbour-myoni.desktop instead.
   ensureLauncher(icon) {
+    this.myoniIcon = icon;
     if (!fs.existsSync(this.launcher) || !fs.existsSync(icon))
       return;
     const entry = [
@@ -69,6 +118,7 @@ class WebApps {
     ].join('\n');
     const file = path.join(this.appsDir, 'myoni.desktop');
     this.updateApps();
+    this.ensureLinkHandler(icon);
     try {
       if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === entry)
         return;
@@ -81,9 +131,10 @@ class WebApps {
     }
   }
 
-  // Web-app entries from before the marker word: Exec gets it, and the
-  // X-Nemo-Single-Instance=no of M2.4 goes (lipstick raises the running copy
-  // itself once it can match the window).
+  // Web-app entries of earlier Myonis become Link entries (see the top),
+  // with the marker word (M2.5) and without X-Nemo-Single-Instance=no (M2.4).
+  // Icons whose entry is gone (removed in the App Grid) go too; the app's
+  // profile (logins) stays, as a package's data does when it's uninstalled.
   updateApps() {
     let names = [];
     try {
@@ -91,19 +142,75 @@ class WebApps {
     } catch (e) {
       return;
     }
+    const keys = new Set();
     for (const n of names) {
       const f = path.join(this.appsDir, n);
-      const mark = n.slice(0, -'.desktop'.length);
+      const key = n.slice('myoni-app-'.length, -'.desktop'.length);
+      keys.add(key);
       try {
         const s = fs.readFileSync(f, 'utf8');
-        const t = s.replace(/^X-Nemo-Single-Instance=no\n/m, '')
-          .replace(/^(Exec=.*?)( myoni-app-[0-9a-f]{12})?$/m, `$1 ${mark}`);
+        const get = (k) => ((new RegExp(`^${k}=(.*)$`, 'm')).exec(s) || [])[1] || '';
+        const url = get('X-Myoni-WebApp');
+        if (!url)
+          continue;
+        const t = appEntry({ name: get('Name'), host: get('Comment').replace(/ in Myoni$/, ''), icon: get('Icon'),
+          url, key, launcher: this.launcher });
         if (t === s)
           continue;
-        fs.writeFileSync(f + '.tmp', t);
-        fs.renameSync(f + '.tmp', f);
+        writeAtomic(f, t);
         log(`web app entry updated: ${n}`);
       } catch (e) { /* left as it is */ }
+    }
+    try {
+      for (const n of fs.readdirSync(this.iconDir)) {
+        const m = /^([0-9a-f]{12})\.png$/.exec(n);
+        if (m && !keys.has(m[1])) {
+          fs.unlinkSync(path.join(this.iconDir, n));
+          log(`web app removed in the App Grid: ${m[1]} (its icon goes; its profile stays)`);
+        }
+      }
+    } catch (e) { /* no icons */ }
+  }
+
+  // The opener of the web apps' Link entries (see the top): hidden, for
+  // https://myoni-app.invalid/<key> (and M4.3's x-myoni-app:<key>). A new
+  // file name: lipstick keeps the MimeType list of an entry it has read.
+  // M4.3's opener and its mimeapps.list line go.
+  ensureLinkHandler(icon) {
+    const entry = [
+      '[Desktop Entry]',
+      'Type=Application',
+      'Name=Myoni web app',
+      'NoDisplay=true',
+      `Icon=${icon}`,
+      `Exec=/bin/sh ${execArg(this.launcher)} %u`,
+      `MimeType=x-url-handler/${APP_HOST};x-scheme-handler/${SCHEME};`,
+      'X-Nemo-Application-Type=no-invoker',
+      '',
+      '[X-Sailjail]',
+      'Sandboxing=Disabled',
+      '',
+    ].join('\n');
+    try {
+      fs.mkdirSync(this.appsDir, { recursive: true });
+      const file = path.join(this.appsDir, HANDLER);
+      if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== entry)
+        writeAtomic(file, entry);
+      const old = path.join(this.appsDir, OLD_HANDLER);
+      if (fs.existsSync(old)) {
+        fs.unlinkSync(old);
+        log(`web app opener ${OLD_HANDLER} replaced by ${HANDLER}`);
+      }
+      const list = path.join(this.appsDir, 'mimeapps.list');
+      let s = null;
+      try { s = fs.readFileSync(list, 'utf8'); } catch (e) { /* none */ }
+      const t = s === null ? null : withoutDefault(s, `x-scheme-handler/${SCHEME}`, OLD_HANDLER);
+      if (t !== s) {
+        writeAtomic(list, t);
+        log(`mimeapps.list: M4.3's x-myoni-app line taken out`);
+      }
+    } catch (e) {
+      log(`web app opener not written: ${e.message}`);
     }
   }
 
@@ -191,26 +298,13 @@ class WebApps {
     fs.mkdirSync(this.appsDir, { recursive: true });
     const iconPath = path.join(this.iconDir, `${key}.png`);
     fs.writeFileSync(iconPath, Buffer.from(png.slice(22), 'base64'));
-    const entry = [
-      '[Desktop Entry]',
-      'Type=Application',
-      `Name=${name}`,
-      `Comment=${oneLine(host)} in Myoni`,
-      `Icon=${iconPath}`,
-      `Exec=/bin/sh ${execArg(this.launcher)} ${execArg(url)} myoni-app-${key}`,
-      'X-Nemo-Application-Type=no-invoker',
-      `X-Myoni-WebApp=${oneLine(url)}`,
-      '',
-      '[X-Sailjail]',
-      'Sandboxing=Disabled',
-      '',
-    ].join('\n');
+    const entry = appEntry({ name, host: oneLine(host), icon: iconPath, url, key, launcher: this.launcher });
     const file = path.join(this.appsDir, `myoni-app-${key}.desktop`);
-    fs.writeFileSync(file + '.tmp', entry);
-    fs.renameSync(file + '.tmp', file);
+    writeAtomic(file, entry);
+    this.ensureLinkHandler(this.myoniIcon || iconPath);
     log(`web app added: ${host} (${key})`);
     return { name, file };
   }
 }
 
-module.exports = { WebApps, keyOf };
+module.exports = { WebApps, keyOf, withoutDefault, APP_HOST, HANDLER };

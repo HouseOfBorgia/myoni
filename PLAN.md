@@ -82,8 +82,11 @@ notes below are kept for a later UI pass.
 - **Tab grid:** page thumbnails (`capturePage`). Private tabs live in a separate
   in-memory session.
 - **Look:** Sailfish ambience colours come from the helper. The bar background is
-  translucent, but not blurred: CSS `backdrop-filter` in the bar view can't see the page
-  view beneath it.
+  translucent, but not blurred. (Wrong, found 2026-12-14: a `backdrop-filter` in the
+  bar's view does blur the page view under it; the window's views are composited
+  together. PC, software compositing: the page's stripes came out blurred in the band.
+  Not tried on the phone's GPU yet; it costs a blur of the band every frame the page
+  moves under it.)
 
 ### Content must end above the bar: day-1 spike
 
@@ -196,10 +199,216 @@ doesn't expose it, so it would need our own Electron build later.
     hints, screen, fonts, hardware concurrency), canvas/WebGL/audio readouts noised or
     limited, WebRTC local IPs hidden; all within what sailjail allows (no system changes)
   - an update routine: each Electron patch release, regenerate stubs and run the checks
+- **M4, UI overhaul: Silica to a tee** (user's list 2026-12-13, more to come). Reference
+  copied from the SDK target (SFOS 5.1.0.11) to xbuild-work/silica-ref: Silica QML 1.2.154
+  (silica-qml, private/ has PageStackGlassIndicator, Slider, TabBar ...), the Home screen
+  (home-qml, switcher/), Sailfish.Lipstick (lipstick-qml: SwitcherGrid.qml) and the theme
+  images (theme-silica). Match these, not memory.
+  - the bar: the floating iOS Safari-style bar again (the 2026-12-09 design above), collapsing
+    or hiding while scrolling (the first floating bar was dropped for missed frames while
+    folding). Done in M4.5 ahead of M3, at the operator's word; the setting keeps the fixed
+    bar a tap away, and the phone's [raf]/[drag] lines compare the two
+  - no oval/pill buttons anywhere: Silica uses menu items, list items and dialog headers
+  - permission prompts the Sailfish way, at the top (check Sailfish Browser's, open source)
+  - settings as a Silica page: PageHeader, section headers, Silica's TextSwitch (not
+    phone-style toggles), combo boxes; the page stack's back dot at the top left, not an arrow
+  - the private texture's dots at the phone's real pixel size (now scaled up by the 2.5 zoom)
+  - M4.1 (2026-12-13, PC 60/60, not on the phone yet): settings as a Silica page (PageHeader
+    below the notch, the back indicator's glass light half off the left edge, TextSwitch
+    lights, ComboBoxes with their menu); no buttons in lists: press and hold opens a
+    ContextMenu (rows with no tap action open it on a tap), deleting/clearing gives Silica's
+    remorse banner ("Tap to undo", 4 s; done at once if the page closes); permission prompt
+    as Sailfish's LocationDialog (Deny / Allow header, the question, "Remember for this
+    site"; not remembered = until Myoni closes); the glass grain one texel per screen pixel.
+  - M4.2 (2026-12-13, from phone screenshots of Myoni and Settings > Location): the glass
+    lights are images measured from Silica's (tools/glass-png.py: core + lit grain per
+    Silica unit; white, painted through as masks); horizontalPageMargin 30 units (45 px);
+    the switch light's centre 39 units in; lipstick keeps Myoni's xdg window below the notch
+    and off the corners (2186 of 2272 px, XdgWindowWrapper.qml), so no notch room inside it
+    (the black band above stays: Silica apps get the whole screen, xdg windows don't);
+    panels go back with a drag to the right, as Silica's page stack
+  - M4.3 (2026-12-13, after a day on the phone; performance "good"):
+    - the back indicator stays at the edge while a panel slides away
+    - selecting text, Sailfish's way (preload/page.js): a hold selects the word (0.55 s),
+      its line (1.3 s), paragraph (2.05 s), all (2.8 s); let go, copied; Silica's Notice
+      "Copied to clipboard" and Sailfish Browser's selection toolbar (from
+      sailfish-components-webview TextSelectionToolbar.qml: Call (icon-m-answer, phone
+      numbers only), Share (sailfish-share over D-Bus, sfoshelper op "share"), Search,
+      Clear (icon-m-input-remove), labels fontSizeTiny); a hold on the address copies it
+      all; in the editor, a word then all
+    - a turned fullscreen video: the site's controls can't turn (Chromium pins the
+      fullscreen element to the window's size, above page and user styles: tested), so
+      they hide while turned and Myoni's own turned controls show (play/pause, Silica-style
+      slider and times, turn, leave). Real landscape: lipstick's
+      /desktop/lipstick-jolla-home/xdg_window_rotation (off by default, phone-wide, needs
+      the orientation lock off)
+    - App Grid web apps can be removed: sailfish-installationhandler deletes a Type=Link
+      entry's file and looks any other entry up as a package (ours: "Failed to
+      uninstall"). Entries are Links now (M4.3's x-myoni-app: URL didn't launch: see
+      M4.4; Exec kept for lipstick's window match); old entries convert at start; a
+      removed app's icon goes, its profile stays
+    - (tried and taken out after the phone: zooming pages wider than the screen out to
+      fit; the operator prefers them at the usual zoom, scrolling sideways. Brave has the
+      harpoon-store one too: a site bug, a link's HTML shown as one long word)
+  - M4.4 (2026-12-13, M4.3 on the phone: handles missing or tiny, Chromium's "Copy ..."
+    bubble, address copy did nothing, web apps removable but not launching, wide pages
+    worse zoomed out):
+    - web apps launch: lipstick opens a Link entry with QDesktopServices::openUrl, which
+      goes anywhere only for http/https/mailto (LauncherItem::launchWithArguments;
+      LipstickCompositor's URL handlers); lipstick-jolla-home's OpenFileAgent then
+      launches the app whose MimeType has x-url-handler/<host> (hidden entries count:
+      LauncherModel::itemsForMimeType also reads m_hiddenLaunchers). Entries:
+      URL=https://myoni-app.invalid/<key>; opener myoni-url.desktop (a new name: lipstick
+      caches an entry's MimeType list); M4.3's opener and mimeapps.list line removed
+    - selection: Chromium's long press (500 ms on Aura) selected the word itself with its
+      handles (tiny: drawn at device scale 1) and quick menu, which then followed Myoni's
+      selection. A selectstart cancelled while a finger is down keeps it out (Blink:
+      kCanceled, no caret either); Myoni's handles instead: the theme's
+      icon-m-textselection-start/end (48 units, beside the ends, level with the line, as
+      Sailfish Browser), dragged with Silica's zoom (TextBase.qml: the app scaled 2x in
+      100 ms about a point a little under the text, following the finger sideways,
+      stepping a line past the top or bottom); let go, copied again. The tap after a hold
+      is eaten whole (its mousedown cleared the selection)
+    - the address hold's copy went to the menu handler, which ignored it (fixed; touch
+      events now, a hold that reached its stage copies however it ends)
+    - zoom to fit taken out
+    - Silica's own text fields: word at 0.8 s, line 0.6 s later, all 0.6 s after; their
+      handles are small dots. Myoni keeps 0.55/1.3/2.05/2.8 s (word, line, paragraph,
+      all), as asked
+  - tab view like the Home screen's switcher (SwitcherGrid.qml): Theme.coverSizeLarge in
+    largeColumns (2) while the tabs fit largeColumns x largeRows (4), then coverSizeSmall in
+    smallColumns (3), filled row by row (5 tabs = 3 + 2); about 12 fill the screen, then it
+    scrolls. Each tab drawn like Myoni's cover: part of the page and its title
+  - M4.5 (2026-12-13, PC 71/71): the tab view as the Home screen's switcher (lipstick
+    SwitcherGrid.qml, Switcher.qml, SwitcherItem.qml):
+    - sizes as Silica computes them for the screen: coverSizeLarge (W - 3 paddingLarge) / 2
+      wide, coverSizeSmall (W - 4 paddingLarge) / 3, both 1.6 times as high (phone: 462x739
+      and 296x474 px); large while the tabs fit 2 x largeRows (the page less the status bar
+      and 3 paddingLarge, over the large height: 2 on the phone), paddingLarge apart, centred
+    - each tab as Myoni's cover: the top of the page over 62% of the height fading out,
+      the title from 58% (3 lines; 4 from 12% without a picture), the site in the highlight
+      colour; corners paddingMedium. The picture: the page's top 1.1 widths, 480 px wide
+      (was the whole page at 240 px)
+    - the current tab under highlightBackgroundColor at opacityLow (also while closing), a
+      pressed one at highlightBackgroundOpacity
+    - press and hold (0.8 s): close mode. Covers at 0.9 (200 ms), a close button on each
+      one's bottom edge (iconSizeMedium circle in primaryColor, icon-close-app in
+      highlightBackgroundColor); a closed cover fades and sinks a quarter of its height in
+      200 ms; the pull-down menu's Close all (the last first, 100 ms apart); a tap beside
+      the covers or Back ends close mode
+    - the floating bar (setting "Floating toolbar", on by default; off = the fixed bar):
+      the page fills the window, the bar floats over its bottom edge (paddingMedium from
+      the edges, corners paddingLarge); scrolling down (16 CSS px) folds it to a strip
+      with the site (itemSizeExtraSmall less paddingMedium high), up (32 px), the page's
+      end or a tap on the strip bring it back. Lessons from M0's: the fold is an opacity
+      cross-fade inside the bar's view (nothing painted again), the view shrinks to the
+      strip once, after the page stopped (300 ms without a scroll), and grows back before
+      the bar fades in; the page reports only changes (a few messages a gesture). Room at
+      the page's end: a user stylesheet (html::after, the bar's height) put in by the
+      preload before the first paint. Docked (the page ends above the bar): pages that
+      won't scroll (overflow hidden: app-like pages) or with something at least 40% wide
+      fixed along the bottom edge (3 hit tests, at DOMContentLoaded, load, +1.5 s, +5 s,
+      after scrolling stops at most every 3 s); back to floating only before the first
+      touch and 5 s after load; the answer kept per site for the next visit (this run).
+      Docked for a while: a page field with the keyboard up, find in page, reader view
+  - M4.6 (2026-12-14, M4.5 on the phone: the address bar works; sites' own bottom bars
+    "are what they are"; the tab view "works beautifully"):
+    - the bar 92 units (was 108), --bar-side paddingLarge from the sides; its row of
+      buttons always in one place, docked or floating (docked = the same row over a
+      full-width band of glass; the page ends above bar + paddingMedium)
+    - folding as a morph (Sailfish Browser's toolbar: 250 ms InOutQuad; FadeAnimation
+      200 ms InOutQuad): the glass narrows and lowers to a strip as wide as the site's name
+      (+ paddingLarge each side, 46 units high, corners paddingMedium), the name slides to
+      its middle and shrinks to fontSizeExtraSmall (transforms), the buttons fade out fast
+      and shrink (ExpandingButton: width with opacity), back in once the glass is under
+      them; folded, a tap anywhere on the bar's view brings it back
+    - the tabs button left (first, as Sailfish Browser has it) or right (setting "Tabs
+      button"); its icon turns forward for a new tab and back for a closed one
+      (Sailfish Browser's TabButton RotationAnimator, 1.5 s)
+    - the tab grid's edges fade (itemSizeMedium deep) where more covers are
+  - M4.7 (2026-12-14, M4.6 on the phone): folded, the bar's view was still the window's
+    width (a tap beside the strip unfolded the bar instead of reaching the page:
+    Discourse's post counter, bottom right); it is now the strip's size (the bar reports
+    the strip's width; the row keeps the window's width, centred, so nothing moves as the
+    view narrows; the glass samples the wallpaper at the view's left too). A tap on the
+    strip unfolded the bar for good: the page reports only changes and was still going
+    down; anything but the page unfolding the bar now starts its report over. Loading,
+    floating: a highlight dash goes round the bar's outline (the strip's, folded),
+    a quarter of it, 1.6 s a lap, even pace (SVG rect, pathLength 100); docked keeps the
+    sweep along the top edge. At the page's very end (the room for the bar in view) the
+    bar is static: full width, in the room, under the last lines (it used to unfold
+    where the page's own content ended, over its last lines); the strip stays while the
+    room scrolls in; going up, it floats again. Over the page (floating, folded, static
+    at the end) the glass is at 0.9 opacity; docked pages keep it solid
+  - M4.8 (2026-12-14, M4.7 on the phone): opacity 0.95. outland.no's last footer link
+    stayed under the static bar at the end: the page is laid out out of flow (the body
+    0 high, everything placed absolutely), so the room (html::after) was at its top. Now,
+    when the root element ends short of what scrolls, the room is an element of Myoni's
+    (myoni-room, absolutely placed at the end of what scrolls), moved on as the page
+    grows, never taken out to measure (a reader at the end would be pulled up).
+    Blur behind the bar (setting "Blur behind the toolbar", off by default): a
+    backdrop-filter on the bar's glass blurs the page view under it (the views are
+    composited together; PC: works), the deep tint alone over it; cost on the phone's
+    GPU unknown
+  - M4.9 (2026-12-14, polish before M3): the menu's labels line up (each icon in a slot
+    of a toolbar button's width: theme icons and drawn ones differ in size); Quit and
+    Copy link gone (main/index.js still quits on 'quit'); the footer Reload (Stop while
+    loading), Forward, Bookmark, Close tab (New tab gone); web apps: Reload, Forward.
+    Reload is off the toolbar, which is a button's width narrower (--bar-side
+    paddingLarge + half a button; the menu with it); a crashed page reloads with a tap on
+    its name. The ad blocker's switch (icon-m-browser-permissions) heads the menu, with
+    the page's blocked count; the menu stays to show it flipped; the page loads again.
+    Ghostery's kinds of lists in Settings (Block ads: EasyList, Peter Lowe's, uBlock
+    filters and fixes; Block trackers: EasyPrivacy, uBlock privacy; Hide annoyances:
+    uBlock annoyances; cookie pop-ups stay consent.js's): one engine per kind built at
+    build time (resources/app/adblock/), the kinds on merged in a worker (PC 267 ms)
+    and kept in <userData>/adblock-3/; until then the ads engine alone; list set 2's
+    single engine (adblock-2.bin, 7 MB) is deleted. Tab view: the page stack's back
+    indicator at the top left (tap, or drag the grid right: panels.js stackSwipe,
+    shared with the panels) back to the page; a small close button (40 units, hit area
+    a button wide and the gap high) on every cover's bottom edge, always; hold still
+    gives close mode (Close all)
+  - M4.10 (2026-12-14, M4.8/M4.9 passed on the phone): Discourse's post counter, under
+    the floating bar, made it act oddly (covered at the end; docked only after the
+    timeline opened). It sits in a full-width sticky strip that ignores taps; the hit
+    test found only the button, not fixed itself. The look now walks up from what it
+    hits to a fixed container, or a sticky one stuck to the bottom (a sticky section
+    header passing by isn't), and docks for any such control in the bar's band, any
+    width: iOS Safari's way, the toolbar fixed and the control above it
+- **Camera** (M5, 2026-12-14; Sailfish's browser won't use the rear camera, the operator
+  wants bing.com/camera): Chromium's capture service runs unsandboxed
+  (`--service-sandbox-type=none`, a utility process exec'd by the browser process), so
+  a preload (native/camera/camera.c, libmyonicam.so; inert elsewhere) answers its V4L2
+  calls for made-up /dev/video90 (Back camera) and /dev/video91 (Front camera): the
+  /dev listing, stat (Electron calls __xstat64/__lxstat64), open (an eventfd: poll
+  works as is), the ioctls (QUERYCAP, ENUM_FMT I420 only, frame sizes and rates, S_FMT,
+  PARM, REQBUFS/QUERYBUF/QBUF/DQBUF, STREAMON/OFF; controls EINVAL), mmap of its
+  buffers. Chromium's own /dev/video* (the phone's codecs) are hidden in that
+  process. Frames from gecko-camera (Jolla's, LGPL-2.1+, what the Sailfish browser
+  uses; loaded at run time by libmyonicam-gecko.so, native/camera/gecko.cpp, with its
+  public header), turned upright by the mounting angle (Android's: clockwise) into
+  I420; sizes up to 1920. PC: MYONI_CAM=pattern gives two test-pattern cameras (m1test
+  builds the library with gcc). Chromium can't tell a Linux camera's facing, so the
+  page preload takes facingMode out of getUserMedia and swaps in the right camera
+  once names show (after the grant; no second question), and reports facingMode in
+  settings/capabilities. Permission "camera" (and "cammic" for both, kept as two
+  answers). myoni-camtest: the cameras without the browser (list, a few seconds
+  each, a turned frame to ~/myoni-camera-<n>.ppm). gecko-camera also has droid H.264
+  encode/decode (geckocamera-codec.h): a lead for hardware video
+  - Phone (2026-12-14): three cameras (rear at 90, front at 270, a second rear at 90).
+    First build: the droid plugin died on a symbol lookup (it uses libgeckocamera's
+    symbols without linking it; the Sailfish browser links it): now loaded
+    RTLD_GLOBAL. Then bing.com/camera works with the front and back cameras; the front
+    frame upright with natural colours. Rerun held up: all three upright, natural
+    colours; the second rear camera is an ultra-wide (kept as "Back camera 2";
+    facingMode environment gets the main one)
 - **Later:** hardware video decoding and camera, both tried without a rebuild first
   (below). NFC security keys (not needed yet).
 
 ## Backlog (keep an eye on)
+
+- **Web apps from the App Grid** (M4.4 route: Link + x-url-handler opener): the operator
+  will look at them again once the app is nearly done (2026-12-13).
 
 - **Start-of-drag jump** (2026-12-12): a drag stands still, then the page catches up ~30-45 px in
   one frame. Chromium starts the scroll ~3 ms after it hears the finger past its 15 px slop
@@ -210,12 +419,45 @@ doesn't expose it, so it would need our own Electron build later.
 - **Kick at the lift** with the default scrolling: the first fling step ~1.2-1.3x the finger's
   last one (Chromium's fling resampling); mild, may be part of the natural feel.
 - **Desktop-only layouts** (palemoon.org): Chromium desktop ignores the meta viewport; at page
-  zoom 2.5 pages with an ~800 px minimum width scroll sideways. A real fix = device scale 2.5
-  + Blink's mobile viewport settings (bigger change).
+  zoom 2.5 pages with an ~800 px minimum width scroll sideways. Zooming them out to fit
+  (M4.3) was worse on the phone (small text) and is out. The full fix = device scale 2.5 +
+  Blink's mobile viewport settings (bigger change); not wanted now.
 - **WhatsApp links** (wa.me, api.whatsapp.com): open the WhatsApp app instead of its web page,
   if Android App Support gives the app a link handler on Sailfish (to check on the phone).
 - **date/time/color inputs** probably open the same untouchable desktop popup the dropdowns did
   (unchecked).
+
+### Features to add (operator, 2026-12-14)
+
+- **Tab view pull-down menu, always there:** at the top of the tab view whenever it's
+  scrolled to the top (Silica's PullDownMenu), no press and hold first. Items: Close all,
+  and recently closed tabs.
+- **Recently closed tabs** (this session only, in memory): reopen from the pull-down menu.
+  Electron's `navigationHistory` may restore a tab's back/forward list too (to check);
+  else the address alone.
+- **Inactive tabs:** tabs not used for 14 days go into a collapsed section at the end of the
+  tab view (a dropdown). Needs each tab's last-use time kept with the saved tabs.
+- **Translations:** Chromium's page translation belongs to Chrome, not Electron. The
+  candidate is Firefox's own (Bergamot, MPL-2.0): runs on the phone in WebAssembly, no
+  page text leaves it, a model downloaded per language pair. Speed on the phone to check.
+  (If this meant Myoni's own UI in other languages: a separate, smaller item.)
+- **Allow notifications** (Settings switch): off, sites can't ask (refused without a prompt).
+- **HTTPS preferred; HTTP off by default** (Settings "Allow HTTP sites"): Chromium's
+  HTTPS-First mode is Chrome's too, so Myoni's own: an http:// page is asked for over https
+  first; a site without HTTPS gets Myoni's page with "Load over HTTP" (remembered per site),
+  or loads straight away with the setting on.
+- **Back button only when there's somewhere to go back to:** hidden (not greyed) otherwise.
+  Decide whether the site's name moves into its place or the row keeps its spacing.
+- **DNS over HTTPS** in Settings, with exceptions: Electron's `app.configureHostResolver`
+  sets secure DNS app-wide (off / automatic, which falls back to the system's DNS / secure,
+  with a chosen server). Per-site exceptions aren't in that API (to check: Chromium may
+  already skip local names); otherwise they need another route.
+- **Firefox Sync passwords** (Mozilla account): Electron has no password manager (Chromium's
+  is Chrome's), so Myoni's own comes first: offer to save on a login, fill on the next
+  visit, stored encrypted (Sailfish Secrets, or the profile). Then Sync: sign in to the
+  Mozilla account, fetch the passwords collection from the Sync server, decrypt it on the
+  phone (Mozilla's application-services, MPL-2.0, has the protocol). To check: whether a
+  third-party client needs its own OAuth client ID from Mozilla.
 
 ## Ad blocking, cookies, banners
 

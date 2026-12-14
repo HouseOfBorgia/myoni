@@ -38,32 +38,186 @@ function size(n) {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-// A list row: title, a dim second line, optional small buttons on the right.
-function row({ title, sub, onTap, buttons = [] }) {
+// ------------------------------------------------------------- Silica pieces
+// Silica's components, drawn by bar.css: ListItem with its ContextMenu (press
+// and hold), TextSwitch, ComboBox, RemorseItem / RemorsePopup. No buttons:
+// Silica has list items, menus and dialog headers for that.
+
+const HOLD_MS = 800;        // Qt's press and hold
+const REMORSE_MS = 4000;    // RemorsePopup's default
+let openMenu = null;        // { row, menu }: one menu at a time, as in Silica
+let remorses = [];          // pending actions: done at once when the page closes
+
+function closeMenu() {
+  if (!openMenu)
+    return;
+  openMenu.menu.remove();
+  openMenu.row.classList.remove('menuopen');
+  openMenu = null;
+}
+
+// A ContextMenu under `anchor`: items [{ text, go, current }]. Tapping the
+// same one again closes it.
+function showMenu(anchor, items) {
+  const again = openMenu && openMenu.row === anchor;
+  closeMenu();
+  if (again || !items || !items.length)
+    return;
+  const m = el('div', 'cmenu');
+  for (const it of items) {
+    const b = el('button', it.current ? 'cur' : '', it.text);
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeMenu();
+      it.go();
+    });
+    m.append(b);
+  }
+  anchor.classList.add('menuopen');
+  anchor.after(m);
+  openMenu = { row: anchor, menu: m };
+  requestAnimationFrame(() => m.scrollIntoView({ block: 'nearest' }));
+}
+
+// Press and hold on `node` calls fn; the tap that ends it does nothing else.
+function onHold(node, fn) {
+  let timer = null, x = 0, y = 0, held = false;
+  const stop = () => clearTimeout(timer);
+  node.addEventListener('pointerdown', (e) => {
+    held = false;
+    x = e.clientX;
+    y = e.clientY;
+    stop();
+    timer = setTimeout(() => { held = true; fn(); }, HOLD_MS);
+  });
+  node.addEventListener('pointermove', (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 12) stop(); });
+  node.addEventListener('pointerup', stop);
+  node.addEventListener('pointercancel', stop);
+  node.addEventListener('click', (e) => {
+    if (held) {
+      held = false;
+      e.stopPropagation();
+    }
+  }, true);
+  node.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// ListItem: title, a dim second line; a tap calls onTap; press and hold opens
+// the menu (items, or a function giving them). A row with a menu and no tap
+// action opens the menu on a tap too.
+function row({ title, sub, onTap, menu }) {
   const r = el('div', 'row');
   const txt = el('div', 'rowtext');
   txt.append(el('div', 'rowtitle', title || ''));
   if (sub)
     txt.append(el('div', 'rowsub', sub));
   r.append(txt);
-  if (onTap) {
+  const items = typeof menu === 'function' ? menu : (menu && menu.length ? () => menu : null);
+  if (onTap || items) {
     txt.classList.add('tappable');
-    txt.addEventListener('click', onTap);
+    txt.addEventListener('click', () => {
+      if (onTap) {
+        closeMenu();
+        onTap();
+      } else {
+        showMenu(r, items());
+      }
+    });
   }
-  for (const b of buttons) {
-    const btn = el('button', 'rowbtn' + (b.text ? ' text' : ''));
-    if (b.icon)
-      btn.innerHTML = svg(b.icon);
-    else
-      btn.textContent = b.text;
-    btn.setAttribute('aria-label', b.label || b.text || '');
-    btn.addEventListener('click', (e) => { e.stopPropagation(); b.go(); });
-    r.append(btn);
-  }
+  if (items)
+    onHold(r, () => showMenu(r, items()));
+  return r;
+}
+
+function section(text) {
+  return el('div', 'section', text);
+}
+
+// Silica's undo banner: "Tap to undo" over what is about to happen, a bar
+// filling for 4 s; then go(). undone() after a tap.
+function remorse(text, undone, go) {
+  const b = el('div', 'remorse');
+  const bar = el('div', 'rprog');
+  bar.style.animationDuration = `${REMORSE_MS}ms`;
+  const labels = el('div', 'rlabels');
+  labels.append(el('div', 'rtap', 'Tap to undo'), el('div', 'rtext', text));
+  b.append(bar, labels);
+  const entry = { now: () => { clearTimeout(timer); entry.done = true; go(); } };
+  const timer = setTimeout(() => { remorses = remorses.filter((x) => x !== entry); entry.now(); }, REMORSE_MS);
+  remorses.push(entry);
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (entry.done)
+      return;
+    clearTimeout(timer);
+    remorses = remorses.filter((x) => x !== entry);
+    undone();
+  });
+  return b;
+}
+
+// RemorseItem: the row turns into the banner.
+function remorseItem(r, text, go) {
+  closeMenu();
+  r.classList.add('removing');
+  const b = remorse(text, () => { b.remove(); r.classList.remove('removing'); }, go);
+  r.append(b);
+}
+
+// RemorsePopup: the banner at the top of the page.
+function remorsePopup(text, go) {
+  closeMenu();
+  const top = $('remorsetop');
+  for (const x of remorses.splice(0))
+    x.now();   // one at a time: an earlier one is done now
+  top.textContent = '';
+  top.append(remorse(text, () => { top.textContent = ''; }, () => { top.textContent = ''; go(); }));
+}
+
+// TextSwitch: the glass light on the left, the title, a dim description.
+function textSwitch(title, sub, on, flip) {
+  const r = el('div', 'tswitch');
+  r.setAttribute('role', 'switch');
+  r.setAttribute('aria-checked', on ? 'true' : 'false');
+  r.setAttribute('aria-label', title);
+  const ind = el('div', 'tsind');
+  const light = el('span', 'gi ' + (on ? 'on' : 'off'));
+  ind.append(light);
+  const txt = el('div', 'tstext');
+  txt.append(el('div', 'tstitle', title));
+  if (sub)
+    txt.append(el('div', 'tssub', sub));
+  r.append(ind, txt);
+  r.addEventListener('click', () => {
+    closeMenu();
+    on = !on;
+    light.className = 'gi ' + (on ? 'on' : 'off');
+    r.setAttribute('aria-checked', on ? 'true' : 'false');
+    flip(on);
+  });
+  return r;
+}
+
+// ComboBox: "Label value" (the value in the highlight colour), a dim
+// description; a tap opens the choices under it.
+function comboBox(label, options, current, choose, sub) {
+  const r = el('div', 'combo');
+  const line = el('div', 'cline');
+  const cur = options.find((o) => o.value === current);
+  line.append(el('span', 'cl', label), document.createTextNode(' '), el('span', 'cv', cur ? cur.text : ''));
+  r.append(line);
+  if (sub)
+    r.append(el('div', 'cd', sub));
+  r.addEventListener('click', () => showMenu(r, options.map((o) => ({
+    text: o.text, current: o.value === current, go: () => choose(o.value) }))));
   return r;
 }
 
 function openPanel(kind) {
+  closeMenu();
+  for (const x of remorses.splice(0))
+    x.now();
+  $('remorsetop').textContent = '';
   panelKind = kind;
   $('paneltitle').textContent = { bookmarks: 'Bookmarks', history: 'History', downloads: 'Downloads',
                                    settings: 'Settings',
@@ -92,9 +246,14 @@ function fillPanel() {
       body.textContent = '';
       if (!list.length)
         body.append(el('div', 'empty', 'No bookmarks yet. Menu > Bookmark adds the page you are on.'));
-      for (const b of list)
-        body.append(row({ title: b.title || shortUrl(b.url), sub: shortUrl(b.url), onTap: () => openUrl(b.url),
-          buttons: [{ icon: 'delete', label: 'Remove bookmark', go: () => { api.send('do', { a: 'unbookmark', url: b.url }); setTimeout(fillPanel, 100); } }] }));
+      for (const b of list) {
+        const r = row({ title: b.title || shortUrl(b.url), sub: shortUrl(b.url), onTap: () => openUrl(b.url),
+          menu: () => [{ text: 'Delete', go: () => remorseItem(r, 'Deleting', () => {
+            api.send('do', { a: 'unbookmark', url: b.url });
+            setTimeout(fillPanel, 100);
+          }) }] });
+        body.append(r);
+      }
     });
   } else if (kind === 'history') {
     api.invoke('get', { what: 'history' }).then((list) => {
@@ -107,16 +266,22 @@ function fillPanel() {
         const d = new Date(h.last).toDateString();
         if (d !== day) {
           day = d;
-          body.append(el('div', 'section', d === new Date().toDateString() ? 'Today'
+          body.append(section(d === new Date().toDateString() ? 'Today'
             : new Date(h.last).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })));
         }
-        body.append(row({ title: h.title || shortUrl(h.url), sub: shortUrl(h.url), onTap: () => openUrl(h.url),
-          buttons: [{ icon: 'delete', label: 'Remove from history', go: () => { api.send('do', { a: 'forget', url: h.url }); setTimeout(fillPanel, 100); } }] }));
+        const r = row({ title: h.title || shortUrl(h.url), sub: shortUrl(h.url), onTap: () => openUrl(h.url),
+          menu: () => [{ text: 'Delete', go: () => remorseItem(r, 'Deleting', () => {
+            api.send('do', { a: 'forget', url: h.url });
+            setTimeout(fillPanel, 100);
+          }) }] });
+        body.append(r);
       }
     });
   } else if (kind === 'downloads') {
     api.invoke('get', { what: 'downloads' }).then((list) => {
       if (panelKind !== kind) return;
+      if (openMenu && body.contains(openMenu.row))
+        return;   // not while its menu is open (progress comes often); the next update
       body.textContent = '';
       if (!list.length)
         body.append(el('div', 'empty', 'No downloads. Files are saved in Downloads and listed in Settings > Transfers too.'));
@@ -126,14 +291,14 @@ function fillPanel() {
           : d.state === 'completed' ? (d.exists ? size(d.total || d.received) : 'Deleted')
           : d.state === 'interrupted' ? `Stopped at ${size(d.received) || '0 kB'}${pct}`
           : d.state === 'cancelled' ? 'Cancelled' : d.state;
-        const buttons = [];
+        const menu = [];
         if (d.state === 'progressing')
-          buttons.push({ text: 'Cancel', go: () => api.send('do', { a: 'dl', op: 'cancel', id: d.id }) });
+          menu.push({ text: 'Cancel', go: () => api.send('do', { a: 'dl', op: 'cancel', id: d.id }) });
         if (d.canResume)
-          buttons.push({ text: 'Resume', go: () => api.send('do', { a: 'dl', op: 'resume', id: d.id }) });
+          menu.push({ text: 'Resume', go: () => api.send('do', { a: 'dl', op: 'resume', id: d.id }) });
         if (d.state !== 'progressing')
-          buttons.push({ icon: 'close', label: 'Remove from the list', go: () => api.send('do', { a: 'dl', op: 'remove', id: d.id }) });
-        body.append(row({ title: d.name, sub: state, buttons }));
+          menu.push({ text: 'Remove from the list', go: () => api.send('do', { a: 'dl', op: 'remove', id: d.id }) });
+        body.append(row({ title: d.name, sub: state, menu }));
       }
     });
   } else if (kind === 'settings') {
@@ -141,83 +306,146 @@ function fillPanel() {
       if (panelKind !== kind) return;
       body.textContent = '';
       const set = (key, value) => { api.send('do', { a: 'set', key, value }); setTimeout(fillPanel, 100); };
-      const toggle = (title, sub, key, on) => {
-        // Silica's TextSwitch: the whole row toggles, the indicator on the left
-        const r = row({ title, sub, buttons: [] });
-        r.classList.add('toggle');
-        const sw = el('button', 'switch' + (on ? ' on' : ''));
-        sw.setAttribute('role', 'switch');
-        sw.setAttribute('aria-checked', on ? 'true' : 'false');
-        sw.setAttribute('aria-label', title);
-        sw.addEventListener('click', () => set(key, !on));
-        r.append(sw);
-        r.querySelector('.rowtext').addEventListener('click', () => set(key, !on));
-        return r;
+      body.append(section('Privacy'));
+      // Ghostery's blocker (also the menu's switch) and its kinds of lists
+      body.append(textSwitch('Ad blocker',
+        s.adblockReady ? 'Ghostery\'s blocker, with the lists below; also in the menu' : 'The filter lists are missing from this build',
+        s.adblock, (v) => set('adblock', v)));
+      const listKind = (title, sub, key) => {
+        const r = textSwitch(title, sub, s[key], (v) => set(key, v));
+        if (!s.adblock || !s.adblockReady)
+          r.classList.add('dis');
+        body.append(r);
       };
-      body.append(el('div', 'section', 'Privacy'));
-      body.append(toggle('Block ads and trackers',
-        s.adblockReady ? 'Also hides other annoyances' : 'The filter lists are missing from this build',
-        'adblock', s.adblock));
-      body.append(toggle('Reject cookie pop-ups', 'Answers them for you where it knows the site\'s pop-up; others stay for you to answer',
-        'cookiePopups', s.cookiePopups));
-      body.append(toggle('Allow third-party cookies', 'Off: sites can\'t follow you through other sites\' frames and ads',
-        'thirdPartyCookies', s.thirdPartyCookies));
-      body.append(el('div', 'section', 'Browsing'));
-      body.append(toggle('Swipe for back and forward', 'Drag from the middle of the page: right goes back, left goes forward',
-        'swipeNav', s.swipeNav));
-      // Page colours: a three-way choice, tapped round like the search engine.
-      const PC = ['ambience', 'dark', 'light'];
-      const pcName = (v) => v === 'dark' ? 'Dark' : v === 'light' ? 'Light'
-        : `As the ambience (${s.ambienceLight ? 'light' : 'dark'})`;
-      const pcNext = () => set('pageColors', PC[(PC.indexOf(s.pageColors) + 1) % PC.length]);
-      body.append(row({ title: 'Page colours', sub: `${pcName(s.pageColors)}: sites with a dark look of their own use it`,
-        onTap: pcNext, buttons: [{ text: 'Change', go: pcNext }] }));
-      body.append(toggle('Darken all pages', 'Also pages with no dark look (Chromium\'s automatic dark mode); after a restart',
-        'darkenAll', s.darkenAll));
-      const i = s.engines.findIndex((x) => x.url === s.search);
-      body.append(row({ title: 'Search with', sub: s.searchName, onTap: () => set('search', s.engines[(i + 1) % s.engines.length].url),
-        buttons: [{ text: 'Change', go: () => set('search', s.engines[(i + 1) % s.engines.length].url) }] }));
-      body.append(el('div', 'section', 'Site permissions'));
+      listKind('Block ads', 'EasyList, Peter Lowe\'s list, uBlock filters and their fixes', 'adblockAds');
+      listKind('Block trackers', 'EasyPrivacy, uBlock privacy', 'adblockTrackers');
+      listKind('Hide annoyances', 'uBlock annoyances: newsletter and app pop-ups, chat boxes, social widgets', 'adblockAnnoyances');
+      body.append(textSwitch('Reject cookie pop-ups', 'Answers them for you where it knows the site\'s pop-up; others stay for you to answer',
+        s.cookiePopups, (v) => set('cookiePopups', v)));
+      body.append(textSwitch('Allow third-party cookies', 'Off: sites can\'t follow you through other sites\' frames and ads',
+        s.thirdPartyCookies, (v) => set('thirdPartyCookies', v)));
+      body.append(section('Browsing'));
+      body.append(textSwitch('Swipe for back and forward', 'Drag from the middle of the page: right goes back, left goes forward',
+        s.swipeNav, (v) => set('swipeNav', v)));
+      body.append(textSwitch('Floating toolbar', 'Over the page, folding away as you scroll down; off: the page ends above it',
+        s.floatBar, (v) => set('floatBar', v)));
+      body.append(textSwitch('Blur behind the toolbar', 'The page under the floating toolbar blurred, as Sailfish OS\'s panels; uses more power while scrolling',
+        s.barBlur, (v) => set('barBlur', v)));
+      body.append(comboBox('Tabs button', [
+        { value: 'right', text: 'On the right' },
+        { value: 'left', text: 'On the left' },
+      ], s.tabsSide, (v) => set('tabsSide', v)));
+      body.append(comboBox('Page colours', [
+        { value: 'ambience', text: `As the ambience (${s.ambienceLight ? 'light' : 'dark'})` },
+        { value: 'dark', text: 'Dark' },
+        { value: 'light', text: 'Light' },
+      ], s.pageColors, (v) => set('pageColors', v), 'Sites with a dark look of their own use it'));
+      body.append(textSwitch('Darken all pages', 'Also pages with no dark look (Chromium\'s automatic dark mode); after a restart',
+        s.darkenAll, (v) => set('darkenAll', v)));
+      const engines = s.engines.map((x) => ({ value: x.url, text: x.name }));
+      if (!engines.some((x) => x.value === s.search))
+        engines.unshift({ value: s.search, text: s.searchName || 'Custom' });
+      body.append(comboBox('Search with', engines, s.search, (v) => set('search', v)));
+      body.append(section('Site permissions'));
       if (!perms.length)
-        body.append(el('div', 'empty small', 'Sites ask before using your microphone, location or notifications. Your answers show up here.'));
-      const PN = { microphone: 'Microphone', location: 'Location', notifications: 'Notifications' };
-      for (const p of perms)
-        body.append(row({ title: p.host, sub: `${PN[p.perm] || p.perm}: ${p.allow ? 'allowed' : 'blocked'}`,
-          buttons: [{ text: 'Reset', go: () => { api.send('do', { a: 'permReset', origin: p.origin, perm: p.perm }); setTimeout(fillPanel, 100); } }] }));
-      body.append(el('div', 'section', 'Data'));
+        body.append(el('div', 'empty small', 'Sites ask before using your camera, microphone, location or notifications. Your answers show up here.'));
+      const PN = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications' };
+      for (const p of perms) {
+        const r = row({ title: p.host, sub: `${PN[p.perm] || p.perm}: ${p.allow ? 'allowed' : 'blocked'}`,
+          menu: () => [{ text: 'Forget (ask again)', go: () => remorseItem(r, 'Forgetting', () => {
+            api.send('do', { a: 'permReset', origin: p.origin, perm: p.perm });
+            setTimeout(fillPanel, 100);
+          }) }] });
+        body.append(r);
+      }
+      body.append(section('Data'));
       body.append(row({ title: 'Clear history', sub: 'Addresses you have visited',
-        buttons: [{ text: 'Clear', go: () => confirmThen('Clear all history?', () => api.send('do', { a: 'clear', what: 'history' })) }] }));
+        onTap: () => remorsePopup('Clearing history', () => api.send('do', { a: 'clear', what: 'history' })) }));
       body.append(row({ title: 'Clear cookies and site data', sub: 'Signs you out of sites',
-        buttons: [{ text: 'Clear', go: () => confirmThen('Clear cookies and site data?', () => api.send('do', { a: 'clear', what: 'data' })) }] }));
+        onTap: () => remorsePopup('Clearing cookies and site data', () => api.send('do', { a: 'clear', what: 'data' })) }));
     });
   }
 }
 
-// A second tap to confirm, on the same row's button.
-function confirmThen(question, go) {
-  const body = $('panelbody');
-  const box = el('div', 'confirm');
-  box.append(el('div', 'confirmtext', question));
-  const no = el('button', 'pbtn', 'Cancel');
-  const yes = el('button', 'pbtn yes danger', 'Clear');
-  no.addEventListener('click', () => box.remove());
-  yes.addEventListener('click', () => { box.remove(); go(); });
-  const btns = el('div', 'promptbtns');
-  btns.append(no, yes);
-  box.append(btns);
-  body.append(box);
-  box.scrollIntoView({ block: 'end' });
-}
-
-$('paneldone').addEventListener('click', () => {
-  // in a folder of the picker: up a level (or back to the places)
+// Back from a panel: in a folder of the picker up a level (or back to the
+// places), otherwise to the page.
+function panelBack() {
   if (panelKind === 'files' && pick && pick.dir) {
     pick.dir = pick.up || '';
     fillPanel();
     return;
   }
   setMode('bar');
-});
+}
+$('paneldone').addEventListener('click', panelBack);
+
+// Silica's page stack: drag the page to the right to go back. It follows the
+// finger; let go past a third of the width, or flicked, it goes; otherwise it
+// comes back. Vertical drags stay the list's (it scrolls). The panels and
+// the tab grid.
+function stackSwipe(p, dot, back, starting) {
+  let id = null, x0 = 0, y0 = 0, dx = 0, horiz = null, lastX = 0, lastT = 0, v = 0;
+  // The back indicator stays at the edge while the page slides away from it
+  // (Silica's PageStackIndicator belongs to the stack, not to the page).
+  const put = (x, animate) => {
+    p.classList.toggle('sliding', !!animate);
+    p.style.transform = x ? `translateX(${x}px)` : '';
+    dot.style.transform = x ? `translateX(${-x}px)` : '';
+  };
+  p.addEventListener('pointerdown', (e) => {
+    if (id !== null || !e.isPrimary)
+      return;
+    id = e.pointerId;
+    x0 = lastX = e.clientX;
+    y0 = e.clientY;
+    lastT = e.timeStamp;
+    dx = v = 0;
+    horiz = null;
+  });
+  p.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id)
+      return;
+    const ddx = e.clientX - x0, ddy = e.clientY - y0;
+    if (horiz === null) {
+      if (Math.hypot(ddx, ddy) < 10)
+        return;
+      horiz = ddx > 0 && Math.abs(ddx) > 1.2 * Math.abs(ddy);
+      if (!horiz) {
+        id = null;
+        return;
+      }
+      try { p.setPointerCapture(id); } catch (err) { /* gone */ }
+      if (starting)
+        starting();
+    }
+    const dt = e.timeStamp - lastT;
+    if (dt > 0)
+      v = 0.7 * v + 0.3 * ((e.clientX - lastX) / dt);
+    lastX = e.clientX;
+    lastT = e.timeStamp;
+    dx = Math.max(0, ddx);
+    put(dx, false);
+  });
+  const end = (e) => {
+    if (e.pointerId !== id)
+      return;
+    id = null;
+    if (!horiz)
+      return;
+    horiz = null;
+    const w = p.getBoundingClientRect().width || innerWidth;
+    if (e.type === 'pointerup' && (dx > w / 3 || v > 0.5)) {
+      put(w, true);
+      setTimeout(() => { put(0, false); back(); }, 180);
+    } else {
+      put(0, true);
+    }
+  };
+  p.addEventListener('pointerup', end);
+  p.addEventListener('pointercancel', end);
+}
+stackSwipe($('panel'), $('paneldone'), panelBack, closeMenu);
+stackSwipe($('grid'), $('griddot'), gridBack, () => setHousekeeping(false));
 
 // ------------------------------------------------------------- file picker
 
@@ -236,10 +464,13 @@ function fillFiles(body) {
       return;
     }
     q.up = r.up || '';
-    if (q.multiple)
-      body.append(row({ title: q.chosen.size ? `${q.chosen.size} chosen` : 'Tap files to choose them',
-        sub: q.host ? `for ${q.host}` : '',
-        buttons: q.chosen.size ? [{ text: 'Upload', go: () => pickDone([...q.chosen.keys()]) }] : [] }));
+    if (q.multiple) {
+      const n = q.chosen.size;
+      const up = row({ title: n ? `Upload ${n} file${n > 1 ? 's' : ''}` : 'Tap files to choose them',
+        sub: q.host ? `for ${q.host}` : '', onTap: n ? () => pickDone([...q.chosen.keys()]) : null });
+      up.classList.add(n ? 'accent' : 'hint');
+      body.append(up);
+    }
     else if (q.host)
       body.append(el('div', 'empty small', `For ${q.host}`));
     const fileRow = (f) => {
@@ -288,8 +519,8 @@ function fillFiles(body) {
         body.append(el('div', 'empty', r.hidden ? 'No files of the kind the site asks for.' : 'Empty folder.'));
     }
     if (q.accept && !q.all)
-      body.append(row({ title: 'Other kinds of files', sub: `The site asks for ${q.accept}`,
-        buttons: [{ text: 'Show all', go: () => { q.all = true; fillPanel(); } }] }));
+      body.append(row({ title: 'Show all files', sub: `The site asks for ${q.accept}`,
+        onTap: () => { q.all = true; fillPanel(); } }));
   });
 }
 
@@ -382,23 +613,37 @@ api.on('choose-gone', (id) => {
 
 // ------------------------------------------------------------- permission prompts
 
+// A Silica Dialog, as Sailfish's browser asks (sailfish-components-webview
+// LocationDialog): Deny and Allow in the header, the question in the
+// highlight colour, "Remember for this site" (not in private tabs).
+const PERM_TITLE = { location: 'Location', camera: 'Camera', microphone: 'Microphone', cammic: 'Camera and microphone',
+                     notifications: 'Notifications' };
+let promptRemember = true;
+
 function showPrompt() {
   const q = prompts[0];
   if (!q || (mode !== 'bar' && mode !== 'prompt'))
     return;
+  promptRemember = true;
+  $('prompttitle').textContent = PERM_TITLE[q.perm] || '';
   const t = $('prompttext');
   t.textContent = '';
-  const host = el('b', '', q.host);
-  t.append(host, document.createTextNode(` wants to use ${q.what}`));
+  const what = String(q.what || '');
+  t.append(document.createTextNode('Allow '), el('b', '', q.host),
+           document.createTextNode(` ${what.startsWith('to ') ? what : 'to use ' + what}?`));
+  const extra = $('promptextra');
+  extra.textContent = '';
   if (q.priv)
-    t.append(el('div', 'promptnote', 'Private tab: remembered until Myoni closes'));
+    extra.append(el('div', 'dialognote', 'When in private browsing mode permissions choices are not stored'));
+  else
+    extra.append(textSwitch('Remember for this site', '', true, (v) => { promptRemember = v; }));
   setMode('prompt');
 }
 
 function answer(allow) {
   const q = prompts.shift();
   if (q)
-    api.send('do', { a: 'perm', id: q.id, allow });
+    api.send('do', { a: 'perm', id: q.id, allow, remember: q.priv ? true : promptRemember });
   setMode('bar');
   showPrompt();
 }
@@ -435,6 +680,11 @@ modeHooks.push((m) => {
   }
   if (m === 'bar' && prompts.length)
     setTimeout(showPrompt, 0);
-  if (m !== 'panel')
+  if (m !== 'panel') {
     panelKind = '';
+    closeMenu();
+    for (const x of remorses.splice(0))
+      x.now();   // as Silica: leaving the page does what was waiting
+    $('remorsetop').textContent = '';
+  }
 });

@@ -29,10 +29,16 @@ create table if not exists settings (key text primary key, value text not null);
 
 // Defaults; the settings page changes them.
 const DEFAULTS = {
-  adblock: true,          // ads, trackers and annoyances
+  adblock: true,          // Ghostery's blocker (the menu's switch, settings), for the kinds below
+  adblockAds: true,       // ... ads (and the lists' fixes)
+  adblockTrackers: true,  // ... trackers
+  adblockAnnoyances: true, // ... other annoyances (not cookie pop-ups: cookiePopups)
   cookiePopups: true,     // cookie pop-ups answered "reject" (main/consent.js)
   thirdPartyCookies: false,
   swipeNav: true,         // swipe from the middle of the page: back / forward
+  floatBar: true,         // the bar floats over the page and folds while scrolling down (index.js)
+  barBlur: false,         // ... with the page under it blurred (ui/bar.css; costs a blur each frame)
+  tabsSide: 'right',      // the bar's tabs button: 'right' (before the menu) or 'left' (first)
   pageColors: 'ambience', // pages' prefers-color-scheme: 'ambience', 'light' or 'dark'
   darkenAll: false,       // Chromium's auto dark mode for pages with no dark look (next start)
   search: 'https://duckduckgo.com/?q=%s',

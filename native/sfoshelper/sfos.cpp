@@ -247,6 +247,29 @@ void handle(const QString& op, const QJsonObject& o) {
     notify(o);
   } else if (op == "notify-close") {
     notifyClose(o.value("id").toInt());
+  } else if (op == "share") {
+    // Sailfish's share sheet: sailfish-share's org.sailfishos.share
+    // share(a{sv}), with the configuration Sailfish.Share's ShareAction
+    // sends (toConfiguration): the text as one text/plain resource.
+    const QString text = o.value("text").toString().left(100000);
+    if (text.isEmpty())
+      return;
+    QVariantMap res;
+    res["name"] = QStringLiteral("text.txt");
+    res["data"] = text;
+    res["type"] = QStringLiteral("text/plain");
+    QVariantMap conf;
+    conf["mimeType"] = QStringLiteral("text/plain");
+    conf["resources"] = QVariantList{res};
+    QDBusMessage m = QDBusMessage::createMethodCall("org.sailfishos.share", "/", "org.sailfishos.share", "share");
+    m << conf;
+    auto* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m));
+    QObject::connect(w, &QDBusPendingCallWatcher::finished, [](QDBusPendingCallWatcher* w) {
+      QDBusPendingReply<> r = *w;
+      if (r.isError())
+        fprintf(stderr, "[share] sailfish-share refused: %s\n", qPrintable(r.error().message()));
+      w->deleteLater();
+    });
   }
 }
 

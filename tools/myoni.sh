@@ -78,6 +78,8 @@ PRE="$D/libcrashtrace.so $D/libgtkhide.so"
 SA="$D/libswapahead.so"
 # the cover in the app switcher (needs swap-ahead's window; MYONI_COVER=0 off)
 [ -f "$D/libmyonicover.so" ] && PRE="$PRE $D/libmyonicover.so"
+# the cameras for Chromium's capture process (MYONI_CAM=off: none)
+[ -f "$D/libmyonicam.so" ] && PRE="$PRE $D/libmyonicam.so"
 # touch timing ([touch] lines; arm tt: lipstick's times; arm nt: left out)
 TT=""
 [ -f "$D/libtouchtime.so" ] && TT="$D/libtouchtime.so"

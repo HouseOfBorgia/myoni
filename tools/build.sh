@@ -34,7 +34,7 @@ $HOME/.local/bin/sfdk -c target=$TARGET build-shell bash -c "
 set -e
 cmake -S '$OUT/src' -B '$OUT/build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUBS_DIR='$OUT/stubs-src'
 ninja -C '$OUT/build' -j\${NPROC:-10}
-strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so' '$OUT/build/libmyonicover.so' '$OUT/build/libtouchtime.so'
+strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so' '$OUT/build/libmyonicover.so' '$OUT/build/libtouchtime.so' '$OUT/build/libmyonicam.so' '$OUT/build/libmyonicam-gecko.so' '$OUT/build/myoni-camtest'
 " > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
 
 B="$OUT/bundle/myoni"
@@ -55,6 +55,8 @@ cp "$OUT/reallibs/libatk-1.0.so.0" "$B/"
 cp "$OUT/build/libeglshim.so" "$B/libEGL.so.1"
 install -m 755 "$OUT/build/sfoshelper" "$B/sfoshelper"
 cp "$OUT/build/libcrashtrace.so" "$OUT/build/libgtkhide.so" "$OUT/build/libswapahead.so" "$OUT/build/libmyonicover.so" "$OUT/build/libtouchtime.so" "$B/"   # preloaded by myoni.sh
+cp "$OUT/build/libmyonicam.so" "$OUT/build/libmyonicam-gecko.so" "$B/"   # the cameras (libmyonicam.so preloaded)
+install -m 755 "$OUT/build/myoni-camtest" "$B/myoni-camtest"
 # The app. Preloads are generated (shared code inlined); the .src.js stays out.
 A="$B/resources/app"
 mkdir -p "$A"
@@ -74,10 +76,11 @@ done
 # says; npm's peer install of a second Electron is left out.
 (cd "$R/app" && npm ci --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund >/dev/null)
 cp -a "$R/app/node_modules" "$A/"
-# The ad blocker's filter engine, compiled here from today's lists so the
-# phone only loads it (app/main/privacy.js). Kept in app/ too for PC tests.
-node "$R/app/main/adblock-worker.js" "$R/app/adblock.bin"
-cp "$R/app/adblock.bin" "$A/"
+# The ad blocker's filter engines (one per kind of list), compiled here from
+# today's lists so the phone only loads them (app/main/privacy.js). Kept in
+# app/ too for PC tests.
+node "$R/app/main/adblock-worker.js" "$R/app/adblock"
+cp -r "$R/app/adblock" "$A/"
 # which build this is, in the log's first lines (main/index.js)
 echo "$(date -u +%Y%m%d-%H%M) $(git -C "$R" rev-parse --short HEAD 2>/dev/null || echo nogit)$(git -C "$R" diff --quiet HEAD 2>/dev/null || echo +changes)" > "$A/build-id"
 install -m 755 "$R/tools/myoni.sh" "$B/myoni.sh"
@@ -89,7 +92,8 @@ tar -C "$OUT/bundle" -czf "$OUT/myoni-bundle.tar.gz" myoni
 (cd "$OUT/bundle" && { ls myoni/myoni.sh myoni/myoni-app.sh myoni/sfoshelper; find myoni/icons myoni/resources/app -type f
    sed 's|^|myoni/|' "$OUT/stubs-src/stubs.list" | grep .
    echo myoni/libgdk_pixbuf-2.0.so.0; echo myoni/libatk-1.0.so.0; echo myoni/libEGL.so.1
-   echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; echo myoni/libswapahead.so; echo myoni/libmyonicover.so; echo myoni/libtouchtime.so; } \
+   echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; echo myoni/libswapahead.so; echo myoni/libmyonicover.so; echo myoni/libtouchtime.so
+   echo myoni/libmyonicam.so; echo myoni/libmyonicam-gecko.so; echo myoni/myoni-camtest; } \
    | tar -czf "$OUT/myoni-update.tar.gz" -T -)
 du -sh "$B"; ls -l "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz"
 sha256sum "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$B/myoni"

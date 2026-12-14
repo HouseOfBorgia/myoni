@@ -5,6 +5,12 @@
 #   sh ~/myoni/myoni-app.sh <address>   a web app: one site, its own profile
 #                                       and window (app/main/webapps.js
 #                                       writes their entries)
+#   sh ~/myoni/myoni-app.sh https://myoni-app.invalid/<key>
+#                                       the same web app, from its App Grid
+#                                       entry (a Link, opened through
+#                                       myoni-url.desktop: its address is in
+#                                       myoni-app-<key>.desktop; M4.3 used
+#                                       x-myoni-app:<key>)
 # The App Grid entries end with a marker word (myoni-browser, or
 # myoni-app-<key> for a web app) that this script also hands to the binary:
 # lipstick ties a window to its icon by finding a word of the entry's Exec
@@ -23,6 +29,18 @@
 D=$(cd "$(dirname "$0")" && pwd)
 URL="$1"
 [ "$URL" = myoni-browser ] && URL=""
+case "$URL" in
+  x-myoni-app:*|https://myoni-app.invalid/*|http://myoni-app.invalid/*)
+    K=${URL#x-myoni-app:}
+    K=${K#http*://myoni-app.invalid/}
+    K=${K%%[/?#]*}
+    case "$K" in
+      [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+      *) echo "no such web app: $URL" >&2; exit 2 ;;
+    esac
+    URL=$(sed -n 's/^X-Myoni-WebApp=//p' "${XDG_DATA_HOME:-$HOME/.local/share}/applications/myoni-app-$K.desktop" 2>/dev/null | head -n 1)
+    [ -n "$URL" ] || { echo "no such web app: $K" >&2; exit 2; } ;;
+esac
 [ "$(id -u)" = 0 ] && { echo "Run as defaultuser, not root." >&2; exit 1; }
 mkdir -p "$D/logs"
 case "$URL" in
@@ -45,6 +63,7 @@ FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-netwo
 GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
 PRE="$D/libcrashtrace.so $D/libgtkhide.so $D/libswapahead.so"
 [ -f "$D/libmyonicover.so" ] && PRE="$PRE $D/libmyonicover.so"
+[ -f "$D/libmyonicam.so" ] && PRE="$PRE $D/libmyonicam.so"
 
 cd "$D" || exit 1
 [ -f "$L" ] && [ "$(wc -c < "$L")" -gt 4000000 ] && mv -f "$L" "$L.old"

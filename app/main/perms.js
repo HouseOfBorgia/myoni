@@ -1,14 +1,18 @@
-// perms.js -- what web pages may use. Microphone, location and notifications
-// are asked once per site (origin) in the bar's prompt and the answer kept in
-// the store; private tabs keep answers in memory only. Fullscreen and writing
-// to the clipboard are always allowed. Everything else, the camera included
-// (no camera support yet: PLAN.md), is refused.
+// perms.js -- what web pages may use. Camera, microphone, location and
+// notifications are asked once per site (origin) in the bar's prompt and the
+// answer kept in the store; private tabs keep answers in memory only. A page
+// asking for camera and microphone at once gets one question for both (kept
+// as two answers). Fullscreen and writing to the clipboard are always
+// allowed. Everything else is refused.
 'use strict';
 
 const { log, displayHost } = require('./util');
 
 const ALWAYS = new Set(['fullscreen', 'clipboard-sanitized-write']);
-const NAMES = { microphone: 'your microphone', location: 'your location', notifications: 'to show notifications' };
+const NAMES = { camera: 'your camera', microphone: 'your microphone', cammic: 'your camera and microphone',
+                location: 'your location', notifications: 'to show notifications' };
+// the answers a question stands for
+const PARTS = { cammic: ['camera', 'microphone'] };
 const ASK_TIMEOUT_MS = 60000;
 
 function originOf(url) {
@@ -28,9 +32,12 @@ function ours(perm, d) {
     return 'notifications';
   if (perm === 'media') {
     const types = (d && (d.mediaTypes || (d.mediaType ? [d.mediaType] : []))) || [];
-    if (types.includes('video'))
-      return null;  // camera: not yet
-    if (types.includes('audio'))
+    const video = types.includes('video'), audio = types.includes('audio');
+    if (video && audio)
+      return 'cammic';
+    if (video)
+      return 'camera';
+    if (audio)
       return 'microphone';
   }
   return null;
@@ -45,6 +52,7 @@ class Perms {
     this.ask = opts.ask;
     this.cancelPrompt = opts.cancel;
     this.memory = new Map();   // private tabs: "origin perm" -> bool
+    this.session = new Map();  // answers not to remember: until Myoni closes
     this.pending = [];         // { id, tab, origin, perm, cbs: [] }
     this.nextId = 1;
   }
@@ -65,8 +73,15 @@ class Perms {
   }
 
   answer(origin, perm, priv) {
-    if (priv && this.memory.has(origin + ' ' + perm))
-      return this.memory.get(origin + ' ' + perm);
+    if (PARTS[perm]) {
+      const a = PARTS[perm].map((p) => this.answer(origin, p, priv));
+      return a.includes(false) ? false : a.every((x) => x === true) ? true : null;
+    }
+    const k = origin + ' ' + perm;
+    if (priv && this.memory.has(k))
+      return this.memory.get(k);
+    if (this.session.has(k))
+      return this.session.get(k);
     return this.store.perm(origin, perm);
   }
 
@@ -77,7 +92,7 @@ class Perms {
     const origin = originOf((d && d.requestingUrl) || wc.getURL());
     const tab = this.tabOf(wc);
     if (!p || !origin || !tab) {
-      log(`permission refused: ${perm}${p === null && perm === 'media' ? ' (camera)' : ''} for ${displayHost(origin) || '?'}`);
+      log(`permission refused: ${perm} for ${displayHost(origin) || '?'}`);
       return cb(false);
     }
     const known = this.answer(origin, p, priv);
@@ -115,11 +130,17 @@ class Perms {
       return;
     const q = this.pending.splice(i, 1)[0];
     clearTimeout(q.timer);
-    if (remember) {
-      if (q.priv)
-        this.memory.set(q.origin + ' ' + q.perm, !!allow);
-      else
-        this.store.setPerm(q.origin, q.perm, !!allow);
+    for (const p of PARTS[q.perm] || [q.perm]) {
+      if (remember) {
+        if (q.priv)
+          this.memory.set(q.origin + ' ' + p, !!allow);
+        else
+          this.store.setPerm(q.origin, p, !!allow);
+      } else if (!why) {
+        // "Remember for this site" off: this answer until Myoni closes (pages
+        // that ask again and again aren't asked each time)
+        this.session.set(q.origin + ' ' + p, !!allow);
+      }
     }
     log(`permission ${q.perm} for ${displayHost(q.origin)}: ${allow ? 'allowed' : 'blocked'}${why ? ` (${why})` : ''}`);
     for (const cb of q.cbs)
@@ -149,6 +170,7 @@ class Perms {
   }
 
   reset(origin, perm) {
+    this.session.delete(origin + ' ' + perm);
     this.store.setPerm(origin, perm, null);
   }
 }

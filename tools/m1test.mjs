@@ -10,13 +10,23 @@ import http from 'node:http';
 import { writeFileSync, readFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { sleep, launch, targets, connect, evalIn, stepper, tap, pinch } from './cdp.mjs';
+import { execFileSync } from 'node:child_process';
+import { sleep, launch, targets, connect, evalIn, stepper, tap, pinch, shot } from './cdp.mjs';
 
 const [electron, appDir, out] = process.argv.slice(2);
 const SIZE = 4 * 1024 * 1024, CUT = 1536 * 1024;
 const body = Buffer.alloc(SIZE);
 for (let i = 0; i < SIZE; i++)
   body[i] = i % 251;
+
+// a 12 s test video for fullscreen (ffmpeg; that check is skipped without it)
+let webm = null;
+try {
+  mkdirSync(out, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15:duration=12',
+    '-c:v', 'libvpx', '-b:v', '200k', join(out, 'v.webm')]);
+  webm = readFileSync(join(out, 'v.webm'));
+} catch (e) { /* no ffmpeg */ }
 
 const hits = { ranges: [] };
 let fileRequests = 0;
@@ -25,6 +35,24 @@ let resume2Allowed = false;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const html = (s) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(s); };
+  if (u.pathname === '/v.webm' && webm) {   // ranges: Chromium seeks only in what a server can send from anywhere
+    const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+    if (r) {
+      const a = +r[1], b = r[2] ? Math.min(+r[2], webm.length - 1) : webm.length - 1;
+      res.writeHead(206, { 'content-type': 'video/webm', 'accept-ranges': 'bytes', 'content-length': b - a + 1, 'content-range': `bytes ${a}-${b}/${webm.length}` });
+      return res.end(webm.subarray(a, b + 1));
+    }
+    res.writeHead(200, { 'content-type': 'video/webm', 'accept-ranges': 'bytes', 'content-length': webm.length });
+    return res.end(webm);
+  }
+  if (u.pathname === '/text')
+    return html('<title>Text</title><body style="margin:0;font:18px sans-serif;padding:12px">' +
+      '<p id=a>First paragraph with several words in it, long enough to wrap over more than one line on a phone screen here.</p>' +
+      '<p id=b>Call 0401234567 now.</p><p><a id=l href="/b">A link to hold</a></p></body>');
+  if (u.pathname === '/video')
+    return html('<title>Video</title><body style="margin:0"><div id=pl style="position:relative;height:240px;background:#000">' +
+      '<video id=v src="/v.webm" muted loop autoplay playsinline style="width:100%;height:100%"></video>' +
+      '<div id=ctl style="position:absolute;left:0;right:0;bottom:0;height:40px;background:red">site controls</div></div></body>');
   if (u.pathname === '/a')
     return html('<title>Alpha needle page</title><body style="font:18px sans-serif;margin:0;padding:12px">' +
       '<p>needle one</p><p>a needle two</p><p>needle three</p><p><a href="/b">to Beta</a></p>' +
@@ -53,6 +81,31 @@ const server = http.createServer((req, res) => {
       's.addEventListener("input",()=>ev.push("input:"+s.value));s.addEventListener("change",()=>ev.push("change:"+s.value));' +
       'for(const k of ["pointerdown","mousedown","click","change"])m.addEventListener(k,()=>ev.push("m-"+k+":"+m.selectedIndex))</script></body>');
   // A fixed background, the site's rule !important (Myoni makes it scroll)
+  // the floating bar: a long page, and one with a bar fixed along the bottom
+  if (u.pathname === '/long')
+    return html('<title>Long</title><body style="margin:0;font:18px sans-serif"><div style="height:3000px">long</div>' +
+      '<div id="last" style="height:40px">the end</div></body>');
+  // laid out out of flow (as outland.no): the body 0 high, everything placed absolutely
+  if (u.pathname === '/abs')
+    return html('<title>Absolute</title><body style="margin:0;font:18px sans-serif"><div style="position:absolute;left:0;top:0;width:100%">' +
+      '<div style="height:3000px">tall</div><a id="lastlink" href="/b" style="display:block;height:30px">the last link</a></div></body>');
+  if (u.pathname === '/fixedbottom')
+    return html('<title>Fixed bottom</title><body style="margin:0;font:18px sans-serif"><div style="height:2000px">tall</div>' +
+      '<nav style="position:fixed;bottom:0;left:0;right:0;height:50px;background:#ccc">nav</nav></body>');
+  // Discourse's post counter: a narrow button at the right in a sticky strip along the
+  // bottom that ignores taps
+  if (u.pathname === '/counter')
+    return html('<!doctype html><title>Counter</title><body style="margin:0;font:18px sans-serif"><div style="height:2000px">tall</div>' +
+      '<div style="position:sticky;bottom:0;display:flex;justify-content:flex-end;pointer-events:none;padding:0 8px">' +
+      '<button style="pointer-events:auto;width:90px;height:40px">3 / 120</button></div><div style="height:300px">more</div></body>');
+  // a section header sticky at the top, passing the bottom edge in the page's flow: not a control there
+  if (u.pathname === '/stickyhead')
+    return html('<!doctype html><title>Sticky head</title><body style="margin:0;font:18px sans-serif"><div style="height:calc(100vh - 30px)">top</div>' +
+      '<h2 style="position:sticky;top:0;margin:0;height:40px;background:#ddd">section</h2><div style="height:2000px">tall</div></body>');
+  // an app-like page: the document won't scroll, an element inside does
+  if (u.pathname === '/shell')
+    return html('<title>Shell</title><body style="margin:0;height:100vh;overflow:hidden;font:18px sans-serif">' +
+      '<div style="height:100%;overflow:auto"><div style="height:3000px">inside</div></div></body>');
   if (u.pathname === '/fixedbg')
     return html('<title>Fixed bg</title><body style="background: linear-gradient(#fff, #69c) fixed !important;' +
       'margin:0"><div id="d" style="height:3000px;background:url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) fixed"></div></body>');
@@ -165,8 +218,19 @@ const base = `http://127.0.0.1:${P}`;
 // a fixed position for location; the cover's files under out/run
 const runDir = join(out, 'run');
 mkdirSync(runDir, { recursive: true });
+// the phone's cameras as test patterns (native/camera, built for the PC here)
+let camLib = '';
+try {
+  camLib = join(out, 'libmyonicam.so');
+  execFileSync('gcc', ['-shared', '-fPIC', '-O2', '-fvisibility=hidden', '-o', camLib,
+    join(appDir, '..', 'native', 'camera', 'camera.c'), '-ldl', '-lpthread']);
+} catch (e) {
+  console.log(`no camera library: ${e.message}`);
+  camLib = '';
+}
 const run = launch(electron, appDir, out, `${base}/a`,
-  { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir }, 9334,
+  { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir,
+    ...(camLib ? { LD_PRELOAD: camLib, MYONI_CAM: 'pattern' } : {}) }, 9334,
   ['myoni-entry:/myoni-browser']);   // as myoni-app.sh starts Myoni
 
 // Lipstick's window-to-icon match (JollaSystemInfo.matchingPidForCommand,
@@ -191,6 +255,14 @@ const check = (name, ok, detail = '') => {
   results.push(ok);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ': ' + detail : ''}`);
 };
+
+// A list row's ContextMenu item, as a tap: the row opens its menu (rows with
+// no tap action do), then the item.
+const rowMenu = (title, item) => `(() => {
+  const r = [...document.querySelectorAll('#panelbody .row')].find((x) => x.querySelector('.rowtitle').textContent === ${JSON.stringify(title)});
+  r.querySelector('.rowtext').click();
+  [...document.querySelectorAll('#panelbody .cmenu button')].find((b) => b.textContent === ${JSON.stringify(item)}).click();
+  return true; })()`;
 
 async function waitFor(fn, ms = 5000) {
   const t0 = Date.now();
@@ -253,6 +325,35 @@ try {
   await menuItem('Bookmark');
   await sleep(300);
   check('page bookmarked', await bar('st.active.bookmarked === true'));
+
+  // ---- the menu (M4.9): the labels line up (theme and drawn icons in one
+  // slot width), no Quit or Copy link; the footer Reload, Forward, Bookmark,
+  // Close tab; the ad blocker's switch flips the setting and keeps the menu;
+  // the toolbar has no reload button and is a button's width narrower
+  {
+    await bar(`buildMenu(); setMode('menu'); true`);
+    await sleep(200);
+    const lefts = JSON.parse(await bar(`JSON.stringify([...document.querySelectorAll('#menulist .mlabel')].map((l) => Math.round(l.getBoundingClientRect().left)))`));
+    const labels = await bar(`[...document.querySelectorAll('#menulist .mlabel')].map((l) => l.textContent).join('|')`);
+    const foot = await bar(`[...document.querySelectorAll('#menufoot button')].map((b) => b.getAttribute('aria-label')).join(',')`);
+    const ab0 = await bar('st.adblock');
+    await bar(`[...document.querySelectorAll('#menulist button')].find((b) => b.querySelector('.mlabel').textContent === 'Ad blocker').click(); true`);
+    const flipped = await waitFor(async () => (await bar('st.adblock')) === !ab0 &&
+      (await bar(`document.querySelector('#menulist [role=switch] .gi').className`)) === `gi ${ab0 ? 'off' : 'on'}`, 3000);
+    const stays = await bar(`mode === 'menu'`);
+    await bar(`[...document.querySelectorAll('#menulist button')].find((b) => b.querySelector('.mlabel').textContent === 'Ad blocker').click(); true`);
+    const back = await waitFor(async () => (await bar('st.adblock')) === ab0, 3000);
+    await step('menu', pageC, barC);
+    await bar(`setMode('bar'); true`);
+    const noReload = await bar(`!document.getElementById('reload')`);
+    const rowW = await bar(`Math.round($('barrow').getBoundingClientRect().width)`);
+    const want = await bar(`Math.round(innerWidth - 2 * (24 + 76 / 2) * unitPx())`);
+    check('menu: labels line up, no Quit or Copy link, footer Reload Forward Bookmark Close tab, blocker switch; no reload in the toolbar, narrower',
+      lefts.length > 6 && lefts.every((x) => x === lefts[0]) && !/Quit|Copy link/.test(labels) && /^Ad blocker\|/.test(labels) &&
+      foot === 'Reload,Forward,Bookmarked,Close tab' && flipped && stays && back && noReload && Math.abs(rowW - want) <= 1,
+      `label lefts ${[...new Set(lefts)].join('/')}, labels ${labels}, footer ${foot}, switch flipped ${flipped} (menu stays ${stays}) and back ${back}, ` +
+      `no reload ${noReload}, row ${rowW} px (want ${want})`);
+  }
 
   // ---- navigate, then swipe back from the middle of the page
   // A real tap: entries added without a user gesture are skipped by Back.
@@ -416,7 +517,7 @@ try {
   await sleep(400);
   await step('download-stopped', pageC, barC);
   resumeAllowed = true;
-  await bar(`[...document.querySelectorAll('#panelbody button')].find((b) => b.textContent === 'Resume').click()`);
+  await bar(rowMenu('test.bin', 'Resume'));
   const done = await waitFor(async () => bar(`api.invoke('get', {what: 'downloads'}).then((l) => l[0] && l[0].state)`)
     .then((s) => s === 'completed' && s), 8000);
   const f = join(out, 'Downloads', 'test.bin');
@@ -441,10 +542,39 @@ try {
   await bar(`api.send('do', { a: 'set', key: 'pageColors', value: 'ambience' }); true`);
   await waitFor(async () => (await evalIn(pageC, darkQ)) === true, 3000);
   check('settings offer page colours', /Page colours[^]*Darken all pages/.test(settingsText));
+  // Silica's swipe back: a short drag right leaves the page open, a long one goes back
+  const drag = async (to) => {
+    const t = (type, x) => barC.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: 400 }] });
+    await t('touchStart', 40);
+    for (let i = 1; i <= 12; i++) {
+      await t('touchMove', 40 + (to - 40) * i / 12);
+      await sleep(16);
+    }
+    await sleep(120);   // slow at the end: no flick
+    // mid-drag: the page moved, the back indicator stayed at the edge
+    const mid = await bar(`[$('panel').getBoundingClientRect().left, $('paneldone').getBoundingClientRect().left].map(Math.round).join(' ')`);
+    await t('touchEnd');
+    await sleep(400);
+    return mid;
+  };
+  const midShort = await drag(80);
+  const stayed = await bar(`mode === 'panel' && panelKind === 'settings' && !$('panel').style.transform`);
+  const midLong = await drag(330);
+  check('a drag right goes back from a panel (a short one doesn\'t)', stayed && await waitFor(async () => bar(`mode === 'bar'`), 2000),
+    `short: ${stayed}`);
+  const [pl, dl] = midLong.split(' ').map(Number);
+  check('the back indicator stays at the edge while the page slides', pl > 200 && Math.abs(dl) <= 1, `short ${midShort}, long ${midLong} (page, dot)`);
   await bar(`setMode('bar')`);
 
   // ---- cookie pop-ups answered "reject" (main/consent.js)
   check('settings offer rejecting cookie pop-ups', /Reject cookie pop-ups/.test(settingsText));
+  check('settings offer the ad blocker and its kinds of lists', /Ad blocker[^]*Block ads[^]*Block trackers[^]*Hide annoyances/.test(settingsText));
+  // a kind off: the others merged (in a worker) and loaded; on again: the three
+  await bar(`api.send('do', { a: 'set', key: 'adblockTrackers', value: false }); true`);
+  const kindOff = await waitFor(async () => /ad blocker: ads\+annoyances from adblock-3\//.test(run.log()), 5000);
+  await bar(`api.send('do', { a: 'set', key: 'adblockTrackers', value: true }); true`);
+  const kindOn = await waitFor(async () => /ads\+annoyances from adblock-3\/[^]*ad blocker: ads\+trackers\+annoyances from adblock-3\//.test(run.log()), 5000);
+  check('ad blocker kinds: trackers off merges ads and annoyances, on again all three', kindOff && kindOn, `off ${kindOff} on ${kindOn}`);
   await evalIn(pageC, `location.href = '/consent'`);
   const answer = await waitFor(async () => evalIn(pageC, 'window.answer || null'), 8000);
   check('cookie pop-up rejected', answer === 'reject', String(answer));
@@ -513,6 +643,373 @@ try {
     .map((q) => matchMedia(q).matches).join(' ')`);
   check('pages see a touch screen (coarse pointer, no hover)', media === 'true true false false', String(media));
 
+  // ---- text selected Sailfish's way (preload/page.js): a hold selects the
+  // word, then its line, its paragraph, all; let go, it's copied: the bar
+  // says so and shows the selection's toolbar (Call for a phone number)
+  {
+    await evalIn(pageC, `location.href = '/text'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Text', 6000);
+    await sleep(300);
+    const ptOf = async (id, from, to) => JSON.parse(await evalIn(pageC, `JSON.stringify((() => {
+      const t = document.getElementById('${id}').firstChild, r = document.createRange();
+      r.setStart(t, ${from}); r.setEnd(t, ${to}); const b = r.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })())`));
+    const selNow = () => evalIn(pageC, 'String(getSelection())');
+    const holdAt = async ([x, y], waits) => {
+      const seen = [];
+      await pageC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (const ms of waits) {
+        await sleep(ms);
+        seen.push(await selNow());
+      }
+      await pageC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(400);
+      return seen;
+    };
+    const paraA = await evalIn(pageC, `document.getElementById('a').textContent`);
+    const st4 = await holdAt(await ptOf('a', 7, 9), [800, 800, 800, 900]);   // in "paragraph"
+    const shown = await bar(`['selecting', 'noticeup'].every((c) => document.body.classList.contains(c)) && !document.body.classList.contains('selphone')`);
+    const stagesOk = st4[0] === 'paragraph' && st4[1].startsWith('First paragraph') && st4[1].length > 9 && st4[1].length < paraA.length &&
+      st4[2].trim() === paraA && /Second|Call 0401234567/.test(st4[3]) && st4[3].length > paraA.length;
+    check('a hold selects the word, line, paragraph, then all; let go, copied', stagesOk && shown && /selection copied/.test(run.log()),
+      `${JSON.stringify(st4.map((x) => x.slice(0, 40)))}, bar ${shown}`);
+    await bar(`$('selclear').click(); true`);
+    const cleared = await waitFor(async () => (await selNow()) === '' && !(await bar(`document.body.classList.contains('selecting')`)), 2000);
+    await holdAt(await ptOf('b', 7, 9), [700]);   // the phone number
+    const phone = await bar(`document.body.classList.contains('selphone') && getComputedStyle($('selcall')).display !== 'none'`);
+    await bar(`$('selcall').click(); true`);
+    const called = await waitFor(async () => /outside \(test\): tel:0401234567/.test(run.log()), 2000);
+    const lnk = await ptOf('l', 2, 6);
+    const linkSel = (await holdAt(lnk, [700]))[0];
+    const stayed = (await evalIn(pageC, 'document.title')) === 'Text';
+    check('the toolbar: Clear, Call for a number; a held link doesn\'t open', cleared && phone && called && linkSel === 'link' && stayed,
+      `cleared ${cleared}, phone ${phone}, called ${called}, link held ${JSON.stringify(linkSel)}, stayed ${stayed}`);
+    await bar(`$('selclear').click(); true`);
+    await sleep(400);
+
+    // the handles: a hold on "several", let go; the end handle dragged down a
+    // line (the page zoomed 2x meanwhile), let go: more selected, copied again
+    await holdAt(await ptOf('a', 27, 29), [700]);
+    const handles = await evalIn(pageC, `document.querySelectorAll('myoni-selection').length`);
+    const sel1 = await selNow();
+    const endPt = JSON.parse(await evalIn(pageC, `JSON.stringify((() => { const r = getSelection().getRangeAt(0); const q = [...r.getClientRects()].pop();
+      return [q.right + 8, q.top + q.height / 2, q.height]; })())`));
+    const copies0 = (run.log().match(/selection copied/g) || []).length;
+    await pageC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: endPt[0], y: endPt[1] }] });
+    await sleep(200);
+    const zoomed = await evalIn(pageC, `document.documentElement.style.transform`);
+    for (let k = 1; k <= 6; k++) {
+      await pageC.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: endPt[0] + k * 6, y: endPt[1] + k * endPt[2] / 4 }] });
+      await sleep(40);
+    }
+    const sel2 = await selNow();
+    await pageC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(400);
+    const unzoomed = await evalIn(pageC, `document.documentElement.style.transform`);
+    const copies1 = (run.log().match(/selection copied/g) || []).length;
+    check('Sailfish\'s handles: the end dragged (the page zoomed) selects more, copied again',
+      handles === 1 && sel1 === 'several' && /scale\(2\)/.test(zoomed) && sel2.startsWith('several') && sel2.length > 'several words'.length &&
+      unzoomed === '' && copies1 === copies0 + 1,
+      `handles ${handles}, ${JSON.stringify(sel1)} -> ${JSON.stringify(sel2.slice(0, 50))}, zoom ${JSON.stringify(zoomed)} then ${JSON.stringify(unzoomed)}, copies ${copies0} -> ${copies1}`);
+    await step('selection', pageC, barC);
+    await bar(`$('selclear').click(); true`);
+    await sleep(400);
+    const gone = await evalIn(pageC, `document.querySelectorAll('myoni-selection').length`);
+
+    // Chromium's own long-press selection (its tiny handles, its bubble):
+    // its selectstart is cancelled while a finger is down
+    const [sx, sy] = await ptOf('a', 0, 2);
+    await pageC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sx, y: sy }] });
+    const during = await evalIn(pageC, `document.getElementById('a').dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }))`);
+    await pageC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(100);
+    const after = await evalIn(pageC, `document.getElementById('a').dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }))`);
+    check('Chromium\'s own long-press selection is kept out; the handles go with the selection', during === false && after === true && gone === 0,
+      `selectstart with a finger down ${during ? 'went through' : 'cancelled'}, after ${after ? 'went through' : 'cancelled'}; handles left ${gone}`);
+
+    // a hold on the address copies it (touch events)
+    const [ax, ay] = JSON.parse(await bar(`JSON.stringify((() => { const b = $('site').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })())`));
+    await bar(`document.body.classList.remove('noticeup'); true`);
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: ax, y: ay }] });
+    await sleep(800);
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const urlCopied = await waitFor(async () => await bar(`document.body.classList.contains('noticeup')`), 2000);
+    const editorShut = await bar(`!document.body.classList.contains('editing')`);
+    check('a hold on the address copies it (and doesn\'t open the editor)', urlCopied && editorShut, `notice ${urlCopied}, editor shut ${editorShut}`);
+  }
+
+  // ---- the tab grid as the Home screen's switcher (ui/bar.js gridLayout):
+  // two large covers a row up to four, three small ones from the fifth;
+  // press and hold for close mode, a cover's close button, the pull-down
+  // menu's Close all. On private tabs, so the page's tab stays.
+  {
+    // the page's tab is behind the grid's: pictures of the bar only
+    const barShot = async (name) => { await sleep(450); await shot(barC, join(out, `grid-${name}.bar.png`), true); };
+    const home = await bar('st.active.id');
+    for (let k = 0; k < 5; k++) {
+      await bar(`api.send('tab', { a: 'newPrivate' }); true`);
+      await sleep(250);
+    }
+    await bar(`setMode('bar'); true`);
+    await sleep(300);
+    await bar(`openGrid(); true`);
+    const five = await waitFor(async () => (await bar(`$('tiles').querySelectorAll('.tile').length`)) === 5, 3000);
+    const cols5 = await bar(`getComputedStyle($('tiles')).gridTemplateColumns.split(' ').length`);
+    const dims = await bar(`(() => { const b = $('tiles').querySelector('.card').getBoundingClientRect(); return (b.height / b.width).toFixed(2); })()`);
+    await barShot('covers');
+    // the close buttons are there without close mode: the last one closes its tab
+    const cxShown = await bar(`getComputedStyle($('tiles').querySelector('.cx')).opacity === '1' && getComputedStyle($('tiles').querySelector('.cx')).pointerEvents !== 'none'`);
+    {
+      const [qx, qy] = JSON.parse(await bar(`JSON.stringify((() => { const t = [...$('tiles').querySelectorAll('.tile')].pop(); const b = t.querySelector('.cx').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })())`));
+      await tap(barC, qx, qy);
+    }
+    const fourA = await waitFor(async () => (await bar(`$('tiles').querySelectorAll('.tile').length`)) === 4, 3000);
+    const noHk = !(await bar(`document.body.classList.contains('housekeeping')`)) && (await bar(`mode === 'grid'`));
+    await bar(`api.send('tab', { a: 'newPrivate' }); true`);
+    await sleep(300);
+    await bar(`openGrid(); true`);
+    await waitFor(async () => (await bar(`$('tiles').querySelectorAll('.tile').length`)) === 5, 3000);
+    await sleep(300);
+    // press and hold the first cover
+    const [tx, ty] = JSON.parse(await bar(`JSON.stringify((() => { const b = $('tiles').querySelector('.tile').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 3]; })())`));
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty }] });
+    await sleep(950);
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const hk = await waitFor(async () => bar(`document.body.classList.contains('housekeeping')`), 2000);
+    const stillGrid = await bar(`mode === 'grid'`);
+    await sleep(300);
+    await barShot('close-mode');
+    // the last cover's close button
+    const [cx, cy] = JSON.parse(await bar(`JSON.stringify((() => { const t = [...$('tiles').querySelectorAll('.tile')].pop(); const b = t.querySelector('.cx').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })())`));
+    await tap(barC, cx, cy);
+    const four = await waitFor(async () => (await bar(`$('tiles').querySelectorAll('.tile').length`)) === 4, 3000);
+    const cols4 = await bar(`getComputedStyle($('tiles')).gridTemplateColumns.split(' ').length`);
+    const hk2 = await bar(`document.body.classList.contains('housekeeping')`);
+    // 13 tabs: more than fit; the edges fade where more covers are
+    await bar(`setHousekeeping(false); true`);
+    for (let k = 0; k < 9; k++) {
+      await bar(`api.send('tab', { a: 'newPrivate' }); true`);
+      await sleep(200);
+    }
+    await bar(`setMode('bar'); true`);
+    await sleep(300);
+    await bar(`openGrid(); true`);
+    const thirteen = await waitFor(async () => (await bar(`$('tiles').querySelectorAll('.tile').length`)) === 13, 3000);
+    await sleep(400);
+    // (the grid opens at the shown tab, the 13th: from the top)
+    await bar(`$('cards').scrollTop = 0; true`);
+    await sleep(300);
+    const fadeTop = await bar(`[$('cards').classList.contains('fadetop'), $('cards').classList.contains('fadebottom')].join()`);
+    await bar(`$('cards').scrollTop = 1e6; true`);
+    await sleep(300);
+    const fadeEnd = await bar(`[$('cards').classList.contains('fadetop'), $('cards').classList.contains('fadebottom')].join()`);
+    await barShot('fades');
+    await bar(`$('cards').scrollTop = 0; true`);
+    await sleep(300);
+    const fades = thirteen && fadeTop === 'false,true' && fadeEnd === 'true,false';
+    // close mode again for the pull
+    const [hx, hy] = JSON.parse(await bar(`JSON.stringify((() => { const b = $('tiles').querySelector('.tile').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 3]; })())`));
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: hx, y: hy }] });
+    await sleep(950);
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await waitFor(async () => bar(`document.body.classList.contains('housekeeping')`), 2000);
+    // pull the menu down to Close all, let go
+    const u = await bar(`unitPx()`);
+    const px = 200, py0 = 300;
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: px, y: py0 }] });
+    let y = py0;
+    for (const to = py0 + 12 + 130 * u; y < to; y = Math.min(to, y + 12)) {
+      await barC.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: px, y: y + 12 }] });
+      await sleep(16);
+    }
+    const lit = await bar(`$('closeall').classList.contains('hi')`);
+    await barShot('close-all');
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const none = await waitFor(async () => (await bar(`$('tiles').querySelectorAll('.tile').length`)) === 0, 6000);
+    const privLeft = await bar(`tabList.filter((t) => t.priv).length`);
+    // back to the page: the back indicator, and the grid dragged right
+    await bar(`openGrid(); true`);
+    await sleep(300);
+    await bar(`$('griddot').click(); true`);
+    const dotBack = await waitFor(async () => bar(`mode === 'bar'`), 2000);
+    await bar(`openGrid(); true`);
+    await sleep(300);
+    {
+      const sy = await bar(`Math.round(innerHeight / 2)`);
+      await barC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 40, y: sy }] });
+      for (let x = 40; x <= 340; x += 20) {
+        await barC.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: sy + 2 }] });
+        await sleep(16);
+      }
+      await barC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    const swipeBack = await waitFor(async () => bar(`mode === 'bar'`), 2000);
+    check('tab grid: 3 small covers a row past 4 tabs, 2 again at 4; close buttons always there; hold for close mode, close one; edges fade past 12; pull to Close all; back dot and swipe right',
+      five && cols5 === 3 && dims === '1.60' && cxShown && fourA && noHk && hk && stillGrid && four && cols4 === 2 && hk2 && fades && lit && none && privLeft === 0 && dotBack && swipeBack,
+      `5 tiles ${five} in ${cols5} columns (h/w ${dims}), close button shown ${cxShown} closes ${fourA} (no close mode ${noHk}), close mode ${hk} (grid ${stillGrid}), closed one ${four} -> ${cols4} columns (close mode ${hk2}), ` +
+      `13 tiles ${thirteen} fades top,bottom ${fadeTop} -> ${fadeEnd}, Close all lit ${lit}, all gone ${none} (${privLeft} private left), back dot ${dotBack}, swipe right ${swipeBack}`);
+    await bar(`setMode('bar'); api.send('tab', { a: 'activate', id: ${home} }); true`);
+    await waitFor(async () => (await bar('st.active.id')) === home, 3000);
+    await sleep(300);
+    await bar(`openGrid(); true`);
+    await waitFor(async () => (await bar(`$('tiles').querySelectorAll('.tile .shot').length`)) >= 1, 3000);
+    await barShot('page');
+    await bar(`setMode('bar'); true`);
+    await sleep(300);
+  }
+
+  // ---- the floating bar (main/index.js "the floating bar"): over a page
+  // that scrolls, room at its end; scrolling down folds it (and the view
+  // shrinks to the strip once the page stops), up unfolds it, the strip's
+  // tap too; a page with a bar fixed along the bottom is docked (ends above
+  // it); the setting off docks every page
+  {
+    const barH = () => bar('innerHeight');
+    const pageH = () => evalIn(pageC, 'innerHeight');
+    const cls = (c) => bar(`document.body.classList.contains('${c}')`);
+    await evalIn(pageC, `location.href = '/long'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Long');
+    const floating = await waitFor(async () => cls('float'), 3000);
+    await sleep(600);
+    const hFloat = await pageH(), bFull = await barH();
+    const room = await evalIn(pageC, `getComputedStyle(document.documentElement, '::after').height`);
+    await step('float', pageC, barC);
+    await evalIn(pageC, `scrollBy(0, 400); true`);
+    const backAt = await bar(`JSON.stringify((({ x, y, width, height }) => [x, innerHeight - y, width, height])($('back').getBoundingClientRect()))`);
+    const fold = await waitFor(async () => cls('folded'), 2000);
+    const shrunk = await waitFor(async () => (await barH()) < bFull * 0.75, 2000);
+    const bStrip = await barH();
+    await sleep(400);
+    // the strip: narrow, and the view (its hit area) no wider than it
+    const winW = await evalIn(pageC, 'innerWidth');
+    const stripW = Math.round((await bar(`$('barbg').getBoundingClientRect().width`)) / winW * 100);
+    const viewW = Math.round((await bar('innerWidth')) / winW * 100);
+    const hostIn = await bar(`(() => { const a = $('host').getBoundingClientRect(), b = $('barbg').getBoundingClientRect();
+      return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`);
+    await step('float-folded', pageC, barC);
+    await evalIn(pageC, `scrollBy(0, -120); true`);
+    const unfold = await waitFor(async () => !(await cls('folded')) && (await barH()) === bFull, 2000);
+    await evalIn(pageC, `scrollBy(0, 400); true`);
+    await waitFor(async () => cls('folded'), 2000);
+    // folded, a tap on the site's name brings the bar back (not the editor);
+    // scrolling on down folds it again
+    await bar(`$('site').click(); true`);
+    const tapped = await waitFor(async () => !(await cls('folded')), 2000) && (await bar(`mode === 'bar'`));
+    await sleep(300);
+    await evalIn(pageC, `scrollBy(0, 200); true`);
+    const refold = await waitFor(async () => cls('folded'), 2000);
+    await evalIn(pageC, `scrollTo(0, document.documentElement.scrollHeight); true`);
+    await sleep(500);
+    // the very end: static (full width, not floating), in the room under the last line
+    const endShown = !(await cls('folded')) && (await cls('atend')) && !(await cls('float')) &&
+      (await bar(`Math.round($('barbg').getBoundingClientRect().width) === innerWidth`));
+    await evalIn(pageC, `scrollBy(0, -120); true`);
+    const upFloat = await waitFor(async () => (await cls('float')) && !(await cls('atend')), 2000);
+    const seeThrough = await bar(`getComputedStyle($('barbg')).opacity`);
+    await evalIn(pageC, `scrollTo(0, document.documentElement.scrollHeight); true`);
+    await waitFor(async () => cls('atend'), 2000);
+    const lastAbove = await evalIn(pageC, `document.getElementById('last').getBoundingClientRect().bottom`) <= hFloat - (bFull * 0.9);
+    // laid out out of flow: the room still at the end (an element of Myoni's),
+    // the last link clear of the static bar
+    await evalIn(pageC, `location.href = '/abs'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Absolute');
+    await waitFor(async () => (await evalIn(pageC, `!!document.querySelector('myoni-room')`)), 4000);
+    await evalIn(pageC, `scrollTo(0, 1e6); true`);
+    const absEnd = await waitFor(async () => cls('atend'), 2000);
+    const absClear = await evalIn(pageC, `document.getElementById('lastlink').getBoundingClientRect().bottom`) <= hFloat - bFull * 0.9;
+    const absFloat = await cls('float') || await cls('atend');
+    await evalIn(pageC, `scrollTo(0, 0); true`);
+    await sleep(500);
+    // docked: something fixed along the bottom edge
+    await evalIn(pageC, `location.href = '/fixedbottom'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Fixed bottom');
+    const docked = await waitFor(async () => !(await cls('float')) && (await pageH()) < hFloat - 20, 4000);
+    const hDock = await pageH();
+    const backDocked = await bar(`JSON.stringify((({ x, y, width, height }) => [x, innerHeight - y, width, height])($('back').getBoundingClientRect()))`);
+    await step('float-docked', pageC, barC);
+    // back to the long page: floating again (its first seconds)
+    const toLong = async () => {
+      await evalIn(pageC, `location.href = '/long'`);
+      await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Long');
+      return waitFor(async () => (await cls('float')) && (await pageH()) === hFloat, 4000);
+    };
+    const again = await toLong();
+    // an app-like page (overflow hidden, an inner scroller): docked
+    await evalIn(pageC, `location.href = '/shell'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Shell');
+    const shell = await waitFor(async () => !(await cls('float')) && (await pageH()) < hFloat - 20, 4000) &&
+      /page layout tab=\d+ [^:]*: scrolls=0 fixed at bottom=0 \(\w+\) -> docked/.test(run.log());
+    await toLong();
+    // a sticky header passing the bottom edge: still floating; Discourse's counter: docked
+    await evalIn(pageC, `location.href = '/stickyhead'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Sticky head');
+    await sleep(1800);
+    const headFloat = (await cls('float')) && (await pageH()) === hFloat;
+    await evalIn(pageC, `location.href = '/counter'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Counter');
+    const counter = await waitFor(async () => !(await cls('float')) && (await pageH()) < hFloat - 20, 4000);
+    const counterAbove = await evalIn(pageC, `document.querySelector('button').getBoundingClientRect().bottom <= innerHeight`);
+    await toLong();
+    // the setting off: docked
+    await bar(`api.send('do', { a: 'set', key: 'floatBar', value: false }); true`);
+    const off = await waitFor(async () => !(await cls('float')) && (await pageH()) < hFloat - 20, 3000);
+    const roomOff = await evalIn(pageC, `getComputedStyle(document.documentElement, '::after').height`);
+    await bar(`api.send('do', { a: 'set', key: 'floatBar', value: true }); true`);
+    const on = await waitFor(async () => (await cls('float')) && (await pageH()) === hFloat, 3000);
+    // the tabs button on the left (setting): first in the row
+    await bar(`api.send('do', { a: 'set', key: 'tabsSide', value: 'left' }); true`);
+    const left = await waitFor(async () => bar(`$('tabsbtn').getBoundingClientRect().x < $('back').getBoundingClientRect().x`), 2000);
+    await bar(`api.send('do', { a: 'set', key: 'tabsSide', value: 'right' }); true`);
+    const right = await waitFor(async () => bar(`$('tabsbtn').getBoundingClientRect().x > $('site').getBoundingClientRect().x`), 2000);
+    // blur behind the bar (setting): a backdrop filter on its glass, none without
+    await bar(`api.send('do', { a: 'set', key: 'barBlur', value: true }); true`);
+    const blurOn = await waitFor(async () => (await cls('blur')) && /blur/.test(await bar(`getComputedStyle($('barbg')).backdropFilter`)), 2000);
+    await bar(`api.send('do', { a: 'set', key: 'barBlur', value: false }); true`);
+    const blurOff = await waitFor(async () => !(await cls('blur')) && (await bar(`getComputedStyle($('barbg')).backdropFilter`)) === 'none', 2000);
+    check('floating bar: over the page with room at its end, folds down/unfolds up, strip tap, shown at the end; docked for a fixed bottom bar and with the setting off',
+      floating && parseFloat(room) > 0 && fold && shrunk && stripW < 60 && viewW === stripW && hostIn && unfold && tapped && refold && endShown && upFloat && seeThrough === '0.95' && lastAbove && absEnd && absClear && absFloat && docked && backAt === backDocked &&
+      shell && headFloat && counter && counterAbove && again && off && roomOff === 'auto' && on && left && right && blurOn && blurOff,
+      `float ${floating} (page ${hFloat} px, room ${room}), folded ${fold}, view ${bFull} -> ${bStrip} px (${shrunk}), strip ${stripW}% wide (view ${viewW}%, site inside ${hostIn}), unfolded ${unfold}, strip tap ${tapped} then folds again ${refold}, ` +
+      `at the end static ${endShown} (floating again going up ${upFloat}, opacity ${seeThrough}), last line clear ${lastAbove}, out of flow: static at the end ${absEnd} last link clear ${absClear}, fixed bottom docked ${docked} (page ${hDock} px; back button ${backAt} floating, ${backDocked} docked), ` +
+      `app-like page docked ${shell}, sticky header floating ${headFloat}, Discourse-like counter docked ${counter} (above the bar ${counterAbove}), floating again ${again}, setting off ${off} (room ${roomOff}), on ${on}, tabs button left ${left} right ${right}, blur on ${blurOn} off ${blurOff}`);
+    await evalIn(pageC, `scrollTo(0, 0); true`);
+  }
+
+  // ---- a fullscreen video turned (preload/page.js, ui/bar.js): the
+  // picture turns, the site's controls hide, Myoni's turned controls play,
+  // pause, seek (a tap on the slider, in its turned frame) and leave
+  if (webm) {
+    await evalIn(pageC, `location.href = '/video'`);
+    await waitFor(async () => (await evalIn(pageC, `document.title`)) === 'Video' &&
+      (await evalIn(pageC, `(document.getElementById('v') || {}).readyState >= 3`)), 8000);
+    await pageC.send('Runtime.evaluate', { expression: `document.getElementById('pl').requestFullscreen()`, userGesture: true, awaitPromise: true });
+    await waitFor(async () => bar(`document.body.classList.contains('fs')`), 3000);
+    await bar(`$('turnbtn').click(); true`);
+    const turned = await waitFor(async () => bar(`document.body.classList.contains('turned') && $('vnow').textContent !== ''`), 3000);
+    const pageTurned = await evalIn(pageC, `[getComputedStyle(document.getElementById('v')).rotate, getComputedStyle(document.getElementById('ctl')).visibility].join(' ')`);
+    const playing0 = await evalIn(pageC, `!document.getElementById('v').paused`);
+    await bar(`$('vplay').click(); true`);
+    const paused = await waitFor(async () => (await evalIn(pageC, `document.getElementById('v').paused`)) && bar(`turnOn && vstate.paused`), 3000);
+    // a touch at the middle of the slider: half way (12 s video)
+    const sr = JSON.parse(await bar(`JSON.stringify((({ x, y, width: w, height: h }) => [x + w / 2, y + h / 2])($('vslider').getBoundingClientRect()))`));
+    await tap(barC, sr[0], sr[1]);
+    const seeked = await waitFor(async () => Math.abs((await evalIn(pageC, `document.getElementById('v').currentTime`)) - 6) < 1, 3000);
+    const at = await evalIn(pageC, `document.getElementById('v').currentTime.toFixed(1)`);
+    await step('video-turned', pageC, barC);
+    await bar(`$('turnbtn').click(); true`);   // 270
+    await bar(`$('turnbtn').click(); true`);   // upright
+    const back = await waitFor(async () => !(await bar(`document.body.classList.contains('turned')`)) &&
+      (await evalIn(pageC, `getComputedStyle(document.getElementById('ctl')).visibility`)) === 'visible', 3000);
+    await bar(`$('turnbtn').click(); true`);   // 90 again, then leave from Myoni's controls
+    await waitFor(async () => bar(`document.body.classList.contains('turned')`), 3000);
+    await bar(`$('vexit').click(); true`);
+    const left = await waitFor(async () => (await evalIn(pageC, `!document.fullscreenElement`)) && !(await bar(`document.body.classList.contains('fs')`)), 3000);
+    check('a turned video: its controls turn (Myoni\'s), play/pause, seek, back upright, leave', turned && pageTurned === '90deg hidden' &&
+      playing0 && paused && seeked && back && left,
+      `turned ${turned}, page ${pageTurned}, playing ${playing0}, paused ${paused}, at ${at} s, upright ${back}, left ${left}`);
+  } else {
+    console.log('skip a turned video (no ffmpeg)');
+  }
+
   // ---- location allowed (main/geo.js): the position reaches the page as
   // Chromium's own objects, a watch gets it too. Another origin than /geo's.
   const lbase = `http://localhost:${P}`;
@@ -522,6 +1019,32 @@ try {
   const where = await waitFor(async () => { const t = await evalIn(pageC, `document.getElementById('r') && document.getElementById('r').textContent`); return t && t !== 'asking' && t; }, 5000);
   check('location reaches the page', where === '60.17 24.94 15 true 60.17', String(where));
   check('a location watch gets positions', await waitFor(async () => evalIn(pageC, 'window.watched >= 1'), 3000));
+
+  // ---- the cameras (native/camera, test patterns): asked for the camera, a
+  // page wanting the selfie camera gets the front one, upright (the
+  // pattern's block in the top left), facingMode in its settings; an exact
+  // environment gets the back one
+  if (camLib) {
+    await evalIn(pageC, `location.href = '${lbase}/b'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Beta page');
+    await evalIn(pageC, `navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }).then((s) => { window.cam = s; return 'ok'; }, (e) => (window.camErr = e.name)); true`);
+    const asked = await waitFor(async () => bar(`mode === 'prompt' && $('prompttitle').textContent`), 5000);
+    await bar(`$('promptyes').click()`);
+    await waitFor(async () => evalIn(pageC, '!!window.cam || !!window.camErr'), 6000);
+    const look = `(async () => { const t = window.cam.getVideoTracks()[0]; const v = document.createElement('video'); v.muted = true; v.srcObject = window.cam; await v.play();
+      await new Promise((r) => setTimeout(r, 400)); const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+      const g = c.getContext('2d'); g.drawImage(v, 0, 0); const at = (x, y) => g.getImageData(x, y, 1, 1).data[0];
+      const up = at(c.width * 0.08, c.height * 0.08) > 200 && at(c.width * 0.92, c.height * 0.92) < 200;
+      return [t.label, t.getSettings().facingMode, c.width + 'x' + c.height, up].join(' '); })()`;
+    const user = await evalIn(pageC, look);
+    await evalIn(pageC, `window.cam.getTracks().forEach((t) => t.stop()); window.cam = null; navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: 'environment' } } }).then((s) => { window.cam = s; }, (e) => (window.camErr = e.name)); true`);
+    await waitFor(async () => evalIn(pageC, '!!window.cam || !!window.camErr'), 6000);
+    const env = await evalIn(pageC, look);
+    await evalIn(pageC, `window.cam.getTracks().forEach((t) => t.stop()); true`);
+    check('camera: asked; facingMode user gets the front camera, exact environment the back one, upright, portrait',
+      asked === 'Camera' && user === 'Front camera user 480x640 true' && env === 'Back camera environment 480x640 true',
+      `asked ${asked}, user: ${user}, environment: ${env}`);
+  }
 
   // ---- notifications (main/notify.js): asked, then shown (to lipstick on the phone)
   await evalIn(pageC, `location.href = '${lbase}/note'`);
@@ -574,6 +1097,14 @@ try {
   const pngSize = png.length > 24 ? `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'none';
   check('Add to App Grid writes a launcher entry', /^Name=Reader test article$/m.test(entry) &&
     entry.includes(`myoni-app.sh" "${appUrl}" myoni-app-${appKey}\n`) && !/Single-Instance/.test(entry) && /X-Nemo-Application-Type=no-invoker/.test(entry), entry.split('\n').slice(0, 6).join(' / '));
+  // a Link (the App Grid's uninstall deletes those): lipstick opens its
+  // https://myoni-app.invalid/<key> with the app that claims that host
+  const appsDir = join(out, '.local', 'share', 'applications');
+  const opener = existsSync(join(appsDir, 'myoni-url.desktop')) ? readFileSync(join(appsDir, 'myoni-url.desktop'), 'utf8') : '';
+  check('the web app entry is a removable Link with its opener', /^Type=Link$/m.test(entry) && entry.includes(`\nURL=https://myoni-app.invalid/${appKey}\n`) &&
+    /^MimeType=x-url-handler\/myoni-app\.invalid;/m.test(opener) && /^Exec=.*myoni-app\.sh" %u$/m.test(opener) && /^NoDisplay=true$/m.test(opener) &&
+    !existsSync(join(appsDir, 'myoni-open.desktop')),
+    opener.split('\n').slice(1, 7).join(' / '));
   check('the web app gets the site\'s icon, 256 px', pngSize === '256x256' && png.length > 500, `${pngSize}, ${png.length} bytes`);
 
   // ---- the cover (main/lipstick.js): as libmyonicover.so would, say the
@@ -601,8 +1132,8 @@ try {
   await waitFor(async () => bar(`api.invoke('get', {what: 'downloads'}).then((l) => l[0] && l[0].name === 'test2.bin' && l[0].state)`)
     .then((s) => s === 'interrupted' && s), 8000);
 
-  // ---- quit from the menu: saved and gone
-  await menuItem('Quit');
+  // ---- quit (the menu's item is gone, M4.9; Myoni still quits cleanly): saved and gone
+  await bar(`api.send('menu', { a: 'quit' }); true`);
   await waitFor(async () => run.child.exitCode !== null || run.child.signalCode !== null, 5000);
   check('quit', /exit now \(saved\)/.test(run.log()));
   barC.close();
@@ -621,7 +1152,7 @@ try {
     resume2Allowed = true;
     await bar2(`openPanel('downloads')`);
     await sleep(400);
-    await bar2(`[...document.querySelectorAll('#panelbody button')].find((b) => b.textContent === 'Resume').click()`);
+    await bar2(rowMenu('test2.bin', 'Resume'));
     const done2 = await waitFor(async () => bar2(`api.invoke('get', {what: 'downloads'}).then((l) => l[0] && l[0].state)`)
       .then((s) => s === 'completed' && s), 8000);
     const f2 = join(out, 'Downloads', 'test2.bin');

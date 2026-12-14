@@ -22,6 +22,7 @@ const ICONS = {
   forward: '<path d="M9 5l7 7-7 7"/>',
   reload: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.5H15"/>',
   stop: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  shield: '<path d="M12 3.5l7 2.6v5.4c0 4.4-2.9 7.7-7 9-4.1-1.3-7-4.6-7-9V6.1z"/><path d="M8.7 12.1l2.3 2.3 4.3-4.6"/>',
   tabs: '<rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/>',
   menu: '<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>',
   lock: '<rect x="5.5" y="11" width="13" height="9.5" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
@@ -45,6 +46,10 @@ const ICONS = {
   reader: '<path d="M5 6.5h14M5 10.5h14M5 14.5h14M5 18.5h8.5"/>',
   grid: '<rect x="5" y="5" width="5.5" height="5.5" rx="1.2"/><rect x="13.5" y="5" width="5.5" height="5.5" rx="1.2"/><rect x="5" y="13.5" width="5.5" height="5.5" rx="1.2"/><path d="M16.25 13.5v5.5M13.5 16.25h5.5"/>',
   globe: '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2.5 2.5 2.5 12.5 0 15M12 4.5c-2.5 2.5-2.5 12.5 0 15"/>',
+  play: '<path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/>',
+  pause: '<path d="M9 6v12M15 6v12"/>',
+  call: '<path d="M6.5 4.5l3 .5 1 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1 .5 3c-.5 1-1.5 1.5-3 1.5C10.5 19 5 13.5 5 7.5c0-1.5.5-2.5 1.5-3z"/>',
+  share: '<circle cx="7" cy="12" r="2.2"/><circle cx="17" cy="6.5" r="2.2"/><circle cx="17" cy="17.5" r="2.2"/><path d="M9 11l6-3.5M9 13l6 3.5"/>',
 };
 
 // Myoni's icon names: the theme's icon for each (main/theme.js sends them).
@@ -58,9 +63,12 @@ const THEME_ICON = {
   find: 'icon-m-search-on-page', books: 'icon-m-favorite', clock: 'icon-m-history',
   down: 'icon-m-downloads', gear: 'icon-m-setting', up: 'icon-m-up', dn: 'icon-m-down',
   globe: 'icon-m-website', search: 'icon-m-search', delete: 'icon-m-delete', turn: 'icon-m-rotate-right',
+  play: 'icon-l-play', pause: 'icon-l-pause', leave: 'icon-m-dismiss',
+  call: 'icon-m-answer', share: 'icon-m-share', selclear: 'icon-m-input-remove', closeapp: 'icon-close-app',
+  shield: 'icon-m-browser-permissions',
 };
 const DRAWN_AS = { newtab: 'plus', closetab: 'close', cancel: 'close', priv: 'mask', privOn: 'mask',
-                   delete: 'close', search: 'find', turn: 'reload' };
+                   delete: 'close', search: 'find', turn: 'reload', leave: 'close', selclear: 'close', closeapp: 'close' };
 let themeIcons = {};
 
 // An icon as HTML: the theme's (a mask in the text colour, bar.css .ic),
@@ -76,6 +84,12 @@ function svg(name) {
 
 let lightScheme = false;
 let turnOn = false;
+let turnAngle = 0;
+let vstate = { paused: true, t: 0, d: NaN };   // turned: the video (page:vstate)
+let selState = null;   // text selected and copied in the page: { phone }
+let noticeOn = false;  // "Copied to clipboard"
+let noticeTimer = null;
+let vdrag = null;   // seeking: the time under the finger
 const iconSheet = new CSSStyleSheet();
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, iconSheet];
 
@@ -89,6 +103,7 @@ function applyTheme(t) {
     r.setProperty('--dev', `${t.dev}px`);
   if (t.barH > 0)
     r.setProperty('--bar-h', `${t.barH}px`);
+  r.setProperty('--cutout-top', `calc(${Math.max(0, +t.cutoutTop || 0)} * var(--dev))`);
   const f = t.fonts || {};
   for (const k of ['xs', 's', 'm', 'l', 'xl'])
     if (f[k] > 0)
@@ -103,7 +118,10 @@ function applyTheme(t) {
     r.setProperty('--wall', `url("${t.wallpaper}")`);
   else
     r.removeProperty('--wall');
-  r.setProperty('--tex', t.texture ? `url("${t.texture}") repeat` : 'none');
+  // Silica's grain: one texel per screen pixel (drawn at CSS px it was the
+  // page zoom's 2.5x: big dots)
+  const texSize = `calc(${(t.textureSize | 0) || 16} * var(--dev))`;
+  r.setProperty('--tex', t.texture ? `url("${t.texture}") 0 0 / ${texSize} repeat` : 'none');
   lightScheme = !!t.light;
   themeIcons = t.icons && typeof t.icons === 'object' ? t.icons : {};
   iconSheet.replaceSync(Object.entries(themeIcons)
@@ -124,6 +142,9 @@ api.on('place', (p) => {
     return;
   const r = document.documentElement.style;
   r.setProperty('--view-top', `${p.top | 0}px`);
+  r.setProperty('--view-left', `${p.left | 0}px`);
+  if (p.vw > 0)
+    r.setProperty('--win-w', `${p.vw | 0}px`);
   r.setProperty('--scr-w', `${p.w | 0}px`);
   r.setProperty('--scr-h', `${p.h | 0}px`);
 });
@@ -132,6 +153,9 @@ let st = null;          // the last state from the main process
 let mode = 'bar';
 let toastTimer = null;
 let gridPriv = false;
+let housekeeping = false;   // the tab grid's close mode
+let floatOn = false, folded = false;   // the floating bar (main/index.js), folded to its strip
+let atEnd = false;                     // ... static at the page's very end
 let tabList = [];       // for suggestions: the open tabs
 
 // ------------------------------------------------------------- modes
@@ -160,15 +184,25 @@ function render() {
   b.className = [
     lightScheme ? 'light' : '',
     st && st.fullscreen ? 'fs' : '',
+    st && st.fullscreen && turnAngle ? 'turned' : '',
+    selState && mode === 'bar' ? 'selecting' : '',
+    selState && selState.phone ? 'selphone' : '',
+    noticeOn ? 'noticeup' : '',
     turnOn ? 'turnon' : '',
     FULL.has(mode) ? 'full' : '',
     mode === 'editor' ? 'editing' : '',
     mode === 'menu' ? 'menuopen' : '',
     mode === 'grid' ? 'gridopen' : '',
     mode === 'grid' && gridPriv ? 'gridpriv' : '',
+    mode === 'grid' && housekeeping ? 'housekeeping' : '',
     mode === 'panel' ? 'panelopen' : '',
     mode === 'prompt' ? 'promptopen' : '',
     mode === 'find' ? 'finding' : '',
+    floatOn && !atEnd && mode === 'bar' && !selState ? 'float' : '',
+    floatOn && !atEnd && folded && mode === 'bar' && !selState ? 'folded' : '',
+    floatOn && atEnd && mode === 'bar' && !selState ? 'atend' : '',
+    st && st.tabsLeft ? 'tabsleft' : '',
+    st && st.barBlur ? 'blur' : '',
     a && a.priv ? 'priv' : '',
     a && a.loading ? 'loading' : '',
     st && st.app ? 'app' : '',
@@ -176,18 +210,85 @@ function render() {
   if (!a)
     return;
   $('back').disabled = !a.canBack;
-  $('reload').innerHTML = svg(a.loading ? 'stop' : 'reload');
-  $('reload').setAttribute('aria-label', a.loading ? 'Stop' : 'Reload');
   $('count').textContent = String(a.priv ? st.privTabs : st.tabs);
   if (!toastTimer) {
-    const host = a.crashed ? 'Page crashed: tap reload' : a.host;
+    const host = a.crashed ? 'Page crashed: tap to reload' : a.host;
     $('host').textContent = host || 'Search or enter address';
     $('site').classList.toggle('empty', !host);
     const lock = !a.host ? '' : a.secure ? svg('lock') : svg('warn');
     $('lock').innerHTML = lock;
     $('lock').classList.toggle('warn', !!a.host && !a.secure);
   }
+  // Sailfish Browser's tabs icon: a turn forward for a new tab, back for a
+  // closed one (TabButton: RotationAnimator, 1.5 s)
+  const n = a.priv ? st.privTabs : st.tabs;
+  if (tabsSeen && tabsSeen.priv === !!a.priv && n !== tabsSeen.n)
+    spinTabs(n > tabsSeen.n ? 1 : -1);
+  tabsSeen = { n, priv: !!a.priv };
+  if (floatOn)
+    foldGeom();
 }
+let tabsSeen = null;
+function spinTabs(dir) {
+  const ic = $('tabsbtn').firstElementChild;
+  if (ic && ic.animate)
+    ic.animate([{ rotate: '0deg' }, { rotate: `${dir * 360}deg` }], { duration: 1500 });
+}
+
+// The floating bar's state (main/index.js): floating or docked, folded.
+api.on('float', (f) => {
+  floatOn = !!(f && f.on);
+  atEnd = floatOn && !!f.end;
+  const fold = floatOn && !!f.fold;
+  if (fold && !folded)
+    foldGeom();
+  folded = fold;
+  render();
+});
+// Where the folded bar's strip goes (bar.css "the bar"): the site's name
+// slides to the middle, a strip's height up from paddingMedium, and shrinks
+// from the bar's font to fontSizeExtraSmall; the strip is as wide as the
+// name and paddingLarge each side. Layout sizes (offset*), so transforms
+// don't count; from the bar's bottom (the view's: the bar is anchored
+// there, and taller than the view once it is down to the strip), so the
+// view's height doesn't either.
+function foldGeom() {
+  const el = $('sitein'), row = $('barrow'), bar = $('bar');
+  const css = getComputedStyle(document.documentElement);
+  const u = parseFloat(css.getPropertyValue('--u')) || 0.5;
+  const fs = parseFloat(getComputedStyle($('site')).fontSize) || 32 * u;
+  const xs = parseFloat(css.getPropertyValue('--fs-xs')) || 24 * u;
+  const sc = Math.min(1, xs / fs);
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const y = row.offsetTop + el.offsetTop;
+  // across: in the row (centred, as the strip), not the view (narrower folded)
+  const rowW = row.offsetWidth;
+  const sw = Math.min(rowW, w * sc + 2 * 24 * u);
+  const dx = rowW / 2 - (w * sc) / 2 - el.offsetLeft;
+  const fromBottom = bar.offsetHeight - (y + h / 2);
+  const dy = fromBottom - (12 * u + (46 * u) / 2);
+  const r = document.body.style;
+  r.setProperty('--strip-w', `${Math.round(sw)}px`);
+  r.setProperty('--fold-dx', `${dx.toFixed(1)}px`);
+  r.setProperty('--fold-dy', `${dy.toFixed(1)}px`);
+  r.setProperty('--fold-s', sc.toFixed(3));
+  // the view goes down to the strip once the page stops (main/index.js)
+  const sw1 = Math.ceil(sw);
+  if (sw1 !== stripSent) {
+    stripSent = sw1;
+    api.send('do', { a: 'strip', w: sw1 });
+  }
+}
+let stripSent = 0;
+// Folded, a tap anywhere on the bar's view brings the bar back (as Safari's).
+$('bar').addEventListener('click', (e) => {
+  if (!folded)
+    return;
+  e.stopPropagation();
+  e.preventDefault();
+  api.send('do', { a: 'unfold' });
+}, true);
+addEventListener('resize', () => { if (floatOn) foldGeom(); });
 
 // ------------------------------------------------------------- the bar
 
@@ -206,13 +307,15 @@ function staticIcons() {
   $('findprev').innerHTML = svg('up');
   $('findnext').innerHTML = svg('dn');
   $('findclose').innerHTML = svg('cancel');
-  $('paneldone').innerHTML = svg('back');
   $('turnbtn').innerHTML = svg('turn');
+  $('vexit').innerHTML = svg('leave');
+  for (const [id, ic] of [['selcall', 'call'], ['selshare', 'share'], ['selsearch', 'search'], ['selclear', 'selclear']])
+    $(id).querySelector('.selic').innerHTML = svg(ic);
+  vrender();
 }
 staticIcons();
 
 $('back').addEventListener('click', () => nav('back'));
-$('reload').addEventListener('click', () => nav(st && st.active.loading ? 'stop' : 'reload'));
 $('tabsbtn').addEventListener('click', openGrid);
 $('menubtn').addEventListener('click', () => {
   if (mode === 'menu') {
@@ -222,7 +325,12 @@ $('menubtn').addEventListener('click', () => {
     setMode('menu');
   }
 });
-$('site').addEventListener('click', () => { if (!(st && st.app)) openEditor(); });
+$('site').addEventListener('click', () => {
+  if (st && st.active.crashed)
+    nav('reload');
+  else if (!(st && st.app))
+    openEditor();
+});
 $('backdrop').addEventListener('click', () => setMode('bar'));
 
 // Swipes along the bar: left/right for the next/previous tab, up for the grid.
@@ -261,11 +369,184 @@ api.on('toast', (text) => {
 });
 
 // Fullscreen: the view is the turn button, shown for a while after each touch.
+// Turned: it covers the page, Myoni's video controls turned with the picture
+// (bar.css .vctl; the page reports the video, preload/page.js).
 api.on('turn', (t) => {
   turnOn = !!(t && t.shown);
+  turnAngle = t ? t.angle | 0 : 0;
+  document.body.style.setProperty('--vturn', `${turnAngle}deg`);
+  if (!turnAngle)
+    vstate = { paused: true, t: 0, d: NaN };
+  vrender();
   render();
 });
 $('turnbtn').addEventListener('click', () => api.send('do', { a: 'turn' }));
+
+// Text selected in the page and copied (main/index.js 'selection'): the
+// notice for 3 s, the selection's toolbar until it goes.
+api.on('selection', (s) => {
+  selState = s && typeof s === 'object' ? { phone: !!s.phone } : null;
+  if (!s) {
+    noticeOn = false;
+    clearTimeout(noticeTimer);
+  }
+  render();
+});
+api.on('notice', () => {
+  noticeOn = true;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { noticeOn = false; render(); }, 3000);
+  render();
+});
+
+// The address, Sailfish's way: a hold on it copies the whole address (when
+// let go; a tap still opens the editor). In the editor a hold selects the
+// word under the finger, a longer one the whole address; let go, copied.
+// Touch events: Chromium's long press (500 ms) can end a hold's pointer
+// events with a pointercancel (on the phone the copy never came); a hold
+// that reached a stage copies however it ends. Chromium's own long-press
+// selection stays out (as in pages: preload/page.src.js).
+const SEL_HOLD = [550, 1300];
+let barFingers = 0;
+for (const type of ['touchstart', 'touchend', 'touchcancel'])
+  addEventListener(type, (e) => { barFingers = e.touches.length; }, { capture: true, passive: true });
+addEventListener('selectstart', (e) => {
+  if (barFingers)
+    e.preventDefault();
+}, true);
+function holdCopy(el, stages, copy) {
+  let timers = [], held = 0, x0 = 0, y0 = 0, down = false;
+  const stop = () => { timers.forEach(clearTimeout); timers = []; };
+  const start = (x, y) => {
+    stop();
+    held = 0;
+    down = true;
+    x0 = x;
+    y0 = y;
+    stages.forEach((fn, i) => timers.push(setTimeout(() => { if (fn(x0, y0) !== false) held = i + 1; }, SEL_HOLD[i])));
+  };
+  const move = (x, y) => {
+    if (Math.hypot(x - x0, y - y0) > 10)
+      stop();
+  };
+  const end = () => {
+    if (!down)
+      return;
+    down = false;
+    stop();
+    el.classList.remove('held');
+    if (held)
+      copy();
+  };
+  el.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1)
+      start(e.touches[0].clientX, e.touches[0].clientY);
+    else
+      end();
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', end);
+  // a mouse (a PC)
+  el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') start(e.clientX, e.clientY); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') move(e.clientX, e.clientY); });
+  el.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') end(); });
+  // the tap that ends a hold: not a tap
+  el.addEventListener('click', (e) => {
+    if (held) {
+      held = 0;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  // no context menu from the long press
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+holdCopy($('site'), [() => { if (st && st.active && st.active.url) $('site').classList.add('held'); else return false; }],
+  () => api.send('do', { a: 'copyurl' }));
+holdCopy($('addr'), [
+  (x, y) => {
+    const a = $('addr'), v = a.value;
+    const c = document.caretPositionFromPoint && document.caretPositionFromPoint(x, y);
+    const off = c && c.offsetNode === a ? c.offset : (a.selectionStart | 0);
+    let s = off, e = off;
+    for (const g of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(v)) {
+      if (off < g.index + g.segment.length || g.index + g.segment.length === v.length) {
+        if (g.isWordLike || /\S/.test(g.segment))
+          [s, e] = [g.index, g.index + g.segment.length];
+        break;
+      }
+    }
+    if (e <= s)
+      return false;
+    a.setSelectionRange(s, e);
+  },
+  () => { const a = $('addr'); a.setSelectionRange(0, a.value.length); },
+], () => {
+  const a = $('addr');
+  const t = a.value.slice(a.selectionStart | 0, a.selectionEnd | 0);
+  if (t)
+    api.send('do', { a: 'copytext', text: t });
+});
+for (const b of document.querySelectorAll('.selbtn'))
+  b.addEventListener('click', () => api.send('do', { a: 'sel', op: b.dataset.op }));
+
+function fmtTime(sec) {
+  const n = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, x = String(n % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+}
+function vrender() {
+  const d = vstate.d, live = !(Number.isFinite(d) && d > 0);
+  const t = vdrag ? vdrag.t : vstate.t;
+  $('vplay').innerHTML = svg(vstate.paused ? 'play' : 'pause');
+  $('vnow').textContent = fmtTime(t);
+  $('vend').textContent = live ? '' : fmtTime(d);
+  $('vslider').classList.toggle('live', live);
+  $('vctl').style.setProperty('--vpos', live ? '0%' : `${(100 * Math.min(1, Math.max(0, t / d))).toFixed(2)}%`);
+}
+api.on('vstate', (v) => {
+  if (v && typeof v === 'object') {
+    vstate = { paused: !!v.paused, t: +v.t || 0, d: +v.d };
+    vrender();
+  }
+});
+$('vtap').addEventListener('click', () => api.send('do', { a: turnOn ? 'vhide' : 'vshow' }));
+$('vplay').addEventListener('click', () => api.send('do', { a: 'vctl', op: 'toggle' }));
+$('vexit').addEventListener('click', () => api.send('do', { a: 'vctl', op: 'exit' }));
+// The slider: offsetX is in its own (turned) frame.
+(() => {
+  const sl = $('vslider');
+  const at = (e) => {
+    const w = sl.offsetWidth || 1;
+    return Math.min(1, Math.max(0, e.offsetX / w)) * vstate.d;
+  };
+  sl.addEventListener('pointerdown', (e) => {
+    if (!(Number.isFinite(vstate.d) && vstate.d > 0))
+      return;
+    try { sl.setPointerCapture(e.pointerId); } catch (err) { /* gone */ }
+    vdrag = { id: e.pointerId, t: at(e) };
+    api.send('do', { a: 'vshow' });
+    vrender();
+  });
+  sl.addEventListener('pointermove', (e) => {
+    if (vdrag && e.pointerId === vdrag.id) {
+      vdrag.t = at(e);
+      vrender();
+    }
+  });
+  const end = (e) => {
+    if (!vdrag || e.pointerId !== vdrag.id)
+      return;
+    if (e.type === 'pointerup')
+      api.send('do', { a: 'vctl', op: 'seek', t: vdrag.t });
+    vstate.t = vdrag.t;
+    vdrag = null;
+    vrender();
+  };
+  sl.addEventListener('pointerup', end);
+  sl.addEventListener('pointercancel', end);
+})();
 
 api.on('open', (what) => {
   if (what === 'editor')
@@ -382,21 +663,25 @@ $('cancel').addEventListener('click', () => setMode('bar'));
 // ------------------------------------------------------------- menu
 
 // Atlantic's pop-up menu: groups of rows (the page's, tabs, the library,
-// which is nearest the thumb), over a row of icon buttons.
+// which is nearest the thumb), over a row of icon buttons. The ad blocker's
+// row is a switch (the setting adblock; its kinds are in Settings): the menu
+// stays, the page loads again.
 function menuGroups() {
   const a = st.active;
   const web = !!a.host;
   const page = [
+    { icon: 'shield', label: 'Ad blocker', sw: !!st.adblock, stay: true, on: !!st.adblockReady,
+      note: st.adblock && a.blocked > 0 ? `${a.blocked} blocked` : '',
+      go: () => api.send('do', { a: 'set', key: 'adblock', value: !st.adblock }) },
     { icon: 'reader', label: a.reader ? 'Close reader view' : 'Reader view', on: web || a.reader,
       go: () => api.send('menu', { a: 'reader' }) },
     { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
       on: web, go: () => api.send('menu', { a: 'desktop' }) },
     { icon: 'find', label: 'Find in page', on: web, go: openFind },
-    { icon: 'copy', label: 'Copy link', on: web, go: () => api.send('menu', { a: 'copy' }) },
   ];
-  // a web app (App Grid): its page, and Quit
+  // a web app (App Grid): its page only
   if (st.app)
-    return [page, [{ icon: 'power', label: 'Quit', go: () => api.send('menu', { a: 'quit' }) }]];
+    return [page];
   page.push({ icon: 'grid', label: 'Add to App Grid', on: web && !a.priv,
               go: () => api.send('menu', { a: 'webapp' }) });
   return [
@@ -409,37 +694,61 @@ function menuGroups() {
       { icon: 'clock', label: 'History', go: () => openPanel('history') },
       { icon: 'down', label: 'Downloads', go: () => openPanel('downloads') },
       { icon: 'gear', label: 'Settings', go: () => openPanel('settings') },
-      { icon: 'power', label: 'Quit', go: () => api.send('menu', { a: 'quit' }) },
     ],
   ];
 }
+// Reload (Stop while loading; off the toolbar since M4.9), Forward,
+// Bookmark, Close tab
 function menuFooter() {
   const a = st.active;
   const web = !!a.host;
+  const reload = { icon: a.loading ? 'stop' : 'reload', label: a.loading ? 'Stop' : 'Reload',
+                   go: () => nav(a.loading ? 'stop' : 'reload') };
+  const fwd = { icon: 'forward', label: 'Forward', on: a.canFwd, go: () => nav('forward') };
   if (st.app)
-    return [{ icon: 'forward', label: 'Forward', on: a.canFwd, go: () => nav('forward') }];
+    return [reload, fwd];
   return [
-    { icon: 'newtab', label: 'New tab', go: () => api.send('tab', { a: 'new' }) },
-    { icon: 'closetab', label: 'Close tab', go: () => api.send('tab', { a: 'close' }) },
-    { icon: 'forward', label: 'Forward', on: a.canFwd, go: () => nav('forward') },
+    reload,
+    fwd,
     { icon: a.bookmarked ? 'starOn' : 'star', label: a.bookmarked ? 'Bookmarked' : 'Bookmark',
       on: web && !a.priv, go: () => api.send('do', { a: 'bookmark' }) },
+    { icon: 'closetab', label: 'Close tab', go: () => api.send('tab', { a: 'close' }) },
   ];
 }
 
+// A row (labelled): the icon in a slot of a toolbar button's width (theme
+// and drawn icons differ in size; the labels line up), the label, a note,
+// a switch's light. A footer button: the icon alone.
 function menuButton(it, labelled) {
   const b = document.createElement('button');
-  b.innerHTML = svg(it.icon);
+  b.innerHTML = labelled ? `<span class="mic">${svg(it.icon)}</span>` : svg(it.icon);
   const l = document.createElement('span');
-  if (!labelled)
-    l.className = 'vh';
+  l.className = labelled ? 'mlabel' : 'vh';
   l.textContent = it.label;
   b.append(l);
+  if (labelled && it.note) {
+    const n = document.createElement('span');
+    n.className = 'mnote';
+    n.textContent = it.note;
+    b.append(n);
+  }
+  if (labelled && it.sw !== undefined) {
+    const g = document.createElement('span');
+    g.className = 'gi ' + (it.sw ? 'on' : 'off');
+    b.append(g);
+    b.setAttribute('role', 'switch');
+    b.setAttribute('aria-checked', it.sw ? 'true' : 'false');
+  }
   if (!labelled)
     b.setAttribute('aria-label', it.label);
   b.disabled = it.on === false;
-  // The item's own mode (find, a panel) replaces the menu; others close it.
-  b.addEventListener('click', () => { setMode('bar'); it.go(); });
+  // The item's own mode (find, a panel) replaces the menu; others close it
+  // (a switch keeps it, to show it flipped).
+  b.addEventListener('click', () => {
+    if (!it.stay)
+      setMode('bar');
+    it.go();
+  });
   return b;
 }
 
@@ -511,61 +820,297 @@ api.on('found', (r) => {
 });
 
 // ------------------------------------------------------------- tab grid
+// The Home screen's switcher (bar.css "tab grid"): covers in Silica's sizes,
+// each drawn as Myoni's cover; press and hold for close mode.
 
 function openGrid() {
   gridPriv = !!(st && st.active.priv);
+  housekeeping = false;
   setMode('grid');
   refreshGrid();
 }
+
+const unitPx = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 0.5;
+const hostOf = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return ''; } };
+
+// Theme.coverSizeLarge and coverSizeSmall as Silica sizes them for the
+// screen's width (the 540 px Jolla 1 has 234x374 and 148x237):
+// (width - 3 paddingLarge) / 2 and (width - 4 paddingLarge) / 3 wide, 1.6
+// times as high. Large while the tabs fit largeColumns x largeRows
+// (SwitcherGrid: largeRows = the page's height less the status bar and 3
+// paddingLarge, over the large height).
+let gridCount = 0;
+function gridLayout(n) {
+  gridCount = n;
+  const u = unitPx(), pL = 24 * u;
+  const W = innerWidth, H = innerHeight;
+  const lw = Math.floor((W - 3 * pL) / 2), sw = Math.floor((W - 4 * pL) / 3);
+  const lh = Math.round(lw * 1.6), sh = Math.round(sw * 1.6);
+  const largeRows = Math.max(1, Math.floor((H - 42 * u - 3 * pL) / lh));
+  const large = n <= 2 * largeRows;
+  const t = $('tiles');
+  t.style.setProperty('--cols', large ? 2 : 3);
+  t.style.setProperty('--cw', `${large ? lw : sw}px`);
+  t.style.setProperty('--ch', `${large ? lh : sh}px`);
+}
+// the bar's view grows to the window after the grid opens
+addEventListener('resize', () => { if (mode === 'grid') { gridLayout(gridCount); gridFades(); } });
+
+function setHousekeeping(on) {
+  if (housekeeping === !!on)
+    return;
+  housekeeping = !!on;
+  render();
+}
+modeHooks.push((m) => { if (m !== 'grid') housekeeping = false; });
 
 function refreshGrid() {
   $('gridpriv').innerHTML = svg(gridPriv ? 'privOn' : 'priv');
   api.invoke('tabs').then((list) => {
     tabList = list;
-    const box = $('cards');
+    const box = $('tiles');
     box.textContent = '';
     const shown = list.filter((t) => t.priv === gridPriv);
+    gridLayout(shown.length);
     if (!shown.length) {
       const p = document.createElement('div');
       p.className = 'nocards';
+      p.style.gridColumn = '1 / -1';
       p.textContent = gridPriv ? 'No private tabs' : 'No tabs';
       box.append(p);
+      housekeeping = false;
     }
-    for (const t of shown) {
-      const c = document.createElement('div');
-      c.className = 'card' + (t.active ? ' active' : '');
-      const shot = document.createElement('div');
-      shot.className = 'shot';
-      if (t.thumb && t.thumb.startsWith('data:image/'))
-        shot.style.backgroundImage = `url("${t.thumb}")`;
-      const title = document.createElement('div');
-      title.className = 'title';
-      title.textContent = t.title || t.url || 'New tab';
-      const x = document.createElement('button');
-      x.className = 'x';
-      x.setAttribute('aria-label', 'Close tab');
-      x.innerHTML = svg('close');
-      x.addEventListener('click', (e) => {
-        e.stopPropagation();
-        api.send('tab', { a: 'close', id: t.id });
-        setTimeout(refreshGrid, 150);
-      });
-      c.append(shot, title, x);
-      c.addEventListener('click', () => {
-        api.send('tab', { a: 'activate', id: t.id });
-        setMode('bar');
-      });
-      box.append(c);
-    }
+    for (const t of shown)
+      box.append(tileFor(t));
     render();
+    const a = box.querySelector('.tile.active');
+    if (a)
+      a.scrollIntoView({ block: 'nearest' });
+    gridFades();
   }).catch(() => {});
 }
 
-$('gridpriv').addEventListener('click', () => { gridPriv = !gridPriv; refreshGrid(); });
+// A tab as Myoni's cover draws a page (ui/cover.js): the top of the page,
+// fading out, over 62% of the height; the title from 58%, the site under
+// it in the highlight colour; without a picture, the title from 12%.
+function tileFor(t) {
+  const tile = document.createElement('div');
+  tile.className = 'tile' + (t.active ? ' active' : '');
+  tile.dataset.id = t.id;
+  const card = document.createElement('div');
+  card.className = 'card';
+  if (t.thumb && t.thumb.startsWith('data:image/')) {
+    const shot = document.createElement('div');
+    shot.className = 'shot';
+    shot.style.backgroundImage = `url("${t.thumb}")`;
+    card.append(shot);
+  } else {
+    card.classList.add('noshot');
+  }
+  const text = document.createElement('div');
+  text.className = 'ctext';
+  const title = document.createElement('div');
+  title.className = 'ctitle';
+  title.textContent = t.title || hostOf(t.url) || 'New tab';
+  text.append(title);
+  if (hostOf(t.url)) {
+    const site = document.createElement('div');
+    site.className = 'csite';
+    site.textContent = hostOf(t.url);
+    text.append(site);
+  }
+  card.append(text);
+  const x = document.createElement('button');
+  x.className = 'cx';
+  x.setAttribute('aria-label', 'Close tab');
+  x.innerHTML = svg('closeapp');
+  tile.append(card, x);
+  pressable(tile, () => setHousekeeping(true));
+  pressable(x, null, 'down');
+  tile.addEventListener('click', (e) => {
+    if (tile.dataset.held) {
+      delete tile.dataset.held;
+      return;
+    }
+    if (e.target.closest('.cx')) {
+      closeTile(tile);
+      return;
+    }
+    if (housekeeping) {
+      setHousekeeping(false);
+      return;
+    }
+    api.send('tab', { a: 'activate', id: t.id });
+    setMode('bar');
+  });
+  tile.addEventListener('contextmenu', (e) => e.preventDefault());
+  return tile;
+}
+
+// Pressed (after a moment, not while scrolling) and press and hold (Qt's
+// 800 ms; HOLD_MS in panels.js): touch events, and a mouse on a PC.
+function pressable(el, onHold, cls = 'pressed') {
+  let tPress = 0, tHold = 0, x0 = 0, y0 = 0;
+  const stop = () => {
+    clearTimeout(tPress);
+    clearTimeout(tHold);
+    el.classList.remove(cls);
+  };
+  const down = (x, y) => {
+    stop();
+    delete el.dataset.held;
+    x0 = x;
+    y0 = y;
+    tPress = setTimeout(() => el.classList.add(cls), 50);
+    if (onHold) {
+      tHold = setTimeout(() => {
+        el.dataset.held = '1';
+        stop();
+        onHold();
+      }, HOLD_MS);
+    }
+  };
+  const move = (x, y) => {
+    if (Math.hypot(x - x0, y - y0) > 10)
+      stop();
+  };
+  el.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1 && !(el.classList.contains('tile') && e.target.closest('.cx')))
+      down(e.touches[0].clientX, e.touches[0].clientY);
+    else
+      stop();
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  el.addEventListener('touchend', () => setTimeout(stop, 60));
+  el.addEventListener('touchcancel', stop);
+  el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') down(e.clientX, e.clientY); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') move(e.clientX, e.clientY); });
+  el.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') setTimeout(stop, 60); });
+}
+
+// Closing: the cover fades and sinks a quarter of its height in 200 ms;
+// the tab goes at 170 ms (SwitcherItem closeAnimation).
+function closeTile(tile) {
+  if (tile.classList.contains('closing'))
+    return;
+  tile.classList.add('closing');
+  setTimeout(() => api.send('tab', { a: 'close', id: +tile.dataset.id }), 170);
+  clearTimeout(closeTile.refresh);
+  closeTile.refresh = setTimeout(refreshGrid, 450);
+}
+// Close all: the last first, one every 100 ms (Switcher closeAll).
+function closeAllTiles() {
+  const tiles = [...$('tiles').querySelectorAll('.tile')].reverse();
+  tiles.forEach((tile, k) => setTimeout(() => closeTile(tile), k * 100));
+  setTimeout(() => setHousekeeping(false), tiles.length * 100 + 300);
+}
+
+// The grid's edges fade where more covers are (bar.css .fadetop, .fadebottom).
+function gridFades() {
+  const c = $('cards');
+  c.classList.toggle('fadetop', c.scrollTop > 2);
+  c.classList.toggle('fadebottom', c.scrollTop + c.clientHeight < c.scrollHeight - 2);
+}
+$('cards').addEventListener('scroll', gridFades, { passive: true });
+
+// The PullDownMenu (bar.css .pulley): pulled from the top in close mode.
+const pull = { id: null, y0: 0, on: false, hi: false };
+function pullTo(d) {
+  const u = unitPx(), item = 70 * u, bottom = 24 * u, top = 80 * u, pS = 6 * u;
+  const M = top + item + bottom;
+  const shown = d <= M ? d : M + (d - M) * 0.3;
+  const cin = $('cardsin'), bar = $('pbar'), it = $('closeall');
+  cin.style.transform = shown ? `translateY(${shown}px)` : '';
+  // lit from fully in view until pulled past it
+  pull.hi = shown >= item + bottom && shown <= 2 * item + bottom;
+  it.classList.toggle('hi', pull.hi);
+  if (pull.hi) {
+    bar.style.bottom = `${bottom}px`;
+    bar.style.opacity = '0.3';
+  } else {
+    bar.style.bottom = `${-pS + Math.min(1, shown / (item + bottom)) * (pS + bottom)}px`;
+    bar.style.opacity = String(0.3 * Math.max(1.5 - shown / item, shown <= 2 * item + bottom ? 0.5 : 0));
+  }
+}
+function pullBack() {
+  const cin = $('cardsin'), bar = $('pbar');
+  cin.classList.add('back');
+  cin.style.transform = '';
+  bar.style.bottom = '';
+  bar.style.opacity = '';
+  $('closeall').classList.remove('hi');
+  setTimeout(() => cin.classList.remove('back', 'pulling'), 220);
+}
+$('cards').addEventListener('touchstart', (e) => {
+  pull.id = null;
+  if (!housekeeping || e.touches.length !== 1 || $('cards').scrollTop > 0)
+    return;
+  pull.id = e.touches[0].identifier;
+  pull.y0 = e.touches[0].clientY;
+  pull.on = false;
+}, { passive: true });
+$('cards').addEventListener('touchmove', (e) => {
+  if (pull.id === null)
+    return;
+  const t = [...e.touches].find((x) => x.identifier === pull.id);
+  if (!t)
+    return;
+  if (!pull.on) {
+    const dy = t.clientY - pull.y0;
+    if (dy < -8) {
+      pull.id = null;
+      return;
+    }
+    if (dy <= 8)
+      return;
+    pull.on = true;
+    pull.y0 = t.clientY;
+    $('cardsin').classList.remove('back');
+    $('cardsin').classList.add('pulling');
+  }
+  e.preventDefault();
+  pullTo(Math.max(0, t.clientY - pull.y0));
+}, { passive: false });
+const pullEnd = (e) => {
+  if (pull.id === null)
+    return;
+  const was = pull.on, hi = pull.hi && e.type === 'touchend';
+  pull.id = null;
+  pull.on = false;
+  if (!was)
+    return;
+  if (hi) {
+    // the item flashes (110 + 55 ms), then it's done and the menu closes
+    $('pbar').style.opacity = '0.15';
+    setTimeout(() => { $('pbar').style.opacity = '0.3'; }, 110);
+    setTimeout(() => { pullBack(); closeAllTiles(); }, 165);
+  } else {
+    pullBack();
+  }
+};
+$('cards').addEventListener('touchend', pullEnd);
+$('cards').addEventListener('touchcancel', pullEnd);
+// a tap beside the covers ends close mode
+$('cards').addEventListener('click', (e) => {
+  if (housekeeping && !e.target.closest('.tile, .pulley'))
+    setHousekeeping(false);
+});
+
+$('gridpriv').addEventListener('click', () => { gridPriv = !gridPriv; housekeeping = false; refreshGrid(); });
 $('gridnew').addEventListener('click', () => {
   setMode('bar');
   api.send('tab', { a: gridPriv ? 'newPrivate' : 'new' });
 });
-$('griddone').addEventListener('click', () => setMode('bar'));
+$('griddone').addEventListener('click', () => {
+  if (housekeeping)
+    setHousekeeping(false);
+  else
+    setMode('bar');
+});
+// the back indicator and the grid dragged right (panels.js stackSwipe): to the page
+function gridBack() {
+  setMode('bar');
+}
+$('griddot').addEventListener('click', gridBack);
 
 render();

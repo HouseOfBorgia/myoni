@@ -116,7 +116,7 @@ class Tab {
     wc.on('did-start-navigation', (e) => {
       if (e.isMainFrame && !e.isSameDocument) {
         this.ensureZoom();
-        this.mgr.emit('navigating', this);
+        this.mgr.emit('navigating', this, e.url);
       }
     });
     wc.on('did-start-loading', () => { this.loading = true; changed(); });
@@ -203,14 +203,20 @@ class Tab {
     this.wc.reload();
   }
 
-  // A small picture for the tab grid, taken while the tab is still shown.
+  // The top of the page, for the tab grid (and the cover until it has its
+  // own), taken while the tab is still shown. The grid's large covers and
+  // the app cover show about a width's height of it (ui/bar.css .card),
+  // the large covers 462 px wide on the phone: 480 px wide, 1.1 widths high.
   snapshot() {
     if (this.wc.isDestroyed() || this.url === 'about:blank')
       return Promise.resolve();
     return this.wc.capturePage().then((img) => {
-      if (!img.isEmpty())
-        this.thumb = 'data:image/jpeg;base64,' +
-          img.resize({ width: 240, quality: 'good' }).toJPEG(70).toString('base64');
+      if (img.isEmpty())
+        return;
+      const { width, height } = img.getSize();
+      const top = img.crop({ x: 0, y: 0, width, height: Math.min(height, Math.round(width * 1.1)) });
+      this.thumb = 'data:image/jpeg;base64,' +
+        top.resize({ width: Math.min(480, width), quality: 'good' }).toJPEG(75).toString('base64');
     }).catch(() => {});
   }
 

@@ -17,10 +17,12 @@
 // start (page:scriptlets) and runs them in the page's world; Ghostery's
 // own preload still asks for the element-hiding CSS.
 //
-// The filter engine ships with the app, compiled on the PC at build time
-// (tools/adblock-engine.mjs -> resources/app/adblock.bin), so the phone only
-// loads it. A copy in <userData>/adblock.bin is refreshed in a worker thread
-// (main/adblock-worker.js) once it is a week old.
+// The filter engines ship with the app, compiled on the PC at build time
+// (main/adblock-worker.js, one per kind of list: ads, trackers, annoyances,
+// in resources/app/adblock/), so the phone only loads them. The kinds turned
+// on (settings) are merged into one engine in a worker thread and kept in
+// <userData>/adblock-<list set>/; until then the first kind serves alone.
+// The lists are fetched again there, in a worker, once they are a week old.
 'use strict';
 
 const { app, ipcMain } = require('electron');
@@ -40,8 +42,20 @@ try {
   tldts = require('tldts-experimental');
 } catch (e) { /* third-party test falls back to host names */ }
 
-const SHIPPED = path.join(__dirname, '..', 'adblock.bin');
+const { LIST_SET, KINDS, kindFile, comboFile } = require('./adblock-worker');
+const SHIPPED = path.join(__dirname, '..', 'adblock');
+const WORKER = path.join(__dirname, 'adblock-worker.js');
 const REFRESH_MS = 7 * 24 * 3600 * 1000;
+// the setting for each kind (main/store.js)
+const KIND_KEY = { ads: 'adblockAds', trackers: 'adblockTrackers', annoyances: 'adblockAnnoyances' };
+
+function mtime(p) {
+  try {
+    return fs.statSync(p).mtimeMs;
+  } catch (e) {
+    return 0;
+  }
+}
 
 function site(url) {
   try {
@@ -60,34 +74,102 @@ class Privacy {
     this.blocker = null;
     this.sessions = new Set();
     this.blocked = new Map();  // webContents id -> count on the current page
-    // named by list set, so a copy built from other lists is never loaded
-    this.cachePath = path.join(app.getPath('userData'), `adblock-${require('./adblock-worker').LIST_SET}.bin`);
+    this.kinds = '';           // the kinds in this.blocker ('ads+trackers')
+    this.merging = new Set();  // kinds being merged in a worker
+    // named by list set, so engines built from other lists are never loaded
+    this.dir = path.join(app.getPath('userData'), `adblock-${LIST_SET}`);
     this.ipcReady = false;
     this.scriptCache = new Map();  // host name -> scriptlets
   }
 
   // ---- the filter engine
 
+  kindsOn() {
+    return KINDS.filter((k) => this.store.settings[KIND_KEY[k]] !== false);
+  }
+
+  // a kind's newest engine: fetched here, or the one the app came with
+  kindPath(k) {
+    const mine = kindFile(this.dir, k), shipped = kindFile(SHIPPED, k);
+    return mtime(mine) > mtime(shipped) ? mine : shipped;
+  }
+
+  ready() {
+    return !!ghostery && (!!this.blocker || mtime(kindFile(SHIPPED, 'ads')) > 0);
+  }
+
+  // The engine for the kinds turned on (at start, and when they change).
   load() {
     if (!ghostery)
       return;
-    const t0 = Date.now();
-    for (const p of [this.cachePath, SHIPPED]) {
-      try {
-        const buf = fs.readFileSync(p);
-        this.blocker = ghostery.ElectronBlocker.deserialize(new Uint8Array(buf));
-        this.scriptCache.clear();
-        const age = Date.now() - fs.statSync(p).mtimeMs;
-        log(`ad blocker: ${path.basename(path.dirname(p))}/${path.basename(p)} loaded in ` +
-            `${Date.now() - t0} ms (${Math.round(buf.length / 1024)} kB, ${Math.round(age / 86400000)} days old)`);
-        if (age > REFRESH_MS)
-          setTimeout(() => this.refresh(), 60000).unref();
-        return;
-      } catch (e) {
-        if (p === SHIPPED)
-          log(`ad blocker: no engine (${e.message})`);
+    if (!this.cleaned) {
+      this.cleaned = true;
+      // list set 2's single engine (M2..M4.8), 7 MB
+      fs.rm(path.join(app.getPath('userData'), 'adblock-2.bin'), { force: true }, () => {});
+    }
+    const kinds = this.kindsOn();
+    const key = kinds.join('+');
+    if (!kinds.length) {
+      this.use(null, '');
+      return;
+    }
+    const srcs = kinds.map((k) => this.kindPath(k));
+    if (kinds.length === 1) {
+      this.read(srcs[0], key);
+    } else {
+      const combo = comboFile(this.dir, kinds);
+      if (!(mtime(combo) >= Math.max(...srcs.map(mtime)) && this.read(combo, key))) {
+        // for now the first kind alone (ads, the most of it)
+        if (this.kinds !== key)
+          this.read(srcs[0], kinds[0]);
+        this.merge(kinds, srcs, combo);
       }
     }
+    const age = Date.now() - mtime(this.kindPath('ads'));
+    if (age > REFRESH_MS && !this.refreshTimer)
+      this.refreshTimer = setTimeout(() => this.refresh(), 60000).unref();
+  }
+
+  read(p, key) {
+    const t0 = Date.now();
+    try {
+      const buf = fs.readFileSync(p);
+      this.use(ghostery.ElectronBlocker.deserialize(new Uint8Array(buf)), key);
+      log(`ad blocker: ${key} from ${path.basename(path.dirname(p))}/${path.basename(p)} in ` +
+          `${Date.now() - t0} ms (${Math.round(buf.length / 1024)} kB, ${Math.round((Date.now() - mtime(p)) / 86400000)} days old)`);
+      return true;
+    } catch (e) {
+      log(`ad blocker: ${p}: ${e.message}`);
+      return false;
+    }
+  }
+
+  use(blocker, key) {
+    this.blocker = blocker;
+    this.kinds = key;
+    this.scriptCache.clear();
+  }
+
+  merge(kinds, srcs, out) {
+    const key = kinds.join('+');
+    if (this.merging.has(key))
+      return;
+    this.merging.add(key);
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+    } catch (e) { /* the worker says */ }
+    const w = new Worker(WORKER, { workerData: { task: 'merge', from: srcs, out } });
+    w.on('message', (m) => {
+      if (!(m && m.ok)) {
+        log(`ad blocker: merging ${key} failed: ${m && m.error}`);
+        return;
+      }
+      log(`ad blocker: ${key} merged in ${m.ms} ms (${Math.round(m.bytes / 1024)} kB)`);
+      if (this.kindsOn().join('+') === key)
+        this.read(out, key);
+    });
+    w.on('error', (e) => log(`ad blocker: merging ${key} failed: ${e.message}`));
+    w.on('exit', () => this.merging.delete(key));
   }
 
   refresh() {
@@ -95,16 +177,11 @@ class Privacy {
       return;
     this.refreshing = true;
     log('ad blocker: refreshing the lists in the background');
-    const w = new Worker(path.join(__dirname, 'adblock-worker.js'), { workerData: { out: this.cachePath } });
+    const w = new Worker(WORKER, { workerData: { task: 'build', dir: this.dir } });
     w.on('message', (m) => {
       if (m && m.ok) {
         log(`ad blocker: lists refreshed (${m.filters} filters, ${m.ms} ms)`);
-        try {
-          this.blocker = ghostery.ElectronBlocker.deserialize(new Uint8Array(fs.readFileSync(this.cachePath)));
-          this.scriptCache.clear();
-        } catch (e) {
-          log(`ad blocker: new engine unreadable: ${e.message}`);
-        }
+        this.load();
       } else {
         log(`ad blocker: refresh failed: ${m && m.error}`);
       }

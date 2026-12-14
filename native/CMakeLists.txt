@@ -16,6 +16,11 @@
 #   - libtouchtime.so, preloaded by myoni.sh (test runs; arm nt leaves it
 #     out): touch timing [touch] lines; arm tt gives Chromium lipstick's
 #     touch times instead of their arrival (preload/touchtime.c).
+#   - libmyonicam.so, preloaded: the phone's cameras as V4L2 devices for
+#     Chromium's capture process (camera/camera.c), with
+#     libmyonicam-gecko.so (camera/gecko.cpp: gecko-camera, loaded there
+#     only) and myoni-camtest (camera/camtest.c: the cameras without the
+#     browser).
 # Copied from the Electron probe (baltic-engine commit bde08a9, baltic/eprobe
 # and baltic/cefprobe).
 cmake_minimum_required(VERSION 3.21)
@@ -72,6 +77,21 @@ add_library(myonicover SHARED preload/cover.c)
 set_target_properties(myonicover PROPERTIES NO_SONAME TRUE)
 target_compile_options(myonicover PRIVATE -O2 -Wall)
 target_link_libraries(myonicover PRIVATE dl pthread)
+
+add_library(myonicam SHARED camera/camera.c)
+set_target_properties(myonicam PROPERTIES NO_SONAME TRUE C_VISIBILITY_PRESET hidden)
+target_compile_options(myonicam PRIVATE -O2 -Wall)
+target_link_libraries(myonicam PRIVATE dl pthread)
+
+add_library(myonicam-gecko SHARED camera/gecko.cpp)
+set_target_properties(myonicam-gecko PROPERTIES NO_SONAME TRUE CXX_VISIBILITY_PRESET hidden)
+target_compile_options(myonicam-gecko PRIVATE -std=c++17 -O2 -Wall)
+target_link_libraries(myonicam-gecko PRIVATE dl pthread)
+
+add_executable(myoni-camtest camera/camtest.c)
+target_compile_options(myoni-camtest PRIVATE -O2 -Wall)
+target_link_libraries(myoni-camtest PRIVATE myonicam-gecko pthread)
+set_target_properties(myoni-camtest PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
 
 add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp sfoshelper/xfer.cpp sfoshelper/sfos.cpp)
 target_compile_options(sfoshelper PRIVATE -std=c++17 -fPIC -O2 -Wall)

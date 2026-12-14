@@ -10,16 +10,31 @@
 <body>
 <div id="backdrop" class="backdrop"></div>
 
-<div id="bar" class="bar glass">
-  <button id="back" class="btn" aria-label="Back"></button>
-  <div id="site" class="site" role="button" aria-label="Address">
-    <span id="lock" class="lock"></span><span id="host"></span>
+<!-- the bar (bar.css "the bar"): the glass behind, the row of buttons; folded
+     (main/index.js "the floating bar") the glass is a strip under the site -->
+<div id="bar" class="bar">
+  <div id="barbg" class="barbg glass"><div class="progress"></div>
+    <svg class="outline" aria-hidden="true"><rect pathLength="100"></rect></svg></div>
+  <div id="barrow" class="barrow">
+    <button id="back" class="btn" aria-label="Back"></button>
+    <div id="site" class="site" role="button" aria-label="Address">
+      <span id="sitein"><span id="lock" class="lock"></span><span id="host"></span></span>
+    </div>
+
+    <button id="tabsbtn" class="btn tabsbtn" aria-label="Tabs"><span id="count">1</span></button>
+    <button id="menubtn" class="btn" aria-label="Menu"></button>
   </div>
-  <button id="reload" class="btn" aria-label="Reload"></button>
-  <button id="tabsbtn" class="btn tabsbtn" aria-label="Tabs"><span id="count">1</span></button>
-  <button id="menubtn" class="btn" aria-label="Menu"></button>
-  <div class="progress"></div>
 </div>
+
+<!-- text selected in the page: copied; Sailfish Browser's selection toolbar
+     (sailfish-components-webview TextSelectionToolbar) and its Notice -->
+<div id="selbar" class="selbar glass">
+  <button id="selcall" class="selbtn" data-op="call"><span class="selic"></span><span class="sellabel">Call</span></button>
+  <button id="selshare" class="selbtn" data-op="share"><span class="selic"></span><span class="sellabel">Share</span></button>
+  <button id="selsearch" class="selbtn" data-op="search"><span class="selic"></span><span class="sellabel">Search</span></button>
+  <button id="selclear" class="selbtn" data-op="clear"><span class="selic"></span><span class="sellabel">Clear</span></button>
+</div>
+<div id="notice" class="notice">Copied to clipboard</div>
 
 <div id="editor" class="editor">
   <ul id="suggest" class="suggest glass"></ul>
@@ -46,22 +61,33 @@
 
 <div id="panel" class="panel glass">
   <div class="panelhead">
-    <button id="paneldone" class="btn" aria-label="Back"></button>
+    <button id="paneldone" class="backdot" aria-label="Back"><span class="gi back"></span></button>
     <span id="paneltitle" class="paneltitle"></span>
   </div>
   <div id="panelbody" class="panelbody"></div>
+  <div id="remorsetop" class="remorsetop"></div>
 </div>
 
-<div id="prompt" class="prompt glass">
-  <div id="prompttext" class="prompttext"></div>
-  <div class="promptbtns">
-    <button id="promptno" class="pbtn">Block</button>
-    <button id="promptyes" class="pbtn yes">Allow</button>
+<div id="prompt" class="dialog glass">
+  <div class="dialoghead">
+    <button id="promptno" class="dhbtn">Deny</button>
+    <button id="promptyes" class="dhbtn accept">Allow</button>
   </div>
+  <div id="prompttitle" class="dialogtitle"></div>
+  <div id="prompttext" class="dialogtext"></div>
+  <div id="promptextra"></div>
 </div>
 
 <div id="grid" class="grid glass">
-  <div id="cards" class="cards"></div>
+  <!-- the page stack's back indicator: a tap, or the grid dragged right, goes back to the page -->
+  <button id="griddot" class="backdot" aria-label="Back to the page"><span class="gi back"></span></button>
+  <div id="cards" class="cards">
+    <div id="cardsin" class="cardsin">
+      <!-- the switcher's PullDownMenu (in close mode): Close all -->
+      <div id="pulley" class="pulley"><div id="pbar" class="pbar"></div><div id="closeall" class="pitem">Close all</div></div>
+      <div id="tiles" class="tiles"></div>
+    </div>
+  </div>
   <div class="gridbar">
     <button id="gridpriv" class="btn" aria-label="Private tabs"></button>
     <button id="gridnew" class="btn" aria-label="New tab"></button>
@@ -70,7 +96,17 @@
 </div>
 
 <div id="turn" class="turn">
-  <button id="turnbtn" class="turnbtn" aria-label="Turn the video"></button>
+  <div id="vctl" class="vctl">
+    <div id="vtap" class="vtap"></div>
+    <button id="vplay" class="vplay" aria-label="Play or pause"></button>
+    <button id="vexit" class="vexit" aria-label="Leave fullscreen"></button>
+    <div class="vbottom">
+      <span id="vnow" class="vtime"></span>
+      <div id="vslider" class="vslider"><div class="vgroove"></div><div class="vfill"></div><span class="gi on vknob"></span></div>
+      <span id="vend" class="vtime"></span>
+    </div>
+    <button id="turnbtn" class="turnbtn" aria-label="Turn the video"></button>
+  </div>
 </div>
 
 <script src="../shared/kbdfield.js"></script>

@@ -40,7 +40,7 @@ const DEFAULT_COLORS = {
 
 // The icons Myoni's UI uses (icon-m-*, icon-s-*), sent to the bar at once.
 const UI_ICONS = [
-  'icon-m-back', 'icon-m-forward', 'icon-m-refresh', 'icon-m-reset', 'icon-m-tabs',
+  'icon-m-back', 'icon-m-forward', 'icon-m-refresh', 'icon-m-reset', 'icon-m-tabs', 'icon-m-browser-permissions',
   'icon-m-menu', 'icon-m-favorite', 'icon-m-favorite-selected', 'icon-m-search-on-page',
   'icon-m-link', 'icon-m-history', 'icon-m-downloads', 'icon-m-computer', 'icon-m-phone',
   'icon-m-tab-new', 'icon-m-incognito-new', 'icon-m-tab-close', 'icon-m-setting',
@@ -49,11 +49,12 @@ const UI_ICONS = [
   'icon-m-incognito-selected', 'icon-m-browser-location', 'icon-m-browser-camera',
   'icon-m-browser-microphone', 'icon-m-browser-notifications', 'icon-m-browser-permissions',
   'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate-right',
+  'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app',
   'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
 ];
 
 // Silica's font sizes at pixel ratio 1 (Theme.fontSizeExtraSmall .. ExtraLarge).
-const FONT_BASE = { xs: 24, s: 28, m: 32, l: 40, xl: 50 };
+const FONT_BASE = { tiny: 20, xs: 24, s: 28, m: 32, l: 40, xl: 50 };
 // Text size (Settings > Display), font/sizeCategory: Silica's multipliers
 // (libsailfishsilica: Theme reads font/sizeCategory, font/sizeMultiplier
 // and font/sizeThreshold).
@@ -179,6 +180,15 @@ class Theme extends EventEmitter {
     const r = parseFloat(s.theme_pixel_ratio || env('MYONI_THEME_RATIO', ''));
     this.ratioKnown = r > 0.5 && r < 5;
     this.ratio = this.ratioKnown ? r : 1.25;
+    // Screen.topCutout (device px): the camera notch's height, from the
+    // cutouts [[x, y, w, h], ...] that touch the top edge. Silica's headers
+    // keep their text below it.
+    this.cutoutTop = 0;
+    try {
+      for (const c of JSON.parse(String(s.cutouts || '[]')))
+        if (Array.isArray(c) && c.length >= 4 && Number(c[1]) <= 0)
+          this.cutoutTop = Math.max(this.cutoutTop, Number(c[1]) + Number(c[3]));
+    } catch (e) { /* none */ }
     this.iconDir = this.findIcons(s.theme_icon_subdir);
     this.icons.clear();
     if (first) {
@@ -267,6 +277,19 @@ class Theme extends EventEmitter {
     return { w, h, a: a.toString('base64') };
   }
 
+  // A colour image of the theme (icons/, beside icons-monochrome: e.g. the
+  // text selection handles), its PNG as base64, for a page to decode; null
+  // without it.
+  image(name) {
+    if (!this.iconDir || !/^icon-[a-z0-9-]+$/.test(name))
+      return null;
+    try {
+      return fs.readFileSync(path.join(path.dirname(this.iconDir), 'icons', `${name}.png`)).toString('base64');
+    } catch (e) {
+      return null;
+    }
+  }
+
   // The wallpaper, shrunk (see the top), as a data URL; null without one.
   wallpaper() {
     if (this.wall === undefined) {
@@ -293,7 +316,9 @@ class Theme extends EventEmitter {
       const dirs = [this.iconDir && path.join(this.iconDir, '..', 'icons'), path.join(SILICA, 'icons')];
       for (const d of dirs.filter(Boolean)) {
         try {
-          this.tex = 'data:image/png;base64,' + fs.readFileSync(path.join(d, 'graphic-shader-texture.png')).toString('base64');
+          const b = fs.readFileSync(path.join(d, 'graphic-shader-texture.png'));
+          this.tex = 'data:image/png;base64,' + b.toString('base64');
+          this.texW = b.length > 24 ? b.readUInt32BE(16) : 16;   // PNG width: drawn one texel per screen pixel
           break;
         } catch (e) { /* next */ }
       }
@@ -337,7 +362,8 @@ class Theme extends EventEmitter {
         icons[n] = u;
     }
     return { colors: this.colors, light: this.light, unit: this.unit(), dev: 1 / this.zoom, icons, fonts: this.fonts(),
-             wallpaper: this.wallpaper(), texture: this.texture() };
+             wallpaper: this.wallpaper(), texture: this.texture(), textureSize: this.texW || 16,
+             cutoutTop: this.cutoutTop || 0 };
   }
 }
 

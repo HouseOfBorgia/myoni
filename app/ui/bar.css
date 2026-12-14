@@ -1,11 +1,11 @@
-/* bar.css -- Myoni's bar (a full-width strip along the bottom, as in
-   Atlantic) and its overlays, in Silica's look: the ambience's colours,
+/* bar.css -- Myoni's bar (floating over the page or docked under it) and
+   its overlays, in Silica's look: the ambience's colours,
    Sail Sans Pro, the theme's icons (tinted like Silica tints them) and
    frosted glass over the wallpaper. Sizes are Silica's, in Silica units
    (--u: CSS px per unit at the phone's theme pixel ratio; bar.js sets it and
    the colours from main/theme.js). The view is zoomed like the pages (2.5x
-   on the phone). The bar is Atlantic's toolbar: 108 units (main/index.js
-   barCss, sent as --bar-h). */
+   on the phone). The bar: 92 units (main/index.js barCss, sent as --bar-h)
+   and paddingMedium under it (--band-h), floating or docked (see "the bar"). */
 
 :root {
   --u: 0.5px;
@@ -25,9 +25,18 @@
   --scr-w: 100vw;
   --scr-h: 100vh;
   --view-top: 0px;
-  --bar-h: calc(108 * var(--u));
+  --view-left: 0px;
+  --win-w: 100vw;                      /* the window's width (main/index.js placeBar) */
+  --bar-h: calc(92 * var(--u));
+  --band-h: calc(var(--bar-h) + var(--pad-m));  /* the bar's view: the bar and its margin under it */
+  --bar-side: calc(var(--pad-l) + var(--icon-w) / 2);  /* the bar's margin at the sides: the reload
+                                                          button's width less than the window (M4.9) */
+  --row-w: calc(var(--win-w) - 2 * var(--bar-side));  /* the row: as wide in a narrower view (folded) */
+  --strip-h: calc(46 * var(--u));               /* the folded bar (main/index.js stripCss) */
+  --ease: cubic-bezier(0.455, 0.03, 0.515, 0.955);  /* Qt's Easing.InOutQuad */
 
   /* Silica's sizes at pixel ratio 1 */
+  --fs-tiny: calc(20 * var(--u));
   --fs-xs: calc(24 * var(--u));
   --fs-s: calc(28 * var(--u));
   --fs-m: calc(32 * var(--u));
@@ -42,7 +51,7 @@
   --pad-s: calc(6 * var(--u));
   --pad-m: calc(12 * var(--u));
   --pad-l: calc(24 * var(--u));
-  --margin: calc(24 * var(--u));       /* horizontalPageMargin */
+  --margin: calc(30 * var(--u));       /* horizontalPageMargin (measured on the phone: 45 px at ratio 1.5) */
   --icon-w: calc(76 * var(--u));       /* a toolbar button: icon + 2 small paddings */
 
   /* Silica's fonts: Sail Sans Pro Light for text, ExtraLight for headings
@@ -66,6 +75,9 @@ html, body {
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* no desktop scrollbars (Silica shows none while still) */
+* { scrollbar-width: none; }
 
 button {
   font: inherit;
@@ -119,7 +131,7 @@ svg {
   background-color: #10141a;
   background-image: linear-gradient(var(--tint), var(--tint)), var(--wall);
   background-size: auto, var(--scr-w) var(--scr-h);
-  background-position: 0 0, 0 calc(-1 * var(--view-top));
+  background-position: 0 0, calc(-1 * var(--view-left)) calc(-1 * var(--view-top));
   background-repeat: no-repeat;
   background-attachment: scroll, fixed;
 }
@@ -135,22 +147,65 @@ svg {
 body.light .glass::before { opacity: 0.05; }
 .panel.glass, .grid.glass { background-image: linear-gradient(var(--tint-deep), var(--tint-deep)), var(--wall); }
 
-/* ---- the bar */
+/* ---- the bar: its row of buttons always in one place, --bar-side from
+   the sides and paddingMedium from the bottom; behind it the glass
+   (#barbg), either the whole band (docked: the page ends above it, the
+   setting off too) or a floating bar around the row (corners paddingLarge).
+   Folding (Sailfish Browser's toolbar: 250 ms, InOutQuad) the glass narrows
+   and lowers to a strip under the site's name, which slides there and
+   shrinks to fontSizeExtraSmall (bar.js foldGeom); the buttons fade and
+   shrink as Sailfish Browser's ExpandingButton (width with opacity). Only
+   the glass is laid out again while it folds; the rest is transforms and
+   opacity. */
 
 .bar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  height: var(--bar-h);
-  border-top: 1px solid var(--edge);
-  display: flex;
-  align-items: center;
-  padding: 0 var(--pad-s);
+  height: var(--band-h);
+}
+.barbg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--band-h);
   box-sizing: border-box;
+  border-top: 1px solid var(--edge);
+  overflow: hidden;
+  transition: left 0.25s var(--ease), right 0.25s var(--ease), bottom 0.25s var(--ease),
+              height 0.25s var(--ease), border-radius 0.25s var(--ease);
+}
+/* over the page (floating, folded, static at its end): ever so slightly
+   see-through; docked pages end above it, so it stays solid there */
+body.float .barbg, body.atend .barbg { opacity: 0.95; }
+/* blur (the setting barBlur): the page under the bar blurred, as Silica's
+   panels over an app, with the deep tint alone over it (no wallpaper). The
+   bar's view is composited with the page's: the filter sees the page. */
+body.blur.float .barbg, body.blur.atend .barbg {
+  opacity: 1;
+  background-color: transparent;
+  background-image: linear-gradient(var(--tint-deep), var(--tint-deep));
+  -webkit-backdrop-filter: blur(calc(20 * var(--u)));
+  backdrop-filter: blur(calc(20 * var(--u)));
+}
+body.float .barbg {
+  left: calc(50% - var(--row-w) / 2);
+  right: calc(50% - var(--row-w) / 2);
+  bottom: var(--pad-m);
+  height: var(--bar-h);
+  border: 1px solid var(--edge);
+  border-radius: var(--pad-l);
+}
+body.float.folded .barbg {
+  left: calc(50% - var(--strip-w, 40%) / 2);
+  right: calc(50% - var(--strip-w, 40%) / 2);
+  height: var(--strip-h);
+  border-radius: var(--pad-m);
 }
 /* private: Atlantic's diagonal lines over the toolbar */
-body.priv .bar::after, body.priv .editrow::after, body.priv .findrow::after {
+body.priv .barbg::after, body.priv .editrow::after, body.priv .findrow::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -158,6 +213,41 @@ body.priv .bar::after, body.priv .editrow::after, body.priv .findrow::after {
   background: url(private-texture.png) 0 0 / calc(145 * var(--dev)) repeat;
   pointer-events: none;
 }
+/* the row: centred, the window's width less the sides, also when the view
+   is down to the folded strip (nothing moves as the view narrows or widens) */
+.barrow {
+  position: absolute;
+  left: calc(50% - var(--row-w) / 2);
+  width: var(--row-w);
+  bottom: var(--pad-m);
+  height: var(--bar-h);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--pad-s);
+  box-sizing: border-box;
+}
+/* out quickly, before the narrowing glass leaves them over the page; back
+   once the widening glass is under them again */
+.barrow > .btn { transition: opacity 0.15s var(--ease) 0.1s, transform 0.25s var(--ease); }
+body.float.folded .barrow > .btn {
+  opacity: 0;
+  transform: scale(0.4);
+  pointer-events: none;
+  transition: opacity 0.1s var(--ease), transform 0.25s var(--ease);
+}
+#sitein {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-s);
+  min-width: 0;
+  max-width: 100%;
+  transform-origin: 0 50%;
+  transition: transform 0.25s var(--ease);
+}
+body.float.folded #sitein { transform: translate(var(--fold-dx, 0), var(--fold-dy, 0)) scale(var(--fold-s, 0.75)); }
+body.float.folded .site { color: var(--primary); }
+/* the tabs button at the left (setting): first, as Sailfish Browser has it */
+body.tabsleft #tabsbtn { order: -1; }
 
 .btn {
   width: var(--icon-w);
@@ -177,7 +267,6 @@ body.priv .bar::after, body.priv .editrow::after, body.priv .findrow::after {
   height: 100%;
   display: flex;
   align-items: center;
-  gap: var(--pad-s);
   padding: 0 var(--pad-s);
   white-space: nowrap;
 }
@@ -197,7 +286,7 @@ body.priv .bar::after, body.priv .editrow::after, body.priv .findrow::after {
   position: absolute;
   left: 0;
   right: 0;
-  top: -1px;
+  top: 0;
   height: calc(4 * var(--u));
   background: linear-gradient(90deg, transparent, var(--hl), transparent) no-repeat;
   background-size: 40% 100%;
@@ -205,6 +294,36 @@ body.priv .bar::after, body.priv .editrow::after, body.priv .findrow::after {
 }
 body.loading .progress { opacity: 1; animation: load 1.1s linear infinite; }
 @keyframes load { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+/* Floating, loading goes round the bar's outline (the strip's, folded): a
+   highlight dash a quarter of the way round, at an even pace (pathLength). */
+.outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: visible;
+  pointer-events: none;
+  display: none;
+}
+.outline rect {
+  x: calc(1.5 * var(--dev));
+  y: calc(1.5 * var(--dev));
+  width: calc(100% - 3 * var(--dev));
+  height: calc(100% - 3 * var(--dev));
+  rx: calc(var(--pad-l) - 2 * var(--dev));
+  fill: none;
+  stroke: var(--hl);
+  stroke-width: calc(3 * var(--dev));
+  stroke-linecap: round;
+  stroke-dasharray: 22 78;
+  transition: rx 0.25s var(--ease);
+}
+body.float.folded .outline rect { rx: calc(var(--pad-m) - 2 * var(--dev)); }
+body.float.loading .outline { display: block; }
+body.float.loading .outline rect { animation: round 1.6s linear infinite; }
+body.float .progress { display: none; }
+@keyframes round { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
 
 /* ---- overlays: the view covers the window */
 
@@ -227,11 +346,11 @@ body.editing .bar { display: none; }
 
 .editrow {
   position: relative;
-  height: var(--bar-h);
+  height: var(--band-h);
   border-top: 1px solid var(--edge);
   display: flex;
   align-items: center;
-  padding: 0 0 0 var(--margin);
+  padding: 0 0 var(--pad-m) var(--margin);
   box-sizing: border-box;
 }
 #addr, #findtext {
@@ -283,9 +402,9 @@ body.editing .bar { display: none; }
 
 .menu {
   position: fixed;
-  left: var(--pad-m);
-  right: var(--pad-m);
-  bottom: calc(var(--bar-h) + var(--pad-m));
+  left: var(--bar-side);
+  right: var(--bar-side);
+  bottom: calc(var(--band-h) + var(--pad-m));
   border: 1px solid var(--edge);
   border-radius: var(--pad-m);
   overflow: hidden;
@@ -307,7 +426,15 @@ body.menuopen .menu { display: flex; }
   padding: 0 var(--margin) 0 0;
   text-align: left;
 }
-.menulist button .ic, .menulist button svg { margin: 0 calc((var(--icon-w) - var(--icon-m)) / 2); }
+/* the icon in a toolbar button's width (theme icons and drawn ones differ:
+   the labels line up), the label, a note, a switch's light at the end */
+.menulist .mic { flex: none; width: var(--icon-w); display: grid; place-items: center; }
+.menulist .mic svg { margin: calc(var(--icon-m) * 0.19) 0; }
+.menulist .mlabel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menulist .mnote { flex: none; margin-left: var(--pad-m); font-size: var(--fs-s); color: var(--secondary); }
+.menulist .gi { margin-right: calc(-1 * var(--pad-m)); }
+.menulist button:active .gi { --gc: var(--hl); }
+.menulist button:active .mnote { color: var(--hl2); }
 .menulist button:active { background: color-mix(in srgb, var(--hlbg) 30%, transparent); color: var(--hl); }
 .menulist button:disabled { opacity: 0.4; }
 .menufoot {
@@ -321,67 +448,207 @@ body.menuopen .menu { display: flex; }
 .menufoot button:active { color: var(--hl); }
 .menufoot button:disabled { opacity: 0.4; }
 
-/* ---- tab grid */
+/* ---- tab grid: the Home screen's switcher (lipstick SwitcherGrid.qml,
+   SwitcherItem.qml). Covers of Theme.coverSizeLarge, two to a row, while
+   the tabs fit largeColumns x largeRows (2 x 2 on the phone), then
+   Theme.coverSizeSmall, three to a row (bar.js gridLayout); paddingLarge
+   between them. Each tab drawn as Myoni's cover (ui/cover.js): the top of
+   the page fading out, its title, its site; on the cover background, the
+   corners paddingMedium. The current tab under highlightBackgroundColor at
+   opacityLow, a pressed one at highlightBackgroundOpacity. Press and hold:
+   close mode (covers at 0.9, a close button on each one's bottom edge, the
+   pull-down menu's Close all). */
 
 .grid {
   position: fixed;
   inset: 0;
   flex-direction: column;
 }
+/* the page stack's back indicator, as the panels' (over the covers' top) */
+.grid > .backdot { z-index: 2; }
+.grid.sliding, .grid.sliding .backdot { transition: transform 0.18s ease-out; }
 body.gridopen .grid { display: flex; }
 body.gridopen .bar { display: none; }
 
 .cards {
   flex: 1;
   overflow-y: auto;
-  padding: var(--margin);
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--pad-l);
-  align-content: start;
+  overflow-x: hidden;
   touch-action: pan-y;
 }
 body.gridpriv .cards { background: url(private-texture.png) 0 0 / calc(145 * var(--dev)) repeat; }
-.card {
+/* more covers than fit (past 12 on the phone): the edges fade where more
+   is to come, an itemSizeMedium deep (bar.js gridFades) */
+.cards.fadetop, .cards.fadebottom {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t, 0px),
+                                      #000 calc(100% - var(--fade-b, 0px)), transparent);
+}
+.cards.fadetop { --fade-t: var(--item-m); }
+.cards.fadebottom { --fade-b: var(--item-m); }
+.cardsin {
   position: relative;
+  min-height: 100%;
+  box-sizing: border-box;
+  /* the top: a page header's height, clear of the back indicator */
+  padding: max(var(--item-l), calc(var(--cutout-top, 0px) + var(--pad-l))) 0 calc(var(--pad-l) + var(--icon-m) / 2);
+}
+.cardsin.back { transition: transform 0.2s ease-out; }
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 2), var(--cw, 40vw));
+  grid-auto-rows: var(--ch, 64vw);
+  gap: var(--pad-l);
+  justify-content: center;
+}
+.tile {
+  position: relative;
+  transition: transform 0.2s, opacity 0.2s, translate 0.2s;
+}
+body.housekeeping .tile { transform: scale(0.9); }
+.tile.closing { opacity: 0; translate: 0 calc(var(--ch) / 4); }
+.card {
+  position: absolute;
+  inset: 0;
   border-radius: var(--pad-m);
   overflow: hidden;
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid var(--edge);
-  aspect-ratio: 0.62;
-  display: flex;
-  flex-direction: column;
+  background: rgba(0, 0, 0, 0.3);
+  container-type: size;
 }
-.card.active { border: calc(4 * var(--u)) solid var(--hl); }
-.card:active .title { color: var(--hl); }
-.card .shot { flex: 1; background: #f4f4f4 center top / cover no-repeat; }
-.card .title {
-  padding: var(--pad-m) calc(var(--icon-m) + var(--pad-s)) var(--pad-m) var(--pad-m);
-  font-size: var(--fs-s);
+.light .card { background: rgba(255, 255, 255, 0.3); }
+.card .shot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 62%;
+  background: center top / 100% auto no-repeat;
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+}
+.card .ctext { position: absolute; left: 7.5cqw; right: 7.5cqw; top: 58cqh; }
+.card.noshot .ctext { top: 12cqh; }
+.card .ctitle {
+  font-size: 9.2cqw;
+  line-height: 1.2;
+  color: var(--primary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.card.noshot .ctitle { -webkit-line-clamp: 4; }
+.card .csite {
+  margin-top: 1.8cqw;
+  font-size: 7.2cqw;
+  line-height: 1.2;
+  color: var(--hl);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  background: var(--tint-deep);
 }
-.card .x {
+.card::after {
+  content: '';
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: var(--icon-m);
-  height: calc(var(--fs-s) * 1.25 + 2 * var(--pad-m));
+  inset: 0;
+  background: var(--hlbg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 50ms;
+}
+.tile.pressed .card::after { opacity: 0.3; }
+.tile.active .card::after, .tile.closing .card::after { opacity: 0.4; }
+/* the close button, always there (M4.9; Silica's shows only in close
+   mode): small, primaryColor, centred on the cover's bottom edge,
+   icon-close-app in highlightBackgroundColor. It answers a toolbar button's
+   width and the gap's height (paddingLarge either side of the edge: never
+   the next row's cover). */
+.cx {
+  --cxd: calc(40 * var(--u));
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  translate: -50% -50%;
+  width: var(--icon-w);
+  height: calc(2 * var(--pad-l));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--hlbg);
   display: grid;
   place-items: center;
 }
-.card .x .ic { width: var(--icon-s); height: var(--icon-s); }
-.card .x:active { color: var(--hl); }
-.nocards { grid-column: 1 / -1; text-align: center; color: var(--secondary); font-size: var(--fs-l); padding: calc(4 * var(--item-l)) 0 0; }
+.cx::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--cxd);
+  height: var(--cxd);
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.cx .ic { position: relative; width: var(--cxd); height: var(--cxd); }
+.cx svg { position: relative; width: calc(var(--cxd) / 2); height: calc(var(--cxd) / 2); margin: 0; }
+.cx.down { color: var(--dimmer); }
+.cx.down::before { background: var(--hl); }
+.light .cx { color: #fff; }
+.light .cx::before { background: var(--hlbg); }
+.light .cx.down { color: rgba(0, 0, 0, 0.6); }
+.light .cx.down::before { background: var(--dimmer); }
+.nocards { text-align: center; color: var(--secondary); font-size: var(--fs-l); padding: calc(4 * var(--item-l)) 0 0; }
+
+/* PullDownMenu (Silica PulleyMenuBase): above the content, revealed as it's
+   pulled down; highlightBackgroundColor from 0.4 to 0.3; the item comes
+   lit (highlight bar at highlightBackgroundOpacity, the text highlightColor)
+   once pulled fully into view; let go, it's done. topMargin itemSizeSmall,
+   the item itemSizeExtraSmall, bottomMargin paddingLarge. The indicator
+   while closed: a paddingSmall strip of the highlight at the top. */
+.pulley {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: calc(var(--item-s) + var(--item-xs) + var(--pad-l));
+  display: none;
+}
+body.housekeeping .pulley { display: block; }
+.pulley { background: none; }
+.cardsin.pulling .pulley {
+  background: linear-gradient(color-mix(in srgb, var(--hlbg) 40%, transparent), color-mix(in srgb, var(--hlbg) 30%, transparent));
+}
+.pitem {
+  position: absolute;
+  left: var(--margin);
+  right: var(--margin);
+  bottom: var(--pad-l);
+  height: var(--item-xs);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-m);
+  color: var(--primary);
+  transition: color 50ms;
+}
+.pitem.hi { color: var(--hl); }
+/* the highlight bar: at rest its lowest paddingSmall shows below the menu,
+   over the content's top (the indicator); pulled, it rises to the item */
+.pbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * var(--pad-s));
+  height: var(--item-xs);
+  background: var(--hlbg);
+}
 
 .gridbar {
-  height: var(--bar-h);
+  height: var(--band-h);
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--pad-s);
+  padding: 0 var(--pad-s) var(--pad-m);
   border-top: 1px solid var(--edge);
 }
 body.gridpriv #gridpriv { color: var(--hl); }
@@ -394,10 +661,10 @@ body.gridpriv #gridpriv { color: var(--hl); }
   left: 0;
   right: 0;
   bottom: 0;
-  height: var(--bar-h);
+  height: var(--band-h);
   border-top: 1px solid var(--edge);
   align-items: center;
-  padding: 0 0 0 var(--margin);
+  padding: 0 0 var(--pad-m) var(--margin);
   box-sizing: border-box;
 }
 body.finding .findrow { display: flex; }
@@ -414,21 +681,38 @@ body.finding .bar { display: none; }
   inset: 0;
   flex-direction: column;
 }
+.panel.sliding, .panel.sliding .backdot { transition: transform 0.18s ease-out; }
 body.panelopen .panel { display: flex; }
 body.panelopen .bar, body.panelopen .backdrop { display: none; }
-/* PageHeader: the title on the right, light, in the highlight colour */
+/* PageHeader: the title on the right, light, in the highlight colour, below
+   the camera notch (Screen.topCutout); the page stack's back indicator, a
+   glass light half off the left edge, centred in the top itemSizeLarge */
 .panelhead {
-  height: var(--item-l);
+  position: relative;
   flex: none;
+  min-height: var(--item-l);
+  box-sizing: border-box;
+  padding: max(var(--cutout-top), calc((var(--item-l) - 1.25 * var(--fs-l)) / 2)) var(--margin) var(--pad-m) var(--item-s);
   display: flex;
-  align-items: center;
-  padding: 0 var(--margin) 0 0;
+  justify-content: flex-end;
+  align-items: flex-start;
 }
-.panelhead .btn { height: var(--item-l); }
+.backdot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--item-s);
+  height: var(--item-l);
+}
+.backdot .gi {
+  position: absolute;
+  left: calc(-32 * var(--u));
+  top: calc(50% - 32 * var(--u));
+}
 .paneltitle {
-  flex: 1;
+  min-width: 0;
   text-align: right;
-  font: var(--fs-l) "Sail Sans Pro ExtraLight", "Sail Sans Pro Light", sans-serif;
+  font: var(--fs-l)/1.25 "Sail Sans Pro ExtraLight", "Sail Sans Pro Light", sans-serif;
   color: var(--hl);
   white-space: nowrap;
   overflow: hidden;
@@ -476,79 +760,237 @@ body.panelopen .bar, body.panelopen .backdrop { display: none; }
   color: var(--secondary);
   overflow: hidden;
 }
-.rowbtn { flex: none; height: var(--item-s); min-width: var(--icon-w); display: grid; place-items: center; }
-.rowbtn:active { color: var(--hl); }
-/* Silica's Button: a rounded outline that fills with the highlight when pressed */
-.rowbtn.text, .pbtn {
-  min-width: 0;
-  height: var(--item-xs);
-  padding: 0 var(--pad-l);
-  margin: 0 var(--pad-s);
-  border-radius: calc(var(--item-xs) / 2);
-  background: color-mix(in srgb, var(--primary) 18%, transparent);
-  font-size: var(--fs-s);
-}
-.rowbtn.text:active, .pbtn:active { background: color-mix(in srgb, var(--hlbg) 45%, transparent); color: var(--hl); }
 .empty { padding: var(--item-l) var(--margin); text-align: center; color: var(--secondary); font-size: var(--fs-l); font-weight: 300; line-height: 1.3; }
 .empty.small { padding: var(--pad-s) var(--margin) var(--pad-l); text-align: left; font-size: var(--fs-s); }
 
-/* TextSwitch: the indicator left of the text, lit in the highlight colour */
-.row.toggle { padding-left: var(--pad-s); }
-.switch {
+/* a ListItem with its ContextMenu open stays highlighted; the picker's
+   "Upload" row in the highlight colour, its hint dim */
+.row.menuopen { background: color-mix(in srgb, var(--hlbg) 30%, transparent); }
+.row.accent .rowtitle { color: var(--hl); }
+.row.hint .rowtitle { color: var(--secondary); }
+.row.removing { position: relative; }
+.row.removing > .rowtext { visibility: hidden; }
+.row.removing > .remorse { position: absolute; inset: 0 var(--pad-m); margin: 0; }
+
+/* ---- Silica's GlassItem: a TextSwitch's light and the page stack's back
+   indicator, as measured on the phone (tools/glass-png.py makes gi-*.png:
+   the core and the lit grain, 96 px = 64 units at ratio 1.5). Painted in
+   --gc (Theme.lightPrimaryColor; the highlight colour when pressed). */
+.gi {
+  display: block;
   flex: none;
-  order: -1;
-  width: var(--icon-w);
+  width: calc(64 * var(--u));
+  height: calc(64 * var(--u));
+  --gc: #fff;
+  background: var(--gc);
+  mask: none center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+.gi.on { mask-image: url(gi-on.png); }
+.gi.off { mask-image: url(gi-off.png); }
+.gi.back { mask-image: url(gi-back.png); }
+.backdot:active .gi, .tswitch:active .gi { --gc: var(--hl); }
+/* a switch that can't be used now (Silica: enabled false) */
+.tswitch.dis { opacity: 0.4; pointer-events: none; }
+
+/* TextSwitch: the light in an itemSizeExtraSmall x itemSizeSmall column at
+   the left edge, the title centred on it, the description under it */
+.tswitch {
+  display: flex;
+  align-items: flex-start;
+  padding-right: var(--margin);
+}
+.tsind {
+  flex: none;
+  margin-left: calc(4 * var(--u));   /* measured: the light's centre 39 units in */
+  width: var(--item-xs);
   height: var(--item-s);
   display: grid;
   place-items: center;
 }
-.switch::after {
-  content: "";
-  width: calc(28 * var(--u));
-  height: calc(28 * var(--u));
-  border-radius: 50%;
+.tstext {
+  flex: 1;
+  min-width: 0;
+  padding: calc((var(--item-s) - 1.25 * var(--fs-m)) / 2) 0 0;
+}
+body.light .tstext { padding-left: var(--pad-m); }
+.tstitle { line-height: 1.25; }
+.tssub { font-size: var(--fs-xs); color: var(--secondary); padding: calc(2 * var(--u)) 0 var(--pad-m); }
+.tswitch:active .tstitle { color: var(--hl); }
+.tswitch:active .tssub { color: var(--hl2); }
+
+/* ComboBox (ValueButton): "Label value", the value in the highlight colour */
+.combo {
+  min-height: var(--item-s);
   box-sizing: border-box;
-  border: calc(3 * var(--u)) solid var(--secondary);
-  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+  padding: var(--pad-m) var(--margin);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
-.switch.on::after {
-  background: var(--hl);
-  border-color: var(--hl);
-  box-shadow: 0 0 calc(16 * var(--u)) calc(4 * var(--u)) color-mix(in srgb, var(--hl) 55%, transparent);
+.combo .cv { color: var(--hl); }
+.combo .cd { font-size: var(--fs-xs); color: var(--secondary); padding-top: calc(2 * var(--u)); }
+.combo:active .cl, .combo.menuopen .cl { color: var(--hl); }
+.combo:active .cd { color: var(--hl2); }
+
+/* ContextMenu: under its item, on the highlight background; MenuItems
+   centred, the current choice in the highlight colour */
+.cmenu {
+  background: color-mix(in srgb, var(--hlbg) 30%, transparent);
+  padding: var(--pad-s) 0;
 }
-.row.toggle:active .rowtitle { color: var(--hl); }
-
-.confirm {
-  margin: var(--pad-l) var(--margin);
-  padding: var(--pad-l);
-  border-radius: var(--pad-m);
-  border: 1px solid var(--edge);
-  background: var(--tint);
+.cmenu button {
+  display: block;
+  width: 100%;
+  height: var(--item-s);
+  padding: 0 var(--margin);
+  text-align: center;
+  font-size: var(--fs-m);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.confirmtext { margin-bottom: var(--pad-l); }
+.cmenu button.cur, .cmenu button:active { color: var(--hl); }
+.cmenu button:active { background: color-mix(in srgb, var(--hlbg) 30%, transparent); }
 
-/* ---- a site asks for a permission: a card above the bar */
+/* Remorse (RemorseItem / RemorsePopup): a banner, highlight background a
+   little darkened, rounded by paddingSmall; a bar fills it while the time
+   runs; "Tap to undo" over what is about to happen */
+.remorse {
+  position: relative;
+  overflow: hidden;
+  margin: var(--pad-m);
+  min-height: calc(var(--item-s) - 2 * var(--pad-m));
+  box-sizing: border-box;
+  padding: var(--pad-s) var(--margin);
+  border-radius: var(--pad-s);
+  background: color-mix(in srgb, var(--hlbg) 80%, black);
+  display: flex;
+  align-items: center;
+}
+.rprog {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: color-mix(in srgb, var(--dimmer) 40%, transparent);
+  animation: remorse linear forwards;
+}
+@keyframes remorse { to { width: 100%; } }
+.rlabels { position: relative; min-width: 0; }
+.rtap { font-size: var(--fs-s); line-height: 1.2; }
+.rtext { font-size: var(--fs-xs); color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.remorse:active { background: color-mix(in srgb, var(--hlbg) 80%, color-mix(in srgb, var(--dimmer) 40%, black)); }
+/* RemorsePopup: at the top of the page, below the notch */
+.remorsetop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--cutout-top);
+}
+.remorsetop .remorse { animation: drop 0.2s ease-out; }
+@keyframes drop { from { transform: translateY(-120%); } }
 
-.prompt {
+/* ---- a site asks for a permission: a Silica Dialog over the page, as
+   Sailfish's browser asks. DialogHeader: Cancel ("Deny") on the left, Accept
+   ("Allow") on the right, large heading font, below the notch; the title in
+   the highlight colour, extra large; the question in the highlight colour */
+.dialog {
+  display: none;
+  position: fixed;
+  inset: 0;
+  flex-direction: column;
+}
+body.promptopen .dialog { display: flex; }
+body.promptopen .bar, body.promptopen .backdrop { display: none; }
+.dialoghead {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  min-height: max(var(--item-l), calc(var(--cutout-top) + var(--pad-m) + 1.25 * var(--fs-l)));
+  padding-top: var(--cutout-top);
+  box-sizing: border-box;
+}
+.dhbtn {
+  flex: 1;
+  padding: 0 var(--margin);
+  font: var(--fs-l)/1.25 "Sail Sans Pro ExtraLight", "Sail Sans Pro Light", sans-serif;
+  text-align: left;
+}
+.dhbtn.accept { text-align: right; }
+.dhbtn:active { color: var(--hl); }
+.dialogtitle {
+  padding: var(--pad-m) var(--margin) 0;
+  font: var(--fs-xl)/1.2 "Sail Sans Pro ExtraLight", "Sail Sans Pro Light", sans-serif;
+  color: var(--hl);
+}
+.dialogtitle:empty { display: none; }
+.dialogtext {
+  padding: var(--pad-l) var(--margin);
+  color: var(--hl);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.dialogtext b { font-weight: normal; }
+.dialognote { padding: 0 var(--margin); color: var(--hl); font-size: var(--fs-s); line-height: 1.3; }
+
+/* ---- text selected in the page (preload/page.js copies it): Sailfish
+   Browser's TextSelectionToolbar in the bar's place (IconButtons, the label
+   fontSizeTiny under the icon, paddingSmall into it; Call only for a phone
+   number) and Silica's Notice above it: overlayBackgroundColor at
+   opacityOverlay tinted with highlightBackgroundColor at
+   highlightBackgroundOpacity, radius paddingSmall, fontSizeExtraSmall,
+   paddings Large/Small, itemSizeExtraSmall high, paddingLarge +
+   itemSizeMedium up from the bottom. */
+.selbar {
   display: none;
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  padding: var(--pad-l) var(--margin) var(--margin);
+  height: var(--band-h);
   border-top: 1px solid var(--edge);
-  flex-direction: column;
-  gap: var(--pad-l);
+  padding: 0 var(--pad-s);
+  box-sizing: border-box;
 }
-body.promptopen .prompt { display: flex; }
-body.promptopen .bar { display: none; }
-.prompttext { line-height: 1.3; }
-.prompttext b { font-weight: 600; color: var(--hl); }
-.promptnote { margin-top: var(--pad-s); font-size: var(--fs-xs); color: var(--secondary); }
-.promptbtns { display: flex; gap: var(--pad-l); }
-.pbtn { flex: 1; margin: 0; }
-.pbtn.yes { background: color-mix(in srgb, var(--hlbg) 55%, transparent); color: var(--primary); }
-.pbtn.danger { background: rgba(255, 70, 70, 0.55); }
+body.selecting:not(.full):not(.finding) .selbar { display: flex; }
+body.selecting:not(.full):not(.finding) .bar { display: none; }
+.selbtn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+}
+.selbtn:active { color: var(--hl); }
+.selbtn .ic, .selbtn svg { margin-bottom: calc(-1 * var(--pad-s)); }
+.sellabel { font-size: var(--fs-tiny); line-height: 1.2; }
+body:not(.selphone) #selcall { display: none; }
+.notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--pad-l) + var(--item-m));
+  translate: -50% 0;
+  max-width: calc(100% - 2 * var(--margin));
+  min-height: var(--item-xs);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: var(--pad-s) var(--pad-l);
+  border-radius: var(--pad-s);
+  background: color-mix(in srgb, color-mix(in srgb, var(--hlbg) 30%, black) 80%, transparent);
+  color: var(--primary);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+body.noticeup .notice { opacity: 1; }
+/* the whole address held: selected */
+.site.held #host { background: color-mix(in srgb, var(--hlbg) 60%, transparent); }
 
 /* ---- fullscreen video: only the button that turns the picture (the
    view is shrunk to it, main/index.js) */
@@ -556,7 +998,11 @@ body.promptopen .bar { display: none; }
 .turn { display: none; }
 body.fs > * { display: none !important; }
 body.fs > .turn { display: block !important; position: fixed; inset: 0; }
+.vctl { position: fixed; inset: 0; }
+.vctl > :not(.turnbtn) { display: none; }
 .turnbtn {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   border-radius: 50%;
@@ -572,6 +1018,106 @@ body.fs > .turn { display: block !important; position: fixed; inset: 0; }
 body.turnon .turnbtn { opacity: 1; }
 .turnbtn:active { color: var(--hl); background: color-mix(in srgb, var(--hlbg) 45%, rgba(0, 0, 0, 0.55)); }
 .turnbtn .ic { width: 60%; height: 60%; }
+
+/* Turned (main/index.js): the view covers the page; Myoni's controls in a
+   landscape frame turned as the picture is (--vturn), the site's hidden
+   (preload/page.js). Silica's: a big play/pause in the middle, a Slider
+   (a glowing groove, the played part in the highlight colour, a glass
+   light for its knob) between the times. Up for 3 s after a tap, and
+   while paused. */
+body.turned .vctl {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  width: 100vh;
+  height: 100vw;
+  translate: -50% -50%;
+  rotate: var(--vturn, 0deg);
+}
+body.turned .vtap { display: block; position: absolute; inset: 0; }
+body.turned .turnbtn, body.turned .vexit {
+  display: grid;
+  inset: auto;
+  top: 16px;
+  width: 52px;
+  height: 52px;
+}
+body.turned .turnbtn { left: 16px; }
+body.turned .vexit {
+  position: absolute;
+  right: 16px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+.vexit .ic { width: 60%; height: 60%; }
+body.turned .vplay {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: calc(1.5 * var(--item-l));
+  height: calc(1.5 * var(--item-l));
+  color: #fff;
+}
+.vplay .ic, .vplay svg { width: calc(96 * var(--u)); height: calc(96 * var(--u)); margin: 0; }
+.vplay:active, .vexit:active { color: var(--hl); }
+body.turned .vbottom {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-m);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--item-l);
+  padding: 0 var(--margin);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
+}
+.vtime {
+  flex: none;
+  min-width: 3.6em;
+  text-align: center;
+  color: #fff;
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+.vslider { position: relative; flex: 1; align-self: stretch; touch-action: none; }
+.vslider > * { pointer-events: none; }
+.vgroove, .vfill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: calc(3 * var(--u));
+  translate: 0 -50%;
+  border-radius: calc(2 * var(--u));
+}
+.vgroove {
+  right: 0;
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 0 calc(8 * var(--u)) rgba(255, 255, 255, 0.3);
+}
+.vfill {
+  width: var(--vpos, 0%);
+  background: var(--hl);
+  box-shadow: 0 0 calc(10 * var(--u)) var(--hl);
+}
+.vknob {
+  position: absolute;
+  top: 50%;
+  left: var(--vpos, 0%);
+  translate: -50% -50%;
+  width: var(--item-m);
+  height: var(--item-m);
+  --gc: var(--hl);
+}
+.vslider.live > * { display: none; }
+body.turned .vctl > :not(.vtap) { transition: opacity 0.25s; }
+body.turned:not(.turnon) .vctl > :not(.vtap) { opacity: 0; pointer-events: none; }
 
 /* a web app from the App Grid (main/webapps.js): one page, no tabs, the
    address not editable */

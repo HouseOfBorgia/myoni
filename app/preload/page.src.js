@@ -6,7 +6,8 @@
 //   - every frame: turning a fullscreen video's picture (a button), cookie
 //     pop-ups answered (main/consent.js), file inputs (main/files.js),
 //     dropdowns (main/choices.js);
-//   - top frame only: pinch zoom on, swipe for back/forward, the scroll position after
+//   - top frame only: pinch zoom on, swipe for back/forward, the floating
+//     bar's part (room at the end, scroll reports, docking), the scroll position after
 //     Back, frame timing and media state when stats are on ([raf] and
 //     [media] lines), and a phone's navigator.userAgentData for page scripts.
 'use strict';
@@ -258,6 +259,81 @@ try {
   }, args: [choosePick] });
 } catch (e) { /* not Electron's preload */ }
 
+// ---- cameras (native/camera: the phone's cameras as V4L2 devices for
+// Chromium, named "Back camera", "Front camera", "Back camera 2"). Chromium can't tell
+// which way a Linux camera faces, so a page asking for facingMode got the
+// first camera (the back one) or, asking for an exact one, nothing. Here
+// facingMode is taken out of the request; once the camera is allowed (names
+// show then), the first camera facing the right way takes the first one's place
+// (no second question). Tracks and devices report facingMode as a phone's.
+try {
+  contextBridge.executeInMainWorld({ func: () => {
+    const MD = window.MediaDevices && MediaDevices.prototype;
+    if (!MD || typeof MD.getUserMedia !== 'function')
+      return;
+    const faceOf = (label) => (/^Back camera( \d+)?$/.test(label) ? 'environment' : /^Front camera( \d+)?$/.test(label) ? 'user' : '');
+    const facing = (x) => (x && x.kind && /video/.test(x.kind) && faceOf(x.label)) || '';
+    const asked = (v) => {
+      if (!v || typeof v !== 'object' || v.facingMode === undefined || v.deviceId !== undefined)
+        return null;
+      let f = v.facingMode, exact = false;
+      if (f && typeof f === 'object' && !Array.isArray(f)) {
+        exact = f.exact !== undefined;
+        f = exact ? f.exact : f.ideal;
+      }
+      if (Array.isArray(f))
+        f = f[0];
+      return f === 'user' || f === 'environment' ? { want: f, exact } : null;
+    };
+    const define = (o, name, fn) => Object.defineProperty(o, name, { configurable: true, writable: true, value: fn });
+    const gum = MD.getUserMedia;
+    define(MD, 'getUserMedia', async function getUserMedia(c) {
+      const v = c && c.video;
+      const a = asked(v);
+      if (!a)
+        return gum.call(this, c);
+      const rest = Object.assign({}, v);
+      delete rest.facingMode;
+      const s = await gum.call(this, Object.assign({}, c, { video: Object.keys(rest).length ? rest : true }));
+      const t = s.getVideoTracks()[0];
+      if (!t || !facing(t) || facing(t) === a.want)
+        return s;
+      const d = (await this.enumerateDevices()).find((x) => x.kind === 'videoinput' && faceOf(x.label) === a.want);
+      if (!d) {
+        if (!a.exact)
+          return s;
+        s.getTracks().forEach((x) => x.stop());
+        throw new OverconstrainedError('facingMode', 'No camera faces that way');
+      }
+      t.stop();
+      s.removeTrack(t);
+      const s2 = await gum.call(this, { video: Object.assign({}, rest, { deviceId: { exact: d.deviceId } }) });
+      for (const x of s2.getVideoTracks())
+        s.addTrack(x);
+      return s;
+    });
+    const T = MediaStreamTrack.prototype;
+    const settings = T.getSettings, caps = T.getCapabilities;
+    define(T, 'getSettings', function getSettings() {
+      const r = settings.call(this);
+      if (facing(this) && !r.facingMode)
+        r.facingMode = facing(this);
+      return r;
+    });
+    const withFacing = (orig) => function getCapabilities() {
+      const r = orig.call(this);
+      if (r && facing(this) && !(r.facingMode && r.facingMode.length))
+        r.facingMode = [facing(this)];
+      return r;
+    };
+    if (typeof caps === 'function')
+      define(T, 'getCapabilities', withFacing(caps));
+    const I = window.InputDeviceInfo && InputDeviceInfo.prototype;
+    if (I && typeof I.getCapabilities === 'function')
+      define(I, 'getCapabilities', withFacing(I.getCapabilities));
+  } });
+} catch (e) { /* not Electron's preload */ }
+
 // ---- location (main/geo.js): Chromium has no location provider on
 // Sailfish, so navigator.geolocation is answered from here; positions come
 // from the phone's positioning through the main process, after the site's
@@ -449,6 +525,626 @@ const kf = myoniKbdField((o) => {
 ipcRenderer.on('kbd:apply', (e, t, isPre, rs, rl) => kf.apply(String(t), !!isPre, rs | 0, rl | 0));
 ipcRenderer.on('kbd:closed', () => kf.closed());
 
+// ---- selecting text, Sailfish's way: a finger held on text selects the
+// word under it; held on, its line, then its paragraph, then all of the
+// page (in a text field: the word, the line (a one-line field: all of it),
+// the paragraph, all). Letting go copies the selection: the bar then says
+// "Copied to clipboard" and offers Call (a phone number), Share, Search and
+// Clear, as Sailfish Browser does (main/index.js page:copy). A move past
+// the slop before the word comes is a scroll or a swipe: nothing selected.
+// The tap that would follow the hold (a link under the finger) is eaten.
+// The selection's ends get Sailfish Browser's handles (the theme's
+// icon-m-textselection-start/end, beside the ends, level with the text);
+// dragging one moves that end, with Silica's zoom: the page grows 2x around
+// the finger, the end sits above it (TextBase.qml: _contentScale, the
+// origin a little below the text, following the finger sideways and
+// stepping a line at a time past the window's top or bottom). Let go, the
+// new selection is copied.
+// Chromium's own touch selection stays out: its long press (500 ms on
+// Linux) would select the word itself, with its handles (tiny at Myoni's
+// zoom) and its "Copy ..." bubble, which then followed Myoni's selection.
+// A selectstart cancelled while a finger is down stops that (Blink leaves
+// the selection alone then); Myoni's own selections (Selection API,
+// setSelectionRange) don't fire selectstart. Taps still place the caret:
+// their mousedown comes after the finger is up.
+const SEL_MS = [550, 1300, 2050, 2800];
+const SEL_SLOP = 8;   // CSS px
+// field: the text field of this hold; selField: that of the copied selection
+const hold = { id: null, x: 0, y: 0, stage: 0, timers: [], at: null, field: null, selField: null, eat: 0, copied: '', shown: false };
+let fingers = 0;
+addEventListener('selectstart', (e) => {
+  if (fingers > 0)
+    e.preventDefault();
+}, true);
+function holdStop() {
+  for (const t of hold.timers)
+    clearTimeout(t);
+  hold.timers = [];
+}
+function textField(el) {
+  const f = el && el.closest ? el.closest('input, textarea') : null;
+  if (!f || f.disabled)
+    return null;
+  // (setSelectionRange works in these; email and number fields throw)
+  return f.tagName === 'TEXTAREA' || /^(text|search|url|tel)$/i.test(f.type || 'text') ? f : null;
+}
+function caretAt(x, y) {
+  if (document.caretPositionFromPoint) {
+    const p = document.caretPositionFromPoint(x, y);
+    return p && p.offsetNode ? { node: p.offsetNode, off: p.offset } : null;
+  }
+  const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
+  return r ? { node: r.startContainer, off: r.startOffset } : null;
+}
+// The finger on a character of the text (not beside it, on blank page).
+function overText(node, off, x, y) {
+  const len = node.data.length;
+  const r = document.createRange();
+  for (const [a, b] of [[off, off + 1], [off - 1, off]]) {
+    if (a < 0 || b > len)
+      continue;
+    r.setStart(node, a);
+    r.setEnd(node, b);
+    for (const q of r.getClientRects()) {
+      if (x >= q.left - 6 && x <= q.right + 6 && y >= q.top - 6 && y <= q.bottom + 6)
+        return true;
+    }
+  }
+  return false;
+}
+function unselectable(node) {
+  const el = node.parentElement;
+  if (!el)
+    return true;
+  const cs = getComputedStyle(el);
+  return (cs.userSelect || cs.webkitUserSelect) === 'none';
+}
+// [start, end) of the word at off in text: on a space, the word before it.
+function wordAround(text, off) {
+  let prev = null;
+  for (const g of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)) {
+    const end = g.index + g.segment.length;
+    if (off < end || end === text.length) {
+      if (g.isWordLike || /\S/.test(g.segment))
+        return [g.index, end];
+      return prev ? [prev.index, prev.index + prev.segment.length] : [off, off];
+    }
+    if (g.isWordLike)
+      prev = g;
+  }
+  return [off, off];
+}
+function fieldRange(f, stage, off) {
+  const v = f.value || '', multi = f.tagName === 'TEXTAREA';
+  off = Math.max(0, Math.min(off, v.length));
+  if (stage === 1)
+    return wordAround(v, off);
+  if (stage === 2 && multi) {
+    const a = v.lastIndexOf('\n', off - 1) + 1, b = v.indexOf('\n', off);
+    return [a, b < 0 ? v.length : b];
+  }
+  if (stage === 3 && multi) {
+    const gap = [...v.slice(0, off).matchAll(/\n\s*\n/g)].pop();
+    const m = /\n\s*\n/.exec(v.slice(off));
+    return [gap ? gap.index + gap[0].length : 0, m ? off + m.index : v.length];
+  }
+  return [0, v.length];
+}
+function selectStage(n) {
+  const a = hold.at;
+  if (hold.field) {
+    const f = hold.field;
+    const [s, e] = fieldRange(f, n, a.off);
+    if (e <= s)
+      return false;
+    try {
+      if (document.activeElement !== f)
+        f.focus({ preventScroll: true });
+      f.setSelectionRange(s, e);
+    } catch (err) {
+      return false;
+    }
+    return true;
+  }
+  const sel = getSelection();
+  if (n === 1) {
+    const [s, e] = wordAround(a.node.data, a.off);
+    if (e <= s)
+      return false;
+    const r = document.createRange();
+    r.setStart(a.node, s);
+    r.setEnd(a.node, e);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  } else if (n === 4) {
+    sel.selectAllChildren(document.body || document.documentElement);
+  } else {
+    const unit = n === 2 ? 'lineboundary' : 'paragraphboundary';
+    sel.collapse(a.node, a.off);
+    sel.modify('move', 'backward', unit);
+    sel.modify('extend', 'forward', unit);
+  }
+  return !sel.isCollapsed;
+}
+function holdStage(n) {
+  if (hold.id === null)
+    return;
+  if (n === 1) {
+    const c = caretAt(hold.x, hold.y);
+    if (hold.field) {
+      hold.at = { off: c && c.node === hold.field ? c.off : (hold.field.selectionStart | 0) };
+    } else if (c && c.node.nodeType === 3 && overText(c.node, c.off, hold.x, hold.y) && !unselectable(c.node)) {
+      hold.at = c;
+    } else {
+      holdStop();
+      return;
+    }
+  }
+  if (hold.at && selectStage(n)) {
+    hold.stage = n;
+    handlesFor(hold.field);
+  } else if (n === 1) {
+    holdStop();
+  }
+}
+function selText(f) {
+  if (f && document.activeElement === f)
+    return (f.value || '').slice(f.selectionStart | 0, f.selectionEnd | 0);
+  return String(getSelection() || '');
+}
+function selCopy(f) {
+  const text = selText(f);
+  if (!text.trim())
+    return;
+  hold.selField = f;
+  hold.copied = text;
+  hold.shown = true;
+  ipcRenderer.send('page:copy', { text: text.slice(0, 200000) });
+}
+// a touch on the handles is theirs (sh: the handles' host, retargeted)
+const onHandles = (e) => !!sh.host && e.target === sh.host;
+addEventListener('touchstart', (e) => {
+  fingers = e.touches.length;
+  holdStop();
+  if (e.touches.length !== 1 || onHandles(e)) {
+    hold.id = null;
+    return;
+  }
+  const t = e.touches[0];
+  hold.id = t.identifier;
+  hold.x = t.clientX;
+  hold.y = t.clientY;
+  hold.stage = 0;
+  hold.at = null;
+  hold.field = textField(e.target);
+  SEL_MS.forEach((ms, i) => hold.timers.push(setTimeout(() => holdStage(i + 1), ms)));
+}, { capture: true, passive: true });
+addEventListener('touchmove', (e) => {
+  if (hold.id === null || !hold.timers.length)
+    return;
+  const t = [...e.touches].find((x) => x.identifier === hold.id);
+  if (t && Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > SEL_SLOP)
+    holdStop();   // a scroll; or, once selecting, no further stages
+}, { capture: true, passive: true });
+function holdEnd(e) {
+  fingers = e.touches.length;
+  holdStop();
+  if (hold.id === null)
+    return;
+  hold.id = null;
+  if (e.type !== 'touchend')
+    return;
+  if (hold.stage) {
+    hold.eat = Date.now();
+    selCopy(hold.field);
+  }
+  hold.stage = 0;
+}
+addEventListener('touchend', holdEnd, { capture: true, passive: true });
+addEventListener('touchcancel', holdEnd, { capture: true, passive: true });
+// (its mousedown too: that would put the caret there, the selection gone)
+for (const type of ['mousedown', 'mouseup', 'click']) {
+  addEventListener(type, (e) => {
+    if (Date.now() - hold.eat < 700) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+}
+document.addEventListener('selectionchange', () => {
+  if (!selText(sh.field) && !sh.drag) {
+    handlesOff();
+    if (hold.shown) {
+      hold.shown = false;
+      ipcRenderer.send('page:sel-gone');
+    }
+  } else if (sh.host) {
+    handlesPlace();
+  }
+});
+ipcRenderer.on('page:sel-clear', () => {
+  hold.shown = false;
+  const f = hold.selField;
+  if (f && document.activeElement === f) {
+    try { f.setSelectionRange(f.selectionEnd, f.selectionEnd); } catch (err) { /* gone */ }
+  }
+  getSelection().removeAllRanges();
+  handlesOff();
+});
+
+// The handles: a closed shadow root on the page's <html>, placed in the
+// page's own coordinates (so they scroll, and zoom, with it).
+const sh = { host: null, root: null, h: [null, null], field: null, ends: null, drag: null, zoom: null, raf: 0, off: 0 };
+const ZOOM = 2;
+// CSS px per Silica unit at this page's zoom (pcfg.ratio: the theme's pixel
+// ratio; Chromium's devicePixelRatio is the page zoom here), times the pinch
+const selUnit = () => (pcfg.ratio || 1.25) / (devicePixelRatio || 1) / ((window.visualViewport && visualViewport.scale) || 1);
+let handleImgs = null;
+function handleImages() {
+  if (handleImgs)
+    return handleImgs;
+  handleImgs = [null, null];
+  ['icon-m-textselection-start', 'icon-m-textselection-end'].forEach((name, i) => {
+    let png = null;
+    try { png = ipcRenderer.sendSync('page:image', name); } catch (e) { /* none */ }
+    if (!png)
+      return;
+    // decoded here, drawn on a canvas: a page's CSP may refuse data: images
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    handleImgs[i] = createImageBitmap(new Blob([bytes], { type: 'image/png' })).catch(() => null);
+  });
+  return handleImgs;
+}
+function handlesHost() {
+  if (sh.host && sh.host.isConnected)
+    return true;
+  const de = document.documentElement;
+  if (!de)
+    return false;
+  const host = document.createElement('myoni-selection');
+  host.style.cssText = 'all:initial!important;display:block!important;position:absolute!important;left:0!important;top:0!important;' +
+    'width:0!important;height:0!important;overflow:visible!important;z-index:2147483647!important;pointer-events:none!important';
+  const root = host.attachShadow({ mode: 'closed' });
+  const st = document.createElement('style');
+  st.textContent = '.h{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;opacity:0;transition:opacity .2s}' +
+    '.on .h{opacity:1}.drag .h{pointer-events:none}' +
+    '.h canvas{display:block;width:100%;height:100%}' +
+    // without the theme (a PC): the teardrop drawn
+    '.h.css{background:linear-gradient(to bottom left,#05c0e4,#1d9bff);border-radius:50% 0 50% 50%}' +
+    '.h.css.e{background:linear-gradient(to bottom right,#06c0e4,#1d9bff);border-radius:0 50% 50% 50%}' +
+    '.m{position:absolute;left:0;top:0;visibility:hidden;white-space:pre;overflow:hidden}';
+  const box = document.createElement('div');
+  root.append(st, box);
+  const imgs = handleImages();
+  for (let i = 0; i < 2; i++) {
+    const d = document.createElement('div');
+    d.className = i ? 'h e css' : 'h css';
+    if (imgs[i]) {
+      imgs[i].then((bm) => {
+        if (!bm)
+          return;
+        const c = document.createElement('canvas');
+        c.width = bm.width;
+        c.height = bm.height;
+        c.getContext('2d').drawImage(bm, 0, 0);
+        d.classList.remove('css');
+        d.appendChild(c);
+      });
+    }
+    d.addEventListener('touchstart', (e) => grabStart(e, i), { passive: false });
+    d.addEventListener('touchmove', grabMove, { passive: false });
+    d.addEventListener('touchend', grabEnd, { passive: false });
+    d.addEventListener('touchcancel', grabEnd, { passive: false });
+    box.appendChild(d);
+    sh.h[i] = d;
+  }
+  sh.box = box;
+  de.appendChild(host);
+  sh.host = host;
+  sh.root = root;
+  return true;
+}
+function handlesFor(field) {
+  sh.field = field || null;
+  clearTimeout(sh.off);
+  if (!handlesHost())
+    return;
+  handlesPlace();
+  requestAnimationFrame(() => sh.box && sh.box.classList.add('on'));
+}
+function handlesOff() {
+  if (!sh.host || sh.drag)
+    return;
+  sh.box.classList.remove('on');
+  sh.field = null;
+  sh.ends = null;
+  clearTimeout(sh.off);
+  sh.off = setTimeout(() => {
+    if (sh.host && !sh.box.classList.contains('on')) {
+      sh.host.remove();
+      sh.host = null;
+    }
+  }, 250);
+}
+
+// The zoom while a handle moves (see the top): <html> scaled about the
+// origin o (viewport px, as before the zoom). A point p of the page then
+// shows at o + ZOOM * (p - o).
+function zoomSet(o) {
+  const de = document.documentElement;
+  if (!sh.zoom) {
+    const keep = {};
+    for (const p of ['transform', 'transform-origin', 'transition'])
+      keep[p] = [de.style.getPropertyValue(p), de.style.getPropertyPriority(p)];
+    const r = de.getBoundingClientRect();
+    sh.zoom = { keep, dx: r.left, dy: r.top, o: null, at: performance.now(), step: 0 };
+    de.style.setProperty('transition', 'transform 0.1s', 'important');
+  }
+  sh.zoom.o = o;
+  de.style.setProperty('transform-origin', `${o.x - sh.zoom.dx}px ${o.y - sh.zoom.dy}px`, 'important');
+  de.style.setProperty('transform', `scale(${ZOOM})`, 'important');
+}
+function zoomOff() {
+  const z = sh.zoom;
+  if (!z)
+    return;
+  sh.zoom = null;
+  const de = document.documentElement;
+  de.style.setProperty('transform', 'scale(1)', 'important');
+  setTimeout(() => {
+    if (sh.zoom)
+      return;
+    for (const p of Object.keys(z.keep))
+      de.style.setProperty(p, z.keep[p][0], z.keep[p][1]);
+    handlesPlace();
+  }, 120);
+}
+// viewport px as shown -> as before the zoom, and back
+const unzoom = (x, y) => (sh.zoom ? { x: sh.zoom.o.x + (x - sh.zoom.o.x) / ZOOM, y: sh.zoom.o.y + (y - sh.zoom.o.y) / ZOOM } : { x, y });
+const rezoom = (x, y) => (sh.zoom ? { x: sh.zoom.o.x + (x - sh.zoom.o.x) * ZOOM, y: sh.zoom.o.y + (y - sh.zoom.o.y) * ZOOM } : { x, y });
+
+// The selection's two ends as shown: [{x, top, h}, {x, top, h}] in viewport
+// px, or null. Page text: the first and the last selected character's box.
+function edgeChar(r, first) {
+  const w = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+  let n = first ? r.startContainer : r.endContainer, off = first ? r.startOffset : r.endOffset;
+  if (n.nodeType !== 3 || (first ? off >= n.data.length : off <= 0)) {
+    if (n.nodeType === 3) {
+      w.currentNode = n;
+    } else if (first) {
+      const c = n.childNodes[off];
+      if (c && c.nodeType === 3 && c.data.length) {
+        w.currentNode = c;
+        return [c, 0];
+      }
+      w.currentNode = c || n;
+      if (!c) {   // after n's last child: the next node after n
+        let x = n;
+        while (x && !x.nextSibling)
+          x = x.parentNode;
+        if (!x)
+          return null;
+        w.currentNode = x.nextSibling;
+        if (x.nextSibling.nodeType === 3 && x.nextSibling.data.length)
+          return [x.nextSibling, 0];
+      }
+    } else {
+      const c = n.childNodes[off];
+      if (c) {
+        w.currentNode = c;
+      } else {
+        // the last text inside n ends the selection (n's own deepest last)
+        w.currentNode = n;
+        const last = w.lastChild();
+        if (last && last.data.trim().length)
+          return [last, last.data.trimEnd().length];
+        w.currentNode = last || n;
+      }
+    }
+    for (let i = 0; i < 400; i++) {
+      const t = first ? w.nextNode() : w.previousNode();
+      if (!t)
+        return null;
+      if (!r.intersectsNode(t))
+        return null;
+      if (t.data.trim().length)
+        return first ? [t, t.data.search(/\S/)] : [t, t.data.trimEnd().length];
+    }
+    return null;
+  }
+  return [n, off];
+}
+function charBox(n, off, first) {
+  const q = document.createRange();
+  const len = n.data.length;
+  const a = first ? off : Math.max(0, off - 1);
+  q.setStart(n, Math.min(a, len));
+  q.setEnd(n, Math.min(a + 1, len));
+  const rs = [...q.getClientRects()].filter((b) => b.height > 0);
+  return rs.length ? rs[first ? 0 : rs.length - 1] : null;
+}
+// A text field's position pos as shown: measured on a copy of the field's
+// text in the handles' root, laid out as the field lays it out.
+function fieldBox(f, pos) {
+  const cs = getComputedStyle(f), multi = f.tagName === 'TEXTAREA';
+  const m = document.createElement('div');
+  m.className = 'm';
+  for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'letterSpacing',
+    'wordSpacing', 'textTransform', 'textIndent', 'tabSize', 'lineHeight', 'direction'])
+    m.style[p] = cs[p];
+  const pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;
+  const bl = parseFloat(cs.borderLeftWidth) || 0, bt = parseFloat(cs.borderTopWidth) || 0;
+  const pt = parseFloat(cs.paddingTop) || 0;
+  const cw = f.clientWidth - pl - pr;
+  if (multi) {
+    m.style.whiteSpace = 'pre-wrap';
+    m.style.overflowWrap = 'break-word';
+    m.style.width = cw + 'px';
+  }
+  const v = f.value || '';
+  m.textContent = v.slice(0, pos);
+  const mark = document.createElement('span');
+  mark.textContent = v.slice(pos, pos + 1).replace(/\n/, '') || '​';
+  m.appendChild(mark);
+  sh.root.appendChild(m);
+  // layout sizes (offset*): not scaled by the zoom
+  const x0 = mark.offsetLeft, y0 = mark.offsetTop, h = mark.offsetHeight;
+  let full = 0;
+  if (!multi) {
+    mark.textContent = '';
+    m.textContent = v;
+    full = m.offsetWidth;
+  }
+  m.remove();
+  const fr = f.getBoundingClientRect();
+  const o = unzoom(fr.left, fr.top);
+  let x = o.x + bl + pl + x0 - f.scrollLeft;
+  if (!multi && full < cw && /center|right|end/.test(cs.textAlign))
+    x += cs.textAlign === 'center' ? (cw - full) / 2 : cw - full;
+  const top = multi ? o.y + bt + pt + y0 - f.scrollTop : o.y + (f.offsetHeight - h) / 2;
+  const a = rezoom(x, top);
+  return { x: a.x, top: a.y, h: h * (sh.zoom ? ZOOM : 1) };
+}
+function selEnds() {
+  const f = sh.field;
+  if (f) {
+    if (!f.isConnected || document.activeElement !== f || f.selectionStart === f.selectionEnd)
+      return null;
+    return [fieldBox(f, f.selectionStart), fieldBox(f, f.selectionEnd)];
+  }
+  const sel = getSelection();
+  if (!sel.rangeCount || sel.isCollapsed)
+    return null;
+  const r = sel.getRangeAt(0);
+  const a = edgeChar(r, true), b = edgeChar(r, false);
+  const ba = a && charBox(a[0], a[1], true), bb = b && charBox(b[0], b[1], false);
+  if (!ba || !bb)
+    return null;
+  return [{ x: ba.left, top: ba.top, h: ba.height }, { x: bb.right, top: bb.top, h: bb.height }];
+}
+// Place the handles: the start's point at the selection's start, the end's
+// at its end, each centred on its line; their size 48 units
+// (Theme.iconSizeSmallPlus), as shown (so twice that in the zoom).
+function handlesPlace() {
+  if (!sh.host || sh.raf)
+    return;
+  sh.raf = requestAnimationFrame(() => {
+    sh.raf = 0;
+    if (!sh.host)
+      return;
+    const ends = selEnds();
+    sh.ends = ends;
+    const s = 48 * selUnit();
+    for (let i = 0; i < 2; i++) {
+      const d = sh.h[i];
+      if (!ends) {
+        d.style.display = 'none';
+        continue;
+      }
+      // the end as before the zoom, in the page's coordinates
+      const e = ends[i], p = unzoom(e.x, e.top), hh = sh.zoom ? e.h / ZOOM : e.h;
+      const left = (i ? p.x : p.x - s) + scrollX - (sh.zoom ? sh.zoom.dx + scrollX : 0);
+      const top = p.y + hh / 2 - s / 2 + scrollY - (sh.zoom ? sh.zoom.dy + scrollY : 0);
+      d.style.display = '';
+      d.style.width = d.style.height = s + 'px';
+      d.style.transform = `translate(${left}px, ${top}px)`;
+    }
+  });
+}
+addEventListener('scroll', () => handlesPlace(), { capture: true, passive: true });
+addEventListener('resize', () => handlesPlace());
+if (window.visualViewport)
+  visualViewport.addEventListener('resize', () => handlesPlace());
+
+// Dragging a handle (i: 0 the start, 1 the end).
+function grabStart(e, i) {
+  e.preventDefault();
+  e.stopPropagation();
+  const t = e.changedTouches[0], ends = selEnds();
+  if (!t || !ends || sh.drag)
+    return;
+  const f = sh.field;
+  let fixed;
+  if (f) {
+    fixed = i ? f.selectionStart : f.selectionEnd;
+  } else {
+    const r = getSelection().getRangeAt(0);
+    fixed = i ? { node: r.startContainer, off: r.startOffset } : { node: r.endContainer, off: r.endOffset };
+  }
+  const end = ends[i], h = end.h, u = selUnit();
+  const so = 40 * u, tm = 24 * u;   // Theme.itemSizeSmall / 2, Theme.paddingLarge
+  // the origin: under the line, by so (near the top: the line at tm)
+  const oy = end.top < (ZOOM - 1) * h + so + tm ? (ZOOM * end.top - tm) / (ZOOM - 1) : end.top + h + so / (ZOOM - 1);
+  sh.drag = { id: t.identifier, i, fixed, h, dx: end.x - t.clientX, dy: 0, last: 0 };
+  sh.box.classList.add('drag');
+  zoomSet({ x: t.clientX, y: oy });
+  // the end, zoomed, against the finger: kept as the finger moves
+  sh.drag.dy = end.top + h / 2 - unzoom(t.clientX, t.clientY).y;   // the finger's place as before the zoom
+  handlesPlace();
+}
+function grabMove(e) {
+  const d = sh.drag;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!d)
+    return;
+  const t = [...e.changedTouches].find((x) => x.identifier === d.id);
+  const z = sh.zoom;
+  if (!t || !z || performance.now() - z.at < 100)   // as Silica: not while it grows
+    return;
+  // sideways the zoom follows the finger: under it, what's there unzoomed
+  zoomSet({ x: t.clientX, y: z.o.y });
+  const f0 = unzoom(t.clientX, t.clientY);
+  const pre = { x: f0.x + d.dx, y: f0.y + d.dy };
+  const at = rezoom(pre.x, pre.y);
+  const f = sh.field;
+  if (f) {
+    const fr = f.getBoundingClientRect();
+    const c = caretAt(Math.max(fr.left + 1, Math.min(fr.right - 1, at.x)), Math.max(fr.top + 1, Math.min(fr.bottom - 1, at.y)));
+    if (c && c.node === f) {
+      const a = Math.min(d.fixed, c.off), b = Math.max(d.fixed, c.off);
+      if (b > a)
+        f.setSelectionRange(a, b, c.off < d.fixed ? 'backward' : 'forward');
+    }
+  } else {
+    const c = caretAt(at.x, at.y);
+    if (c && !(sh.host && sh.host.contains(c.node)) && !(c.node === d.fixed.node && c.off === d.fixed.off)) {
+      try {
+        getSelection().setBaseAndExtent(d.fixed.node, d.fixed.off, c.node, c.off);
+      } catch (err) { /* not a place for a caret */ }
+    }
+  }
+  // past the window's top or bottom: a line further, every 80 ms
+  const now = performance.now();
+  if (now - d.last > 80) {
+    const shown = rezoom(0, pre.y).y;
+    const step = d.h * ZOOM / (ZOOM - 1);
+    if (shown < 24 * selUnit()) {
+      zoomSet({ x: t.clientX, y: z.o.y - step });
+      d.last = now;
+    } else if (shown + d.h * ZOOM > innerHeight - 12 * selUnit()) {
+      zoomSet({ x: t.clientX, y: z.o.y + step });
+      d.last = now;
+    }
+  }
+  handlesPlace();
+}
+function grabEnd(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const d = sh.drag;
+  if (!d || ![...e.changedTouches].some((x) => x.identifier === d.id))
+    return;
+  sh.drag = null;
+  sh.box.classList.remove('drag');
+  zoomOff();
+  fingers = e.touches.length;
+  if (selText(sh.field))
+    selCopy(sh.field);
+  else
+    handlesOff();
+}
+
 // ---- turning a fullscreen video's picture, to watch it sideways while the
 // phone's orientation lock stays on. Myoni's button for it is drawn by the
 // bar's view, shrunk to a disc over the page (main/index.js): a page can't
@@ -457,9 +1153,42 @@ ipcRenderer.on('kbd:closed', () => kf.closed());
 // the one with a fullscreen video turns its picture. Only the picture
 // turns, through the video's own rotate/scale/translate properties
 // (Chromium's fullscreen style pins `transform` on the fullscreen element,
-// not these). The site's controls stay as they are and work as before.
+// not these). The site's controls can't turn with it: Chromium pins the
+// fullscreen element to the window's (portrait) size, above any page or
+// user style. So while turned they're hidden (inline styles: no page CSP
+// stops those) and Myoni's own controls, turned, cover the page (the bar's
+// view, ui/bar.js): this frame tells them the video's state (page:vstate)
+// and takes their play, pause, seek and leave (page:vctl).
 // Touches in fullscreen bring the button back (page:fs-touch).
-const turn = { angle: 0, v: null, ro: null, touched: 0 };
+const turn = { angle: 0, v: null, ro: null, touched: 0, hidden: [] };
+const VEVENTS = ['play', 'pause', 'timeupdate', 'durationchange', 'seeked', 'ended', 'loadedmetadata'];
+function vstateSend() {
+  const v = turn.v;
+  if (v && turn.angle)
+    ipcRenderer.send('page:vstate', { paused: v.paused || v.ended, t: v.currentTime || 0, d: v.duration });
+}
+// The site's controls: everything in the fullscreen element beside the
+// video's line of ancestors, hidden while turned; put back as they were.
+function turnHide(on) {
+  for (const [e, val, pri] of turn.hidden) {
+    if (val)
+      e.style.setProperty('visibility', val, pri);
+    else
+      e.style.removeProperty('visibility');
+  }
+  turn.hidden = [];
+  const f = document.fullscreenElement, v = turn.v;
+  if (!on || !f || !v || !f.contains(v))
+    return;
+  for (let n = v; n && n !== f; n = n.parentElement) {
+    for (const c of n.parentElement ? n.parentElement.children : []) {
+      if (c !== n) {
+        turn.hidden.push([c, c.style.getPropertyValue('visibility'), c.style.getPropertyPriority('visibility')]);
+        c.style.setProperty('visibility', 'hidden', 'important');
+      }
+    }
+  }
+}
 function turnVideo() {
   const f = document.fullscreenElement;
   if (!f)
@@ -507,6 +1236,11 @@ function turnApply() {
   v.style.setProperty('scale', k.toFixed(4), 'important');
 }
 function turnTo(v, angle) {
+  turnHide(false);
+  if (turn.v) {
+    for (const ev of VEVENTS)
+      turn.v.removeEventListener(ev, vstateSend);
+  }
   if (turn.v && turn.v !== v) {
     turnClear(turn.v);
     turn.v.removeEventListener('resize', turnApply);
@@ -519,6 +1253,12 @@ function turnTo(v, angle) {
   turn.angle = v ? angle : 0;
   if (!v)
     return;
+  if (turn.angle) {
+    turnHide(true);
+    for (const ev of VEVENTS)
+      v.addEventListener(ev, vstateSend);
+    vstateSend();
+  }
   // the site resizing its video, or a new one with another shape
   turn.ro = new ResizeObserver(() => turnApply());
   turn.ro.observe(v);
@@ -529,6 +1269,22 @@ ipcRenderer.on('page:turn', (e, angle) => {
   const v = turnVideo();
   if (v || turn.v)
     turnTo(v, [0, 90, 270].includes(angle) ? angle : 0);
+});
+ipcRenderer.on('page:vctl', (e, c) => {
+  const v = turn.v;
+  if (!c || typeof c !== 'object')
+    return;
+  if (c.op === 'exit') {
+    if (document.fullscreenElement)
+      document.exitFullscreen().catch(() => { /* already out */ });
+  } else if (v && c.op === 'toggle') {
+    if (v.paused || v.ended)
+      Promise.resolve(v.play()).catch(() => { /* the site's to allow */ });
+    else
+      v.pause();
+  } else if (v && c.op === 'seek' && Number.isFinite(+c.t) && Number.isFinite(v.duration)) {
+    v.currentTime = Math.max(0, Math.min(v.duration - 0.25, +c.t));
+  }
 });
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && turn.v)
@@ -859,6 +1615,183 @@ if (isTop) {
   }, { capture: true, passive: true });
   addEventListener('touchcancel', () => { kill('touch cancelled'); finish(); }, { capture: true, passive: true });
   addEventListener('pagehide', () => { kill('page left'); finish(); navStarted(); });
+
+  // ---- the floating bar (main/index.js, "the floating bar"): room at the
+  // page's end for the bar (a user stylesheet, before the first paint), which
+  // way the page scrolls, its top and end, when it stops, and a look at its
+  // layout (docked: the page ends above the bar). Reports only on a change:
+  // a few per gesture. The document's own scrolling only: pages that scroll
+  // inside an element of their own are docked.
+  {
+    let fl = { enabled: false, on: false, band: 0 };
+    try {
+      fl = ipcRenderer.sendSync('page:float') || fl;
+    } catch (e) { /* not Electron's preload */ }
+    let insetKey = null, insetPx = 0;
+    const inset = () => {
+      const want = fl.on && fl.band > 0 ? Math.round(fl.band / (devicePixelRatio || 1)) : 0;
+      if (want === insetPx)
+        return;
+      if (insetKey) {
+        try { webFrame.removeInsertedCSS(insetKey); } catch (e) { /* gone */ }
+        insetKey = null;
+      }
+      insetPx = want;
+      if (want) {
+        try {
+          insetKey = webFrame.insertCSS(`html::after { content: "" !important; display: block !important; ` +
+            `position: static !important; float: none !important; clear: both !important; ` +
+            `height: ${want}px !important; margin: 0 !important; padding: 0 !important; ` +
+            `pointer-events: none !important; visibility: hidden !important; }`, { cssOrigin: 'user' });
+        } catch (e) { insetPx = 0; }
+      }
+    };
+    // Pages laid out out of flow (everything absolutely placed, the body 0
+    // high: outland.no) have that room at their top instead. Then the room
+    // is an element of our own at the end of what scrolls: placed when the
+    // page is looked at, moved on whenever the page grows past it (looks,
+    // scrolling). Never taken out to measure: the page would be shorter for
+    // a moment and a reader at its end pulled up.
+    let roomEl = null, roomTop = 0;
+    const placeRoom = () => {
+      const de = document.documentElement, se = document.scrollingElement || de;
+      if (!insetPx || !de) {
+        if (roomEl) {
+          roomEl.remove();
+          roomEl = null;
+        }
+        return;
+      }
+      if (roomEl) {
+        roomGrown(se);
+        return;
+      }
+      const end = se.scrollHeight;
+      // the stylesheet's room is at the end: nothing to do
+      if (de.getBoundingClientRect().bottom + scrollY >= end - 2)
+        return;
+      roomEl = document.createElement('myoni-room');
+      roomEl.setAttribute('aria-hidden', 'true');
+      roomTop = end;
+      roomEl.style.cssText = `all: initial !important; display: block !important; position: absolute !important; ` +
+        `left: 0 !important; top: ${end}px !important; width: 1px !important; height: ${insetPx}px !important; ` +
+        `visibility: hidden !important; pointer-events: none !important;`;
+      de.append(roomEl);
+    };
+    const roomGrown = (se) => {
+      if (roomEl && se.scrollHeight > roomTop + insetPx + 1) {
+        roomTop = se.scrollHeight;
+        roomEl.style.setProperty('top', `${roomTop}px`, 'important');
+      }
+    };
+    inset();
+    // the page zoom changed (devicePixelRatio): the bar's height in CSS px too
+    addEventListener('resize', () => {
+      inset();
+      if (roomEl)
+        roomEl.style.setProperty('height', `${insetPx}px`, 'important');
+    });
+
+    // which way: down after 16 CSS px, up after 32, from the farthest point
+    // the other way; the end: the very end, the room for the bar in view
+    // (the bar is static there, in the room, under the page's last lines)
+    let anchor = scrollY, dir = '', sent = '', idleT = 0, lookT = 0, early = true;
+    const report = () => {
+      const se = document.scrollingElement || document.documentElement;
+      roomGrown(se);
+      const y = scrollY;
+      const top = y <= 8;
+      const end = y >= se.scrollHeight - innerHeight - 4;
+      if (y >= anchor) {
+        if (dir === 'down' || y - anchor >= 16) {
+          dir = 'down';
+          anchor = y;
+        }
+      } else if (dir === 'up' || anchor - y >= 32) {
+        dir = 'up';
+        anchor = y;
+      }
+      const k = `${dir}${top ? 'T' : ''}${end ? 'E' : ''}`;
+      if (k !== sent) {
+        sent = k;
+        ipcRenderer.send('page:fold', { dir, top, end });
+      }
+    };
+    addEventListener('scroll', () => {
+      if (!fl.enabled)
+        return;
+      if (fl.on)
+        report();
+      clearTimeout(idleT);
+      idleT = setTimeout(() => {
+        if (fl.on)
+          ipcRenderer.send('page:fold', { idle: true });
+        // things fixed along the bottom edge may come with scrolling
+        if (Date.now() - lookT > 3000)
+          look('scrolled');
+      }, 300);
+    }, { passive: true });
+
+    // The layout: may the document scroll (its overflow not hidden, as
+    // app-like pages that scroll inside an element of their own have it; not
+    // whether it is taller than the window yet: content still coming in
+    // would dock and undock the page on every visit), and is a control of
+    // the page's own where the bar would cover it (fixed, or sticky to the
+    // bottom; any width, as iOS Safari keeps its toolbar fixed under it:
+    // Discourse's post counter)? Hit tests across the bar's band (cheap);
+    // a control inside a fixed strip that ignores taps counts as the strip.
+    const look = (why) => {
+      lookT = Date.now();
+      if (!fl.enabled || !document.body)
+        return;
+      const de = document.documentElement;
+      let ov = getComputedStyle(de).overflowY;
+      if (ov === 'visible')
+        ov = getComputedStyle(document.body).overflowY;
+      const scrolls = !/hidden|clip/.test(ov);
+      const band = Math.max(24, Math.round((fl.band || 0) / (devicePixelRatio || 1)));
+      const fixed = new Set();
+      const seen = new Set();
+      for (const fy of [3, band / 2, band - 4]) {
+        for (let fx = 0.05; fx < 1; fx += 0.1) {
+          for (let el of document.elementsFromPoint(innerWidth * fx, innerHeight - fy)) {
+            for (; el && el !== de && el !== document.body; el = el.parentElement) {
+              if (seen.has(el))
+                break;
+              seen.add(el);
+              if (el.localName.startsWith('myoni-'))
+                break;
+              const cs = getComputedStyle(el);
+              if (cs.position !== 'fixed' && !(cs.position === 'sticky' && cs.bottom !== 'auto'))
+                continue;
+              const r = el.getBoundingClientRect();
+              if (r.width >= 24 && r.height >= 16 && r.bottom > innerHeight - band && r.top < innerHeight)
+                fixed.add(el);
+              break;
+            }
+          }
+        }
+      }
+      ipcRenderer.send('page:fold', { look: { scrolls, fixed: fixed.size, early, why } });
+      placeRoom();
+    };
+    addEventListener('touchstart', () => { early = false; }, { capture: true, passive: true });
+    document.addEventListener('DOMContentLoaded', () => look('ready'));
+    addEventListener('load', () => {
+      look('load');
+      setTimeout(() => look('load+1.5s'), 1500);
+      setTimeout(() => { look('load+5s'); early = false; }, 5000);
+    });
+    ipcRenderer.on('page:float', (e, c) => {
+      if (!c || typeof c !== 'object')
+        return;
+      fl = c;
+      inset();
+      placeRoom();
+      anchor = scrollY;
+      dir = sent = '';
+    });
+  }
 
   // ---- the scroll position after Back and Forward
   // Chromium keeps each history entry's offset and applies it while the page

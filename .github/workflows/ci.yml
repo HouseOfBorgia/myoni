@@ -53,12 +53,14 @@ jobs:
           EV=$(python3 -I -c 'import json; print(json.load(open("tools/deps.json"))["electron"]["version"])')
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/m1test.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/m1"
-      - name: The checks' pictures, when one failed
+      - name: The checks' pictures and Myoni's log, when one failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: m1test-pictures
-          path: ${{ runner.temp }}/m1/*.png
+          path: |
+            ${{ runner.temp }}/m1/*.png
+            ${{ runner.temp }}/m1/myoni.log
           retention-days: 7
 
   build:

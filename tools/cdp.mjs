@@ -41,6 +41,8 @@ export async function targets(port) {
   throw new Error('no targets');
 }
 
+const CLOSED = { message: 'DevTools connection closed (Myoni gone?)' };
+
 export function connect(wsUrl) {
   const ws = new WebSocket(wsUrl);
   let id = 0;
@@ -54,11 +56,23 @@ export function connect(wsUrl) {
       c.onEvent(d.method, d.params);
     }
   };
+  // Myoni gone (a crash, or quitting on purpose): the calls still waiting,
+  // and any later ones, answer CLOSED at once (evalIn throws on it), so a
+  // test ends with Myoni's log instead of waiting for ever.
+  let closed = false;
+  ws.onclose = () => {
+    closed = true;
+    for (const r of wait.values())
+      r({ error: CLOSED });
+    wait.clear();
+  };
   const ready = new Promise((r) => { ws.onopen = r; });
   const c = {
     ready,
     onEvent: null,  // (method, params) for protocol events
     send(method, params = {}) {
+      if (closed)
+        return Promise.resolve({ error: CLOSED });
       const i = ++id;
       ws.send(JSON.stringify({ id: i, method, params }));
       return new Promise((r) => wait.set(i, r));
@@ -92,6 +106,8 @@ export async function pinch(c, x, y, from, to) {
 
 export async function evalIn(c, expr) {
   const r = await c.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+  if (r.error === CLOSED)
+    throw new Error(CLOSED.message);
   if (r.result && r.result.exceptionDetails)
     return 'EXCEPTION ' + JSON.stringify(r.result.exceptionDetails.exception && r.result.exceptionDetails.exception.description);
   return r.result && r.result.result ? r.result.result.value : undefined;

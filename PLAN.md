@@ -240,6 +240,11 @@ doesn't expose it, so it would need our own Electron build later.
       the installed SDK's engine container (docker exec -u mersdk + sb2, not sfdk, libs
       tar'd out as in ci.yml): same 11 stand-ins, same 1108 files and requires in the
       RPM as the sfdk build; the zypper step not tried locally, its packages being in).
+      First run (6b9c2ff): build passed in 7.5 min (RPM: same 1108 root-owned files and
+      requires); test 74/75: the turned-video check read the slider's box before the
+      bar's view had grown (slow runner), now waits for it (reproduced with taskset -c
+      0-1). Once on 2 cores Myoni's Electron died after the cover checks (cause unknown,
+      no log then): cdp.mjs now fails fast on a closed connection, CI keeps myoni.log.
       Inputs pinned in tools/deps.json (Electron's zips and at-spi2-core by sha256, the
       image by digest), fetched and checked by tools/fetch.sh (no checksum file from the
       same server trusted); actions pinned by

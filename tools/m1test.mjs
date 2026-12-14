@@ -1010,7 +1010,11 @@ try {
     const playing0 = await evalIn(pageC, `!document.getElementById('v').paused`);
     await bar(`$('vplay').click(); true`);
     const paused = await waitFor(async () => (await evalIn(pageC, `document.getElementById('v').paused`)) && bar(`turnOn && vstate.paused`), 3000);
-    // a touch at the middle of the slider: half way (12 s video)
+    // a touch at the middle of the slider: half way (12 s video). The turned
+    // controls are sized by the bar's view, which grows to the window a moment
+    // after the turn (slow machines: CI), so wait for the slider to be laid out.
+    const pageInner = await evalIn(pageC, `innerHeight`);
+    const laid = await waitFor(async () => bar(`innerHeight >= ${pageInner} - 1 && $('vslider').getBoundingClientRect().height > innerHeight / 2`), 3000);
     const sr = JSON.parse(await bar(`JSON.stringify((({ x, y, width: w, height: h }) => [x + w / 2, y + h / 2])($('vslider').getBoundingClientRect()))`));
     await tap(barC, sr[0], sr[1]);
     const seeked = await waitFor(async () => Math.abs((await evalIn(pageC, `document.getElementById('v').currentTime`)) - 6) < 1, 3000);
@@ -1025,8 +1029,8 @@ try {
     await bar(`$('vexit').click(); true`);
     const left = await waitFor(async () => (await evalIn(pageC, `!document.fullscreenElement`)) && !(await bar(`document.body.classList.contains('fs')`)), 3000);
     check('a turned video: its controls turn (Myoni\'s), play/pause, seek, back upright, leave', turned && pageTurned === '90deg hidden' &&
-      playing0 && paused && seeked && back && left,
-      `turned ${turned}, page ${pageTurned}, playing ${playing0}, paused ${paused}, at ${at} s, upright ${back}, left ${left}`);
+      playing0 && paused && laid && seeked && back && left,
+      `turned ${turned}, page ${pageTurned}, playing ${playing0}, paused ${paused}, slider laid out ${laid}, at ${at} s, upright ${back}, left ${left}`);
   } else {
     console.log('skip a turned video (no ffmpeg)');
   }

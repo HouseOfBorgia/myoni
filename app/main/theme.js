@@ -38,6 +38,12 @@ const DEFAULT_COLORS = {
   highlightBackgroundColor: '#2f9be0',
   highlightDimmerColor: '#0b2a40',
   overlayBackgroundColor: '#000000',
+  // Theme.backgroundGlowColor (dconf color/backgroundGlow): the glow behind a
+  // lit GlassItem (TextSwitch, the page stack's back indicator), what shows
+  // its white light on a light ambience. Without one: none on a dark
+  // ambience, the highlight dimmer on a light one (as Silica's Slider and
+  // ProgressBar glow there)
+  backgroundGlowColor: 'transparent',
 };
 
 // The icons Myoni's UI uses (icon-m-*, icon-s-*), sent to the bar at once.
@@ -175,6 +181,8 @@ class Theme extends EventEmitter {
     const colors = {};
     for (const [k, d] of Object.entries(DEFAULT_COLORS))
       colors[k] = cssColor(given(k)) || fill[k] || d;
+    if (this.light && !cssColor(given('backgroundGlowColor')))
+      colors.backgroundGlowColor = colors.highlightDimmerColor;
     this.colors = colors;
     // Text size: the category's multiplier, or font/sizeMultiplier when set;
     // font/sizeThreshold caps every size (device px).

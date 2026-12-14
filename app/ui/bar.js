@@ -113,7 +113,7 @@ function applyTheme(t) {
   const c = t.colors || {};
   for (const [k, v] of [['--primary', c.primaryColor], ['--secondary', c.secondaryColor], ['--hl', c.highlightColor],
                         ['--hl2', c.secondaryHighlightColor], ['--hlbg', c.highlightBackgroundColor],
-                        ['--dimmer', c.highlightDimmerColor]])
+                        ['--dimmer', c.highlightDimmerColor], ['--bgglow', c.backgroundGlowColor]])
     if (typeof v === 'string' && v)
       r.setProperty(k, v);
   if (t.wallpaper)

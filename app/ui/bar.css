@@ -777,21 +777,30 @@ body.panelopen .bar, body.panelopen .backdrop { display: none; }
 /* ---- Silica's GlassItem: a TextSwitch's light and the page stack's back
    indicator, as measured on the phone (main/theme.js glass() makes them
    from the phone's grain texture: the core and the lit grain, 96 px = 64
-   units at ratio 1.5). Painted in
-   --gc (Theme.lightPrimaryColor; the highlight colour when pressed). */
+   units at ratio 1.5). As Silica colours them (TextSwitch.qml,
+   PageStackGlassIndicator.qml): a lit light in Theme.lightPrimaryColor
+   (white) with the palette's backgroundGlowColor glowing behind it (what
+   shows it on a light ambience), an unlit one in the palette's primary
+   colour (dark on a light ambience), no glow; either in the highlight
+   colour when pressed (--gc). */
 .gi {
+  position: relative;
   display: block;
   flex: none;
   width: calc(64 * var(--u));
   height: calc(64 * var(--u));
   --gc: #fff;
-  background: var(--gc);
-  mask: none center / 100% 100% no-repeat;
+  --glow: transparent;
   pointer-events: none;
 }
-.gi.on { mask-image: var(--gi-on); }
-.gi.off { mask-image: var(--gi-off); }
-.gi.back { mask-image: var(--gi-back); }
+.gi::before, .gi::after { content: ""; position: absolute; inset: 0; }
+.gi::before { background: radial-gradient(closest-side, var(--glow), color-mix(in srgb, var(--glow) 45%, transparent) 50%, transparent); }
+.gi::after { background: var(--gc); mask: none center / 100% 100% no-repeat; }
+.gi.on, .gi.back { --glow: var(--bgglow, transparent); }
+.gi.off { --gc: var(--primary); }
+.gi.on::after { mask-image: var(--gi-on); }
+.gi.off::after { mask-image: var(--gi-off); }
+.gi.back::after { mask-image: var(--gi-back); }
 .backdot:active .gi, .tswitch:active .gi { --gc: var(--hl); }
 /* a switch that can't be used now (Silica: enabled false) */
 .tswitch.dis { opacity: 0.4; pointer-events: none; }

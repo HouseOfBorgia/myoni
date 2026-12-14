@@ -1758,12 +1758,26 @@ if (isTop) {
     // the other way; the end: the very end, the room for the bar in view
     // (the bar is static there, in the room, under the page's last lines)
     let anchor = scrollY, dir = '', sent = '', idleT = 0, lookT = 0, early = true;
+    // The page's height, read near its end or twice a second only: reading it
+    // lays out a page that changes while it scrolls (Reddit's feed) on every
+    // scroll event otherwise.
+    let shKnown = 0, shAt = 0;
+    const pageH = (se, y) => {
+      const now = performance.now();
+      if (now - shAt > 500 || y + 2 * innerHeight >= shKnown) {
+        shKnown = se.scrollHeight;
+        shAt = now;
+      }
+      return shKnown;
+    };
     const report = () => {
       const se = document.scrollingElement || document.documentElement;
-      roomGrown(se);
       const y = scrollY;
+      const sh = pageH(se, y);
+      if (roomEl && sh > roomTop + insetPx + 1)
+        roomGrown(se);
       const top = y <= 8;
-      const end = y >= se.scrollHeight - innerHeight - 4;
+      const end = y >= sh - innerHeight - 4;
       if (y >= anchor) {
         if (dir === 'down' || y - anchor >= 16) {
           dir = 'down';
@@ -1818,19 +1832,37 @@ if (isTop) {
       // the page, small ones are lifted above the bar
       const found = new Map();
       const owner = new Map();
-      // what is at a point, inside open shadow roots too (a chat widget's)
-      const hitsAt = (root, x, y, out, depth) => {
+      // What is at a point, inside open shadow roots too, but only those
+      // whose host isn't there itself: a chat widget's host is often 0 high,
+      // its bubble fixed inside (outland.no). A host whose own box is there
+      // (Reddit's components, nested many deep) is what was hit; searching
+      // every root in the stack again from each root (the first version)
+      // made thousands of hit tests per look on Reddit: seconds of frozen
+      // page on the phone. Each root once per point, its own elements only,
+      // and a cap per look.
+      let tests = 0;
+      const hitsAt = (root, x, y, out, depth, seen) => {
+        if (++tests > 120)
+          return out;
         for (const h of root.elementsFromPoint(x, y)) {
-          if (h.shadowRoot && depth < 4)
-            hitsAt(h.shadowRoot, x, y, out, depth + 1);
+          if (root !== document && h.getRootNode() !== root)
+            continue;
           out.push(h);
+          const sr = h.shadowRoot;
+          if (!sr || depth >= 4 || seen.has(sr))
+            continue;
+          const r = h.getBoundingClientRect();
+          if (x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+            continue;
+          seen.add(sr);
+          hitsAt(sr, x, y, out, depth + 1, seen);
         }
         return out;
       };
       const parent = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
       for (const fy of [3, band / 2, band - 4]) {
         for (let fx = 0.05; fx < 1; fx += 0.1) {
-          for (const hit of hitsAt(document, innerWidth * fx, innerHeight - fy, [], 0)) {
+          for (const hit of hitsAt(document, innerWidth * fx, innerHeight - fy, [], 0, new Set())) {
             if (hit.localName.startsWith('myoni-'))
               continue;
             let box = owner.get(hit);

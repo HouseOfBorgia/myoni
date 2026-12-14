@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // theme.js -- Sailfish's look for Myoni's own UI, read the way Silica reads
 // it: the ambience colours (dconf /desktop/jolla/theme/color/<name>, e.g.
 // color/highlight for Theme.highlightColor; the colours an ambience leaves
@@ -39,6 +41,8 @@ const DEFAULT_COLORS = {
 };
 
 // The icons Myoni's UI uses (icon-m-*, icon-s-*), sent to the bar at once.
+// GlassItem's measured core and grain per Silica unit from the centre (glass())
+const GLASS_FITS = {"on": [[1, 0.986, 0.963, 0.912, 0.857, 0.793, 0.719, 0.636, 0.558, 0.479, 0.415, 0.35, 0.295, 0.249, 0.217, 0.184, 0.166, 0.143, 0.124, 0.111, 0.092, 0.078, 0.065, 0.06, 0.051, 0.041, 0.032, 0.028, 0.023, 0.018, 0.014, 0.014, 0.014], [6.667, 6.667, 6.667, 6.667, 6.667, 0.791, 0.699, 0.699, 0.699, 0.699, 0.683, 0.545, 0.545, 0.514, 0.514, 0.499, 0.392, 0.392, 0.361, 0.284, 0.284, 0.246, 0.223, 0.176, 0.153, 0.13, 0.13, 0.092, 0.084, 0.084, 0.058, 0.054, 0.038]], "off": [[0.304, 0.3, 0.28, 0.251, 0.217, 0.179, 0.145, 0.111, 0.082, 0.058, 0.043, 0.029, 0.019, 0.014, 0.014, 0.01, 0.01, 0.005, 0.005, 0.005, 0.005, 0.005, 0.005], [0.415, 0.415, 0.415, 0.415, 0.415, 0.415, 0.415, 0.415, 0.367, 0.367, 0.286, 0.19, 0.174, 0.109, 0.077, 0.046, 0.029, 0.029, 0.029, 0.013, 0.006, 0.001, 0.001]], "back": [[1, 0.991, 0.982, 0.959, 0.905, 0.869, 0.819, 0.76, 0.697, 0.643, 0.579, 0.516, 0.462, 0.412, 0.357, 0.308, 0.271, 0.235, 0.204, 0.176, 0.149, 0.136, 0.118, 0.104, 0.095, 0.081, 0.072, 0.063, 0.054, 0.045, 0.041, 0.032, 0.032], [6.667, 6.667, 6.667, 6.667, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051]]};
 const UI_ICONS = [
   'icon-m-back', 'icon-m-forward', 'icon-m-refresh', 'icon-m-reset', 'icon-m-tabs', 'icon-m-browser-permissions',
   'icon-m-menu', 'icon-m-favorite', 'icon-m-favorite-selected', 'icon-m-search-on-page',
@@ -326,6 +330,55 @@ class Theme extends EventEmitter {
     return this.tex;
   }
 
+  // Silica's GlassItem lights, as masks for the bar (bar.css .gi): a
+  // TextSwitch on and off, the page stack's back indicator. Made here from
+  // the phone's own grain texture (Jolla's theme, not shipped with Myoni):
+  // a smooth core plus the lit grain, alpha = min(1, core(d) + grain(d) *
+  // texel), d in Silica units from the centre; 96 px = 64 units at ratio
+  // 1.5. The core and grain curves were measured on the phone (Jolla Phone
+  // 2026, Settings > Location, 2026-12-13: per ring of 1 unit around each
+  // light's centre, core = the 25th percentile, grain from the texture's
+  // levels less the background's own; 6.667 = saturated). Without the
+  // texture (a PC), the core alone.
+  glass() {
+    if (this.lights !== undefined)
+      return this.lights;
+    this.lights = null;
+    let tex = null, tw = 16, th = 16;
+    const dirs = [this.iconDir && path.join(this.iconDir, '..', 'icons'), path.join(SILICA, 'icons')];
+    for (const d of dirs.filter(Boolean)) {
+      const img = nativeImage.createFromPath(path.join(d, 'graphic-shader-texture.png'));
+      if (!img.isEmpty()) {
+        ({ width: tw, height: th } = img.getSize());
+        tex = img.toBitmap();
+        break;
+      }
+    }
+    const texel = (x, y) => (tex ? tex[(((y % th) + th) % th * tw + (((x % tw) + tw) % tw)) * 4 + 3] / 255 : 0);
+    const at = (arr, u) => {
+      const n = arr.length - 1;
+      if (u >= n)
+        return arr[n] * Math.max(0, 1 - (u - n) / 2);
+      const i = Math.floor(u), f = u - i;
+      return arr[i] * (1 - f) + arr[i + 1] * f;
+    };
+    const R = 48;
+    const out = {};
+    for (const [name, [core, grain]] of Object.entries(GLASS_FITS)) {
+      const px = Buffer.alloc(4 * 2 * R * 2 * R);
+      for (let y = 0; y < 2 * R; y++) {
+        for (let x = 0; x < 2 * R; x++) {
+          const d = Math.hypot(x + 0.5 - R, y + 0.5 - R) / 1.5;
+          const a = Math.round(255 * Math.min(1, at(core, d) + at(grain, d) * texel(x - R, y - R)));
+          px.fill(a, (y * 2 * R + x) * 4, (y * 2 * R + x) * 4 + 4);   // white, premultiplied
+        }
+      }
+      out[name] = nativeImage.createFromBitmap(px, { width: 2 * R, height: 2 * R }).toDataURL();
+    }
+    this.lights = out;
+    return out;
+  }
+
   // CSS px per Silica unit (Silica's sizes are given at pixel ratio 1).
   // Without a known ratio: half a CSS px, the scale Myoni's UI had.
   unit() {
@@ -362,7 +415,7 @@ class Theme extends EventEmitter {
         icons[n] = u;
     }
     return { colors: this.colors, light: this.light, unit: this.unit(), dev: 1 / this.zoom, icons, fonts: this.fonts(),
-             wallpaper: this.wallpaper(), texture: this.texture(), textureSize: this.texW || 16,
+             wallpaper: this.wallpaper(), texture: this.texture(), textureSize: this.texW || 16, glass: this.glass(),
              cutoutTop: this.cutoutTop || 0 };
   }
 }

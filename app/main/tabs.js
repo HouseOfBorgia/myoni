@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // tabs.js -- tabs: one sandboxed WebContentsView per tab.
 //
 // The manager owns the tab list and which tab is shown; index.js puts the

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // perms.js -- what web pages may use. Camera, microphone, location and
 // notifications are asked once per site (origin) in the bar's prompt and the
 // answer kept in the store; private tabs keep answers in memory only. A page

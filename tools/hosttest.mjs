@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // hosttest.mjs -- drive Myoni on the PC (x64 Electron, headless display)
 // through the DevTools protocol and save screenshots of each step.
 //

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // kbdfield.js -- the page half of the Sailfish keyboard bridge.
 //
 // Lipstick gives Chromium's window no on-screen keyboard, so Myoni watches

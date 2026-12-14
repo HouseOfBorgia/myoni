@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* gtkhide.c -- LD_PRELOAD for the Electron probe: hide GTK from Chromium.
  *
  * Electron 45 links GTK 3 directly (menus, dialogs, tray), so the bundle

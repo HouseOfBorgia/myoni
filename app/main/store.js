@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // store.js -- Myoni's own data, in one SQLite file (<userData>/myoni.db,
 // node:sqlite): history, bookmarks, per-site permissions, downloads and
 // settings. Private tabs write nothing here.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // sfos.h -- sfoshelper's smaller Sailfish jobs (sfos.cpp):
 //   - cover buttons: the D-Bus service lipstick calls when a button under
 //     Myoni's cover is tapped (Silica's scheme: a service

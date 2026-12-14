@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // xfer.cpp -- see xfer.h. Written from the public org.nemo.transferengine
 // D-Bus interface (TransferEngine-qt5/transferengineinterface.h).
 #include "xfer.h"

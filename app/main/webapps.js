@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // webapps.js -- "Add to App Grid": a site as an app of its own. Each gets a
 // launcher entry, ~/.local/share/applications/myoni-app-<key>.desktop (what
 // lipstick shows in the App Grid), and an icon in ~/.local/share/myoni/apps/.

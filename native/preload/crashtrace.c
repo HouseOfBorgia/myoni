@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* crashtrace.c -- LD_PRELOAD crash reporter for the Electron probe.
  *
  * Release Chromium dies on a failed CHECK with a bare SIGTRAP ("brk #0") and

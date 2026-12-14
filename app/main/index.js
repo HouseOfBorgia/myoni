@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // index.js -- Myoni's main process.
 //
 // One frameless window: the shown tab's page fills it and the bar
@@ -294,6 +296,8 @@ const L = {
   noticeUntil: 0,    // "Copied to clipboard" up until then (the bar's view taller)
   fold: false,       // the floating bar folded to its strip (the page scrolling down)
   stripCss: 0,       // the strip's width (CSS px, from the bar: bar.js foldGeom)
+  foldAt: 0,         // when the bar last folded (its animation: bar.css, 0.25 s)
+  stripT: null,
   atEnd: false,      // the page at its very end: the bar static (full width) in the room there
   foldView: false,   // ... and the bar's view down to the strip (once the page stopped)
   floatSent: '',     // the last 'float' state sent to the bar
@@ -343,6 +347,10 @@ function setFold(want, fromPage) {
   if (want === L.fold)
     return;
   L.fold = want;
+  if (want) {
+    L.foldAt = Date.now();
+    L.stripT = setTimeout(foldViewSoon, FOLD_MS);
+  }
   if (!want && L.foldView) {
     L.foldView = false;   // the view grows back first, the bar fades in within it
     layout();
@@ -353,6 +361,26 @@ function setFold(want, fromPage) {
   // over, so the next scroll down folds the bar again.
   if (!fromPage && tabs.active)
     sendFloatCfg(tabs.active);
+}
+// The folded bar's view down to the strip (its hit area: taps beside it go
+// to the page, a moving page stops) as soon as the fold's animation is over
+// (not clipped), the page scrolling or not: only the bar's own small view
+// changes size, the page keeps drawing in its own layer. (It used to wait
+// for the page to stop: 300 ms after a fling's last, slow pixels, when the
+// page had looked still for a second.) The page's "stopped" still does it
+// if the timer was missed.
+const FOLD_MS = 280;
+function foldViewSoon() {
+  clearTimeout(L.stripT);
+  if (!L.fold || L.foldView)
+    return;
+  const wait = L.foldAt + FOLD_MS - Date.now();
+  if (wait > 0) {
+    L.stripT = setTimeout(foldViewSoon, wait);
+    return;
+  }
+  L.foldView = true;
+  layout();
 }
 // The page's layout (preload/page.js look): docked when it won't scroll
 // or has something fixed along the bottom edge. Back to floating
@@ -368,7 +396,8 @@ function pageLook(t, d) {
   t.dock = dock;
   if (host)
     dockHosts.set(host, dock);
-  log(`page layout tab=${t.id} ${host}: scrolls=${d.scrolls ? 1 : 0} fixed at bottom=${d.fixed | 0} (${String(d.why || '').slice(0, 20)}) -> ${dock ? 'docked' : 'floating'}`);
+  log(`page layout tab=${t.id} ${host}: scrolls=${d.scrolls ? 1 : 0} fixed at bottom=${d.fixed | 0} lifted=${d.lifted | 0} ` +
+      `(${String(d.why || '').slice(0, 20)}) -> ${dock ? 'docked' : 'floating'}`);
   sendFloatCfg(t);
   if (t === tabs.active)
     layout();
@@ -705,10 +734,7 @@ function setupIpc() {
       return;
     }
     if (d.idle) {
-      if (L.fold && !L.foldView) {
-        L.foldView = true;
-        layout();
-      }
+      foldViewSoon();
       return;
     }
     L.atEnd = !!d.end && !d.top;

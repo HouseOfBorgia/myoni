@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 # myoni-app.sh -- Myoni from the App Grid, without a terminal:
 #   sh ~/myoni/myoni-app.sh             Myoni itself (the "Myoni" icon,
 #                                       myoni.desktop, which Myoni writes)

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* eglshim.c -- libEGL.so.1 adapter between ANGLE and libhybris on Sailfish.
  *
  * ANGLE's EGL backend (Chromium 158, ANGLE 53259702) opens the system display

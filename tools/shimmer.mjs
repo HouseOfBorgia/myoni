@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // shimmer.mjs -- does text change sharpness as it scrolls? (the "shimmer":
 // brightness rippling through text while scrolling). Starts Myoni on the PC
 // at the phone's zoom, puts a text page at scroll offsets a tenth of a CSS

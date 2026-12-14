@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // privacy.js -- what Myoni does to requests, per session:
 //   - ad and tracker blocking, annoyances hidden: Ghostery's adblocker
 //     (MPL-2.0), with the lists of its "full" preset (EasyList, EasyPrivacy,

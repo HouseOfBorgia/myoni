@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // bar.js -- the bar along the bottom: back, address, reload/stop, tabs, menu.
 //
 // Modes: 'bar' (the strip, 52 CSS px view), 'find' (find in page, in the
@@ -122,6 +124,9 @@ function applyTheme(t) {
   // page zoom's 2.5x: big dots)
   const texSize = `calc(${(t.textureSize | 0) || 16} * var(--dev))`;
   r.setProperty('--tex', t.texture ? `url("${t.texture}") 0 0 / ${texSize} repeat` : 'none');
+  // GlassItem's lights, made from the phone's grain (main/theme.js glass())
+  for (const k of ['on', 'off', 'back'])
+    r.setProperty(`--gi-${k}`, t.glass && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(t.glass[k] || '') ? `url("${t.glass[k]}")` : 'none');
   lightScheme = !!t.light;
   themeIcons = t.icons && typeof t.icons === 'object' ? t.icons : {};
   iconSheet.replaceSync(Object.entries(themeIcons)

@@ -199,6 +199,20 @@ doesn't expose it, so it would need our own Electron build later.
     hints, screen, fonts, hardware concurrency), canvas/WebGL/audio readouts noised or
     limited, WebRTC local IPs hidden; all within what sailjail allows (no system changes)
   - an update routine: each Electron patch release, regenerate stubs and run the checks
+  - Progress (2026-12-14):
+    - fuses (tools/fuses.py, set by build.sh on the bundle's binary): off: run as Node,
+      NODE_OPTIONS, --inspect arguments, extra file:// rights; kept: cookie encryption
+      off (no keyring on Sailfish: Chromium's fixed key, nothing gained; Sailfish
+      Secrets later), asar integrity/asar-only off, WebAssembly trap handlers on. PC:
+      75/75 with them; ELECTRON_RUN_AS_NODE now starts the app instead. The binary
+      isn't in the update archive: the full bundle once
+    - crash reports: none. Electron starts no crashpad handler unless the app calls
+      crashReporter.start (Myoni doesn't); only a random Crashpad/client_id in the
+      profile; libcrashtrace prints stack traces to the log
+    - a separate GPU process: not possible here. Ozone/Wayland draws to a window
+      (wl_egl_window) only in the browser process; out of process it needs GBM and
+      dmabuf buffers, which hybris EGL lacks (CEF probe, 2026-12-08). The GPU stays in
+      the browser process; the renderers' sandbox is untouched by it
 - **M4, UI overhaul: Silica to a tee** (user's list 2026-12-13, more to come). Reference
   copied from the SDK target (SFOS 5.1.0.11) to xbuild-work/silica-ref: Silica QML 1.2.154
   (silica-qml, private/ has PageStackGlassIndicator, Slider, TabBar ...), the Home screen
@@ -375,6 +389,31 @@ doesn't expose it, so it would need our own Electron build later.
     hits to a fixed container, or a sticky one stuck to the bottom (a sticky section
     header passing by isn't), and docks for any such control in the bar's band, any
     width: iOS Safari's way, the toolbar fixed and the control above it
+  - M4.11 (2026-12-14, phone: the folded strip's hit area still the floating bar's
+    width): the view went down to the strip only 300 ms after the page's last scroll
+    event, and a fling's slow tail keeps scrolling for a second after the page looks
+    still (PC flick: ~2.5 s), so taps beside the strip (or to stop the page) went to
+    the bar and unfolded it. Now the view narrows as soon as the fold's animation is
+    over (280 ms), scrolling or not: only the bar's small view changes size, the page
+    keeps drawing in its own layer (to watch on the phone: a hiccup as the bar folds)
+    Phone: works.
+  - M4.12 (2026-12-14, operator: page controls above the floating bar, as iOS Safari puts
+    a chat bubble well above its toolbar): the look sorts what it finds in the bar's band
+    by what was hit in each fixed/bottom-sticky container (a strip that ignores taps
+    counts as its controls). Wide (40%+: a bottom bar) or tall (half the window: an
+    overlay) still docks the page; small ones (a chat bubble, a back-to-top button,
+    Discourse's counter) are lifted by the bar's band and the bar floats on: fixed ones
+    by a translate (user stylesheet, attribute myoni-lift="f": no layout), sticky ones by
+    their bottom (myoni-lift="s", the old bottom kept in --myoni-b: they stick higher
+    and are back in place where the page ends). A lifted one that grows half the window
+    high (a bubble opening into a panel) goes down while it is (ResizeObserver). Docked
+    pages: no lift (the stylesheet goes with the room). Real Discourse topic: floating,
+    the counter strip 52 px up. Phone: Discourse good; outland.no's bubble still behind
+    the bar: its chat widget (trymimir.com) keeps the bubble in an open shadow root under
+    a 0-high static host, which the hit tests stopped at and no stylesheet of ours
+    reaches. Now the hit tests go into open shadow roots (walking up across them) and
+    lifts are inline styles (!important; the page's own value back when docked). PC: the
+    bubble 50x50, 67 px from the bottom (15 + 52)
 - **Camera** (M5, 2026-12-14; Sailfish's browser won't use the rear camera, the operator
   wants bing.com/camera): Chromium's capture service runs unsandboxed
   (`--service-sandbox-type=none`, a utility process exec'd by the browser process), so
@@ -576,6 +615,97 @@ only reachable through droidmedia, so two no-build routes:
 
 Chromium's fake capture device, fed from a file, isn't an option: its switch also
 replaces the microphone.
+
+## Updates (M3, proposed 2026-12-14; operator: "the updates should not be tardy")
+
+Read with Doyensec's "Building a Secure Electron Auto-Updater" (2026-02-16, SafeUpdater:
+Ed25519 over sha256+version, SHA-512 in a signed manifest, owner-only temp files; threats:
+downgrade, integrity, race between check and install, untested builds on the stable
+channel). Electron's autoUpdater has no Linux support and electron-updater checks no
+signatures on Linux, so Myoni's own, small.
+
+- **What is installed:** the harbour-myoni RPM only (root-owned /usr/share/harbour-myoni,
+  /usr/bin/harbour-myoni). Nothing Myoni runs is in a user-writable place (the ~/myoni
+  tarball is for development only). Root installs go through Sailfish's own package
+  installer (PackageKit), which asks the user; an app can't install by itself.
+- **Signing (publisher):** an Ed25519 release key per channel (stable, test): the
+  stable app trusts only the stable key, so a test build can't be served as stable. Each
+  release: a manifest {channel, version, electron, chromium, minVersion, security, notes,
+  files [{name, size, sha512}], issued, expires}, signed over its exact bytes, and each
+  RPM signed over `sha256(file)|version|channel` (Doyensec's message, the channel added).
+  The RPM also GPG-signed (rpmsign) for a repo. The keys are GitHub environment secrets,
+  given only to the approved publish job (below). The manifest can name the next public
+  key (rotation).
+- **On the phone:** check 30 s after start and every 6 h (a few kB over HTTPS, Chromium's
+  network stack). Accept only if: the signature verifies with the built-in key; channel is
+  the app's; version > installed and >= minVersion and >= the highest version seen before
+  (an old signed manifest replayed is refused: rollback of the metadata itself); not
+  expired. Download the RPM into Myoni's own data dir (mode 0700; inside sailjail only
+  Myoni writes there), hash while downloading, then verify SHA-512 and the signature on
+  the finished file, read-only, right before handing it over. Then the bar shows "Myoni
+  <version> is ready (security fixes)" with Install: Sailfish's installer takes the
+  verified RPM, the user confirms, Myoni restarts. rpm itself refuses downgrades.
+- **Not tardy:** the manifest expires (14 days) and is re-signed on every release and by a
+  weekly heartbeat; past that, Myoni says it can't confirm it's up to date (someone
+  withholding updates: the attack the article leaves out). Security releases: the notice
+  stays (a dot on the menu) and comes back daily until installed.
+- **Publisher pipeline: GitHub Actions** (operator 2026-12-14: everything on GitHub, the
+  updating via Actions). The phone downloads without logging in, so releases are public;
+  the source repo is private. Required reviewers on an environment (an approval before a
+  job gets its secrets) exist on Free/Pro/Team plans only in public repos, and public
+  repos run Actions for free. So a public releases repo (HouseOfBorgia/myoni-releases,
+  to create) holds the workflows, the signing keys (environment secrets) and the GitHub
+  Releases; it checks the private source out with a read-only fine-grained token.
+  - watch (cron every 3 h): Electron's releases for the major in use; a new patch
+    release starts a build with it
+  - build: the community Sailfish Platform SDK image (coderus/sailfishos-platform-sdk,
+    5.1.0.11 tag; used by github-sfos-build) for the native parts, the stubs from its
+    target sysroot; Electron's arm64 zip checked against its SHASUMS256.txt; the RPM
+  - test: the PC checks (tools/m1test.mjs, x64 Electron under Xvfb); no publish on a fail
+  - sign + publish: environment "release" with the operator as required reviewer (a push
+    notification, approve in GitHub Mobile), branch/tag restricted; signs the RPM and
+    the manifest, uploads the GitHub Release (stable.json at releases/latest/download)
+  - heartbeat (weekly, no approval): re-signs only the freshness record (latest manifest's
+    hash + expiry) with a separate timestamp key, which can't sign releases: its theft
+    could only make an old release look current, which the highest-seen check and
+    expiry still bound (TUF's timestamp role, small)
+  - actions pinned by commit SHA, workflow permissions minimal, no third-party actions
+    holding secrets
+  - Trust: GitHub (the operator's account) is the root of trust; the approval is by the
+    same account, so its 2FA (a hardware key) is what guards the releases
+  Target: a build with Electron's new patch release ready for approval within ~2 h of it;
+  on phones within 6 h of the approval.
+- **Residual risk:** a process of the same user outside sailjail could swap the verified RPM
+  before the installer reads it (no file descriptor can be handed to it). That process
+  could already rewrite the user's desktop entries; out of scope, as the article's
+  "race condition" needs local access too.
+- **Decided (operator 2026-12-14):** distribution through GitHub Releases (main), Chum
+  and OpenRepos; not the Jolla Store for now (far behind on updates). The source repo
+  goes public (people should be able to take part): one repo then holds the source, the
+  workflows and the releases. Public doesn't weaken the signing: the keys are environment
+  secrets, never in the repo; workflows from fork pull requests get no secrets; the
+  release environment takes only main and release tags; workflow changes need the
+  owner's review (CODEOWNERS, branch protection); outside contributors' workflow runs
+  need approval. Publish after one approval (proposed; the operator can switch it to
+  automatic later). Chum builds from the public source on OBS; OpenRepos takes uploaded
+  RPMs. The in-app updater offers the GitHub release whichever way Myoni came.
+- **Before going public** (audit 2026-12-14: 28 commits, author "Baltic <baltic@localhost>",
+  no keys, tokens or e-mail addresses in the files or the history):
+  - licence: GPL-3.0-or-later (operator: GPL-3; "or later" as the GNU project advises):
+    LICENSE (gnu.org's text), SPDX tags in our 66 source files, package.json, README.md.
+    The parts from others keep theirs: autoconsent and Atlantic's private texture
+    MPL-2.0, Readability Apache-2.0, gecko-camera's header LGPL-2.1+ (all fit GPL-3.0;
+    The Browser's GPL code can come in later)
+  - app/ui/gi-*.png (made by tools/glass-png.py from Silica's graphic-shader-texture.png,
+    Jolla's theme, not open): now made at start by theme.js glass() from the phone's own
+    texture (identical pixels with the SDK's copy); the images and the script are out of
+    the tree. They were in one commit, b0b8415 (the tip on GitHub then)
+  - tools/build.sh: the PC's paths are settings now (MYONI_WORK, MYONI_DOWNLOADS,
+    ELECTRON_VERSION, SFDK, SFDK_WORKSPACE, SFOS_TARGET), defaults as before
+  - route (operator 2026-12-14, "A"): the private repo is renamed myoni-private and kept
+    as the archive of the old history; a new public HouseOfBorgia/myoni gets the history
+    rewritten without the images and the script, and with the PC's home path in the old
+    build.sh versions written as $HOME. Every commit id differs from the archive's
 
 ## Jolla Store, to ask Jolla before submitting
 

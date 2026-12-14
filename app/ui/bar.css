@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   SPDX-FileCopyrightText: 2026 The Myoni authors */
 /* bar.css -- Myoni's bar (floating over the page or docked under it) and
    its overlays, in Silica's look: the ambience's colours,
    Sail Sans Pro, the theme's icons (tinted like Silica tints them) and
@@ -773,8 +775,9 @@ body.panelopen .bar, body.panelopen .backdrop { display: none; }
 .row.removing > .remorse { position: absolute; inset: 0 var(--pad-m); margin: 0; }
 
 /* ---- Silica's GlassItem: a TextSwitch's light and the page stack's back
-   indicator, as measured on the phone (tools/glass-png.py makes gi-*.png:
-   the core and the lit grain, 96 px = 64 units at ratio 1.5). Painted in
+   indicator, as measured on the phone (main/theme.js glass() makes them
+   from the phone's grain texture: the core and the lit grain, 96 px = 64
+   units at ratio 1.5). Painted in
    --gc (Theme.lightPrimaryColor; the highlight colour when pressed). */
 .gi {
   display: block;
@@ -786,9 +789,9 @@ body.panelopen .bar, body.panelopen .backdrop { display: none; }
   mask: none center / 100% 100% no-repeat;
   pointer-events: none;
 }
-.gi.on { mask-image: url(gi-on.png); }
-.gi.off { mask-image: url(gi-off.png); }
-.gi.back { mask-image: url(gi-back.png); }
+.gi.on { mask-image: var(--gi-on); }
+.gi.off { mask-image: var(--gi-off); }
+.gi.back { mask-image: var(--gi-back); }
 .backdot:active .gi, .tswitch:active .gi { --gc: var(--hl); }
 /* a switch that can't be used now (Silica: enabled false) */
 .tswitch.dis { opacity: 0.4; pointer-events: none; }

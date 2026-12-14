@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // xfer.h -- Myoni's downloads in Sailfish Transfers (Settings > Transfers and
 // the notification), through org.nemo.transferengine on the session bus.
 // The main process (app/main/downloads.js) drives it with JSON lines; the

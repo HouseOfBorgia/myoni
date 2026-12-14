@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // choices.js -- dropdowns: Myoni's own list for a page's <select>.
 // Chromium on Linux opens a select's options as a desktop pop-up window of
 // its own (an xdg popup); on the phone it comes up desktop-styled and takes

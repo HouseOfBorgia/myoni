@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // ytswipe.mjs -- swipe-back on YouTube (results -> tap a video -> swipes at
 // several heights): what the gesture decided ([swipe] lines). Development only.
 //   node tools/ytswipe.mjs <electron> <app dir> <out dir>

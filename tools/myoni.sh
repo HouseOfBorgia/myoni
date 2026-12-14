@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 # myoni.sh -- run Myoni on the phone for a test, as defaultuser, and report.
 # POSIX sh (BusyBox). Unpack the bundle in ~ so this sits in ~/myoni/.
 #   sh ~/myoni/myoni.sh [<arm>[+<arm>...]] [address]

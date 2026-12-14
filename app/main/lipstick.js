@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // lipstick.js -- Myoni in lipstick, the Sailfish home screen, through
 // libmyonicover.so (native/preload/cover.c, preloaded into this process by
 // myoni.sh) and sfoshelper (native/sfoshelper/sfos.cpp):

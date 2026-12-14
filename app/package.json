@@ -3,6 +3,7 @@
   "productName": "Myoni",
   "version": "0.1.0",
   "description": "A web browser for Sailfish OS",
+  "license": "GPL-3.0-or-later",
   "main": "main/index.js",
   "private": true,
   "dependencies": {

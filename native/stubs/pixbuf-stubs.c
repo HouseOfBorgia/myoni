@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* Stand-in libgdk_pixbuf-2.0.so.0 for the Electron probe. Electron 45 aborts
  * at start-up unless it can load these functions ("Failed to initialize
  * libgdk_pixbuf-2.0.so.0", ElectronBrowserMainParts::ToolkitInitialized), but

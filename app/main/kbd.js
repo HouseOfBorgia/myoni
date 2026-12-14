@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // kbd.js -- the main-process half of the Sailfish keyboard bridge.
 //
 // Fields report focus from shared/kbdfield.js: web pages through the page

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 # Myoni's native parts, built inside the Sailfish SDK aarch64 target by
 # tools/build.sh. Electron itself is the prebuilt linux-arm64 release; this
 # builds what goes next to it:

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // reader.js -- the reader view's page: puts the article in, cleaned. The
 // article is the site's HTML (by Readability), so everything that could run
 // or reach out besides pictures is dropped: scripts, frames, forms, styles,

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // reader.js -- reader view: the page's article alone, in the ambience's
 // colours. Mozilla's Readability (app/vendor/readability, Apache-2.0) finds
 // the article inside the tab, in an isolated world of its own (the page's

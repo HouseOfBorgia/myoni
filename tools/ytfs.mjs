@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // ytfs.mjs -- YouTube fullscreen on the PC: where does the video end up?
 // Development only.  node tools/ytfs.mjs <electron> <app dir> <out dir> <url>
 import { sleep, launch, targets, connect, evalIn, shot, tap as touchTap } from './cdp.mjs';

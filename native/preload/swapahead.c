@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* swapahead.c -- lets Chromium draw the next frame while the GPU finishes
  * the last one. Preloaded by myoni.sh (by default since M1.5; arm nsa leaves
  * it out), in Myoni's processes only; nothing on the phone changes.

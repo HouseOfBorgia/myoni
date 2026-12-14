@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // sfoshelper -- Myoni's Sailfish side: a Qt process with no UI that does what
 // needs Qt or Sailfish D-Bus, so the Electron process stays free of Qt: the
 // keyboard bridge (kbd.cpp, from the CEF probe, engine commit bde08a9),

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // page.js -- preload for web pages: runs in every frame, sandboxed, in an
 // isolated world (the page can't see or call any of this). Built from
 // page.src.js by tools/gen-preload.py, which inlines the include below.
@@ -1645,6 +1647,66 @@ if (isTop) {
             `pointer-events: none !important; visibility: hidden !important; }`, { cssOrigin: 'user' });
         } catch (e) { insetPx = 0; }
       }
+      for (const el of liftSet)
+        liftPlace(el);
+    };
+    // The page's own small controls where the floating bar is (a chat
+    // bubble, a back-to-top button, Discourse's post counter): lifted above
+    // it, iOS Safari's way, the bar floating on. Fixed ones moved up (a
+    // translate: no layout), sticky ones stick higher (their bottom: back in
+    // place where the page ends). Inline styles (!important), as a chat
+    // widget's bubble is often inside its shadow root (outland.no's), where
+    // no stylesheet of ours reaches; what the page had there comes back when
+    // the bar docks. One that grows tall (a chat bubble opening into a
+    // panel) goes back down while it is.
+    const liftSet = new Set();
+    const liftInfo = new WeakMap();
+    let liftWatch = null;
+    const liftPlace = (el) => {
+      const i = liftInfo.get(el);
+      if (!i)
+        return;
+      if (!el.isConnected) {
+        liftSet.delete(el);
+        if (liftWatch)
+          liftWatch.unobserve(el);
+        return;
+      }
+      const up = insetPx && !i.tall ? insetPx : 0;
+      if (up === i.up)
+        return;
+      i.up = up;
+      if (up)
+        el.style.setProperty(i.prop, i.sticky ? `calc(${i.b} + ${up}px)` : `0 -${up}px`, 'important');
+      else if (i.was)
+        el.style.setProperty(i.prop, i.was, i.wasPri);
+      else
+        el.style.removeProperty(i.prop);
+    };
+    const liftUp = (el, sticky) => {
+      if (liftInfo.has(el))
+        return;
+      for (const x of liftSet)
+        if (x.contains(el) || el.contains(x))
+          return;
+      const prop = sticky ? 'bottom' : 'translate';
+      liftInfo.set(el, { sticky, prop, b: sticky ? getComputedStyle(el).bottom : '', up: 0, tall: false,
+                         was: el.style.getPropertyValue(prop), wasPri: el.style.getPropertyPriority(prop) });
+      liftSet.add(el);
+      liftPlace(el);
+      if (!liftWatch && typeof ResizeObserver === 'function') {
+        liftWatch = new ResizeObserver((list) => {
+          for (const x of list) {
+            const i = liftInfo.get(x.target);
+            if (i) {
+              i.tall = x.contentRect.height >= innerHeight * 0.5;
+              liftPlace(x.target);
+            }
+          }
+        });
+      }
+      if (liftWatch)
+        liftWatch.observe(el);
     };
     // Pages laid out out of flow (everything absolutely placed, the body 0
     // high: outland.no) have that room at their top instead. Then the room
@@ -1750,29 +1812,66 @@ if (isTop) {
         ov = getComputedStyle(document.body).overflowY;
       const scrolls = !/hidden|clip/.test(ov);
       const band = Math.max(24, Math.round((fl.band || 0) / (devicePixelRatio || 1)));
-      const fixed = new Set();
-      const seen = new Set();
+      // each fixed (or bottom-sticky) container in the band, with how wide
+      // what was hit in it is (a strip that ignores taps counts as its
+      // controls): wide ones (a bottom bar) or tall ones (an overlay) dock
+      // the page, small ones are lifted above the bar
+      const found = new Map();
+      const owner = new Map();
+      // what is at a point, inside open shadow roots too (a chat widget's)
+      const hitsAt = (root, x, y, out, depth) => {
+        for (const h of root.elementsFromPoint(x, y)) {
+          if (h.shadowRoot && depth < 4)
+            hitsAt(h.shadowRoot, x, y, out, depth + 1);
+          out.push(h);
+        }
+        return out;
+      };
+      const parent = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
       for (const fy of [3, band / 2, band - 4]) {
         for (let fx = 0.05; fx < 1; fx += 0.1) {
-          for (let el of document.elementsFromPoint(innerWidth * fx, innerHeight - fy)) {
-            for (; el && el !== de && el !== document.body; el = el.parentElement) {
-              if (seen.has(el))
+          for (const hit of hitsAt(document, innerWidth * fx, innerHeight - fy, [], 0)) {
+            if (hit.localName.startsWith('myoni-'))
+              continue;
+            let box = owner.get(hit);
+            if (box === undefined) {
+              box = null;
+              for (let el = hit; el && el !== de && el !== document.body; el = parent(el)) {
+                if (el.localName.startsWith('myoni-'))
+                  break;
+                if (owner.has(el)) {
+                  box = owner.get(el);
+                  break;
+                }
+                const cs = getComputedStyle(el);
+                if (cs.position !== 'fixed' && !(cs.position === 'sticky' && cs.bottom !== 'auto'))
+                  continue;
+                const r = el.getBoundingClientRect();
+                if (r.width >= 24 && r.height >= 16 && r.bottom > innerHeight - band && r.top < innerHeight)
+                  box = { el, sticky: cs.position === 'sticky', r, l: Infinity, rt: -Infinity };
                 break;
-              seen.add(el);
-              if (el.localName.startsWith('myoni-'))
-                break;
-              const cs = getComputedStyle(el);
-              if (cs.position !== 'fixed' && !(cs.position === 'sticky' && cs.bottom !== 'auto'))
-                continue;
-              const r = el.getBoundingClientRect();
-              if (r.width >= 24 && r.height >= 16 && r.bottom > innerHeight - band && r.top < innerHeight)
-                fixed.add(el);
-              break;
+              }
+              owner.set(hit, box);
             }
+            if (!box)
+              continue;
+            const h = hit.getBoundingClientRect();
+            box.l = Math.min(box.l, h.left);
+            box.rt = Math.max(box.rt, h.right);
+            found.set(box.el, box);
           }
         }
       }
-      ipcRenderer.send('page:fold', { look: { scrolls, fixed: fixed.size, early, why } });
+      let fixed = 0, lift = 0;
+      for (const b of found.values()) {
+        if (b.rt - b.l >= innerWidth * 0.4 || b.r.height >= innerHeight * 0.5) {
+          fixed++;
+        } else if (fl.on) {
+          liftUp(b.el, b.sticky);
+          lift++;
+        }
+      }
+      ipcRenderer.send('page:fold', { look: { scrolls, fixed, lifted: lift, early, why } });
       placeRoom();
     };
     addEventListener('touchstart', () => { early = false; }, { capture: true, passive: true });

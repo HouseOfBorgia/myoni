@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* camtest.c -- myoni-camtest: the phone's cameras through
  * libmyonicam-gecko.so, without the browser. Lists them, captures a few
  * seconds from each at the size nearest 1280x720, and writes one frame per

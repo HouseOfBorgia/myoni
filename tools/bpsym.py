@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 """Symbolise "[crash] #NN lib+0xOFF" lines with a breakpad .sym file.
 
 Usage: bpsym.py <module.sym> <module name> < crash-lines

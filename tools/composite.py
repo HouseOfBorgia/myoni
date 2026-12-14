@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 """Merge hosttest.mjs screenshots: the bar view drawn over the page, as the
 window shows them. Writes <step>.png next to <step>.page.png/.bar.png and a
 contact sheet all.png.

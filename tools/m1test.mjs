@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // m1test.mjs -- M1 features on the PC, against a small local web server:
 // pinch zoom, find in page, bookmark, history suggestions, swipe back, a permission
 // question, an interrupted download resumed, ad blocking, settings.
@@ -98,6 +100,13 @@ const server = http.createServer((req, res) => {
     return html('<!doctype html><title>Counter</title><body style="margin:0;font:18px sans-serif"><div style="height:2000px">tall</div>' +
       '<div style="position:sticky;bottom:0;display:flex;justify-content:flex-end;pointer-events:none;padding:0 8px">' +
       '<button style="pointer-events:auto;width:90px;height:40px">3 / 120</button></div><div style="height:300px">more</div></body>');
+  // a chat bubble fixed at the bottom right; it opens into a tall panel. Another at the
+  // bottom left inside an open shadow root, its host 0 high (as outland.no's chat widget)
+  if (u.pathname === '/bubble')
+    return html('<!doctype html><title>Bubble</title><body style="margin:0;font:18px sans-serif"><div style="height:2000px">tall</div>' +
+      '<div id="bub" style="position:fixed;right:16px;bottom:16px;width:56px;height:56px;border-radius:28px;background:#36c"></div>' +
+      '<div id="host"></div><script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = ' +
+      '\'<div id="sb" style="position:fixed;left:16px;bottom:16px;width:56px;height:56px;border-radius:28px;background:#c63"></div>\';</script></body>');
   // a section header sticky at the top, passing the bottom edge in the page's flow: not a control there
   if (u.pathname === '/stickyhead')
     return html('<!doctype html><title>Sticky head</title><body style="margin:0;font:18px sans-serif"><div style="height:calc(100vh - 30px)">top</div>' +
@@ -937,17 +946,29 @@ try {
     await evalIn(pageC, `location.href = '/shell'`);
     await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Shell');
     const shell = await waitFor(async () => !(await cls('float')) && (await pageH()) < hFloat - 20, 4000) &&
-      /page layout tab=\d+ [^:]*: scrolls=0 fixed at bottom=0 \(\w+\) -> docked/.test(run.log());
+      /page layout tab=\d+ [^:]*: scrolls=0 fixed at bottom=0 lifted=0 \(\w+\) -> docked/.test(run.log());
     await toLong();
-    // a sticky header passing the bottom edge: still floating; Discourse's counter: docked
+    // a sticky header passing the bottom edge: still floating; Discourse's counter and a
+    // chat bubble: floating, lifted above the bar (iOS Safari's way); the bubble opened
+    // tall goes back down
     await evalIn(pageC, `location.href = '/stickyhead'`);
     await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Sticky head');
     await sleep(1800);
     const headFloat = (await cls('float')) && (await pageH()) === hFloat;
     await evalIn(pageC, `location.href = '/counter'`);
     await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Counter');
-    const counter = await waitFor(async () => !(await cls('float')) && (await pageH()) < hFloat - 20, 4000);
-    const counterAbove = await evalIn(pageC, `document.querySelector('button').getBoundingClientRect().bottom <= innerHeight`);
+    const counterAbove = await waitFor(async () => evalIn(pageC, `document.querySelector('button').getBoundingClientRect().bottom <= innerHeight - ${bFull} + 1`), 4000);
+    const counter = (await cls('float')) && (await pageH()) === hFloat;
+    await evalIn(pageC, `location.href = '/bubble'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Bubble');
+    const bubAt = () => evalIn(pageC, `Math.round(innerHeight - document.getElementById('bub').getBoundingClientRect().bottom)`);
+    const bubbleUp = await waitFor(async () => (await bubAt()) >= bFull + 16 - 1, 4000);
+    const shadowUp = await evalIn(pageC, `Math.round(innerHeight - document.getElementById('host').shadowRoot.getElementById('sb').getBoundingClientRect().bottom) >= ${bFull} + 16 - 1`);
+    const bubble = bubbleUp && shadowUp && (await cls('float')) && (await pageH()) === hFloat;
+    await evalIn(pageC, `document.getElementById('bub').style.height = '80vh'; true`);
+    const bubbleOpen = await waitFor(async () => (await bubAt()) === 16, 2000);
+    await evalIn(pageC, `document.getElementById('bub').style.height = '56px'; true`);
+    const bubbleBack = await waitFor(async () => (await bubAt()) >= bFull + 16 - 1, 2000);
     await toLong();
     // the setting off: docked
     await bar(`api.send('do', { a: 'set', key: 'floatBar', value: false }); true`);
@@ -965,12 +986,12 @@ try {
     const blurOn = await waitFor(async () => (await cls('blur')) && /blur/.test(await bar(`getComputedStyle($('barbg')).backdropFilter`)), 2000);
     await bar(`api.send('do', { a: 'set', key: 'barBlur', value: false }); true`);
     const blurOff = await waitFor(async () => !(await cls('blur')) && (await bar(`getComputedStyle($('barbg')).backdropFilter`)) === 'none', 2000);
-    check('floating bar: over the page with room at its end, folds down/unfolds up, strip tap, shown at the end; docked for a fixed bottom bar and with the setting off',
+    check('floating bar: over the page with room at its end, folds down/unfolds up, strip tap, shown at the end; small controls lifted above it; docked for a fixed bottom bar and with the setting off',
       floating && parseFloat(room) > 0 && fold && shrunk && stripW < 60 && viewW === stripW && hostIn && unfold && tapped && refold && endShown && upFloat && seeThrough === '0.95' && lastAbove && absEnd && absClear && absFloat && docked && backAt === backDocked &&
-      shell && headFloat && counter && counterAbove && again && off && roomOff === 'auto' && on && left && right && blurOn && blurOff,
+      shell && headFloat && counter && counterAbove && bubble && bubbleOpen && bubbleBack && again && off && roomOff === 'auto' && on && left && right && blurOn && blurOff,
       `float ${floating} (page ${hFloat} px, room ${room}), folded ${fold}, view ${bFull} -> ${bStrip} px (${shrunk}), strip ${stripW}% wide (view ${viewW}%, site inside ${hostIn}), unfolded ${unfold}, strip tap ${tapped} then folds again ${refold}, ` +
       `at the end static ${endShown} (floating again going up ${upFloat}, opacity ${seeThrough}), last line clear ${lastAbove}, out of flow: static at the end ${absEnd} last link clear ${absClear}, fixed bottom docked ${docked} (page ${hDock} px; back button ${backAt} floating, ${backDocked} docked), ` +
-      `app-like page docked ${shell}, sticky header floating ${headFloat}, Discourse-like counter docked ${counter} (above the bar ${counterAbove}), floating again ${again}, setting off ${off} (room ${roomOff}), on ${on}, tabs button left ${left} right ${right}, blur on ${blurOn} off ${blurOff}`);
+      `app-like page docked ${shell}, sticky header floating ${headFloat}, Discourse-like counter floating ${counter} (above the bar ${counterAbove}), chat bubble floating and lifted ${bubble} (in a shadow root ${shadowUp}; opened: down ${bubbleOpen}, closed: up ${bubbleBack}), floating again ${again}, setting off ${off} (room ${roomOff}), on ${on}, tabs button left ${left} right ${right}, blur on ${blurOn} off ${blurOff}`);
     await evalIn(pageC, `scrollTo(0, 0); true`);
   }
 

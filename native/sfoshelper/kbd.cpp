@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // kbd.cpp -- Sailfish keyboard (maliit-server) for Chromium's own Wayland
 // window.
 //

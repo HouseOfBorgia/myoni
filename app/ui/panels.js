@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // panels.js -- the bar's full-window panels: bookmarks, history, downloads,
 // settings (with site permissions), the file picker for uploads, a page's
 // dropdown list, and the

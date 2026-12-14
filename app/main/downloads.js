@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // downloads.js -- downloads: saved to ~/Downloads without asking, listed in
 // Myoni (menu > Downloads) and in Sailfish Transfers, through sfoshelper
 // (native/sfoshelper/xfer.cpp). Interrupted downloads resume: in the same

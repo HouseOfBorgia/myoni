@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* source.h -- a camera source for libmyonicam.so (camera.c): the phone's
  * cameras through gecko-camera (gecko.cpp, libmyonicam-gecko.so), or a test
  * pattern on the PC (camera.c). Plain C, so the C++ side stays in its own

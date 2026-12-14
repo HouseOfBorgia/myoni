@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // cover.js -- draws Myoni's cover (its tile in the app switcher) for
 // main/lipstick.js, in the ambience's colours and font. The background stays
 // clear: lipstick draws the cover background under it, as for Silica's

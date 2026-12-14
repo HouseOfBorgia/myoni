@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // consent.js -- cookie pop-ups answered, not just hidden: DuckDuckGo's
 // autoconsent (MPL-2.0, vendor/autoconsent) finds the site's consent tool
 // and clicks "reject" (or "only necessary") for the reader.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // gecko.cpp -- libmyonicam-gecko.so: the phone's cameras for camera.c, through
 // Jolla's gecko-camera (libgeckocamera.so.0, LGPL-2.1+, the library the
 // Sailfish browser uses for WebRTC; its droid plugin drives droidmedia). The

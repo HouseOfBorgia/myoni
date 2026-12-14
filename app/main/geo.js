@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // geo.js -- navigator.geolocation for pages. Chromium finds no location
 // provider on Sailfish (it would ask Google's network service), so the page
 // preload replaces getCurrentPosition/watchPosition (page.src.js) and asks

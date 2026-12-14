@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // files.js -- file uploads: Myoni's own picker. Chromium's file chooser on
 // Linux asks GTK or the xdg FileChooser portal, neither of which Sailfish
 // has, so the page preload catches the file input's click (and showPicker),

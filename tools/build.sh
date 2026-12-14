@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 # Build Myoni's phone bundle for the Jolla Phone 2026.
 #   tools/build.sh [electron-linux-arm64.zip] [at-spi2-core-source]
 # Electron is the prebuilt release (checked against its SHASUMS256.txt when
@@ -7,20 +9,31 @@
 # SDK aarch64 target) and the app in resources/app. Writes only to
 # xbuild-work/myoni/. Output there: myoni-bundle.tar.gz (everything, unpack in
 # ~ on the phone) and myoni-update.tar.gz (all but Electron's own files).
+# Settings (environment), with the defaults for a checkout beside the work
+# folders (<dir>/myoni, <dir>/xbuild-work, <dir>/scratch):
+#   MYONI_WORK        the work folder: the SDK sysroot (sfos-sysroot), output in myoni/
+#   MYONI_DOWNLOADS   where Electron's zip and at-spi2-core's source were unpacked
+#   ELECTRON_VERSION  45.6.2
+#   SFDK              the Sailfish SDK's sfdk; SFDK_WORKSPACE, a folder it shares
+#   SFOS_TARGET       SailfishOS-5.1.0.11-aarch64.default
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
-XB=$HOME/jollabuilds/baltic/xbuild-work
-EZIP="${1:-$HOME/jollabuilds/baltic/scratch/dl-electron-45.6.2/electron-v45.6.2-linux-arm64.zip}"
-ATSPI_SRC="${2:-$(ls -d $HOME/jollabuilds/baltic/scratch/dl-at-spi2-core-*/x/at-spi2-core-* | sort -V | tail -1)}"
+XB="${MYONI_WORK:-$(cd "$R/.." && pwd)/xbuild-work}"
+DL="${MYONI_DOWNLOADS:-$(cd "$R/.." && pwd)/scratch}"
+EV="${ELECTRON_VERSION:-45.6.2}"
+EZIP="${1:-$DL/dl-electron-$EV/electron-v$EV-linux-arm64.zip}"
+ATSPI_SRC="${2:-$(ls -d "$DL"/dl-at-spi2-core-*/x/at-spi2-core-* | sort -V | tail -1)}"
+SFDK="${SFDK:-$HOME/.local/bin/sfdk}"
+SFDK_WORKSPACE="${SFDK_WORKSPACE:-$(cd "$R/../.." && pwd)}"
 OUT="$XB/myoni"
-TARGET=SailfishOS-5.1.0.11-aarch64.default
+TARGET="${SFOS_TARGET:-SailfishOS-5.1.0.11-aarch64.default}"
 
 rm -rf "$OUT" && mkdir -p "$OUT/electron" "$OUT/reallibs"
 unzip -q "$EZIP" -d "$OUT/electron"
 cp -a "$R/native" "$OUT/src"
-cd $HOME/jollabuilds
+cd "$SFDK_WORKSPACE"
 # Real ATK first: gen-stubs.py must see it so no ATK symbol gets a stand-in.
-$HOME/.local/bin/sfdk -c target=$TARGET build-shell bash -c "
+"$SFDK" -c target="$TARGET" build-shell bash -c "
 set -e
 cmake -S '$OUT/src/atk' -B '$OUT/atk-build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DATSPI_SRC='$ATSPI_SRC'
 ninja -C '$OUT/atk-build' -j\${NPROC:-10}
@@ -30,7 +43,7 @@ strip --strip-unneeded -o '$OUT/reallibs/libatk-1.0.so.0' '$OUT/atk-build/libatk
 cp "$OUT/electron/libffmpeg.so" "$OUT/reallibs/"
 python3 -I "$R/native/stubs/gen-stubs.py" "$OUT/electron/electron" "$XB/sfos-sysroot" "$OUT/stubs-src" "$OUT/reallibs"
 
-$HOME/.local/bin/sfdk -c target=$TARGET build-shell bash -c "
+"$SFDK" -c target="$TARGET" build-shell bash -c "
 set -e
 cmake -S '$OUT/src' -B '$OUT/build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUBS_DIR='$OUT/stubs-src'
 ninja -C '$OUT/build' -j\${NPROC:-10}
@@ -43,6 +56,7 @@ mkdir -p "$B/locales"
 # user namespaces here), Electron's default app and unneeded locales.
 (cd "$OUT/electron" && cp -a $(ls | grep -vx 'chrome-sandbox\|locales\|electron') "$B/")
 cp "$OUT/electron/electron" "$B/myoni"
+python3 -I "$R/tools/fuses.py" "$B/myoni" --set   # Electron's fuses (M3): no Node mode, NODE_OPTIONS, --inspect, file:// extras
 cp "$OUT/electron/locales/en-US.pak" "$OUT/electron/locales/fi.pak" "$B/locales/"
 rm -f "$B/resources/default_app.asar"
 while read -r so; do

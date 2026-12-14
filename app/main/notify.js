@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // notify.js -- web notifications (new Notification(...)) in lipstick's
 // notification area. Electron shows them through libnotify, which Sailfish
 // lacks, so none ever appeared; the page preload replaces the page's

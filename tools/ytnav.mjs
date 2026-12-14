@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // ytnav.mjs -- YouTube's own navigation (home -> tap a video) on the PC,
 // as on the phone: does the video come into view? Development only.
 //   node tools/ytnav.mjs <electron> <app dir> <out dir> [adblock on|off]

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* cover.c -- libmyonicover.so: Myoni's side of lipstick that Qt apps get
  * from Silica and qtwayland:
  *   - the cover in the app switcher (the tile of a minimised app), with

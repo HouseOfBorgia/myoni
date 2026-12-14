@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // adblock-worker.js -- the ad blocker's filter engines, off the main thread
 // (main/privacy.js), or on the PC at build time (tools/build.sh runs this
 // with plain Node and a directory).

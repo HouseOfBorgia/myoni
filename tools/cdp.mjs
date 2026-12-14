@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // cdp.mjs -- shared by the PC tests (hosttest.mjs, m1test.mjs): start Myoni
 // on the x64 Electron with a headless display and drive it through the
 // DevTools protocol. Development only: nothing here ships.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // ytprobe.mjs -- does a YouTube video play? Development only.
 //   node tools/ytprobe.mjs <electron> <app dir> <out dir> <url> [adblock on|off] [tpc on|off]
 import { sleep, launch, targets, connect, evalIn } from './cdp.mjs';

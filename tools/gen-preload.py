@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 """Build a preload from its .src.js by inlining "// @include <path>" lines.
 
 Usage: gen-preload.py <in.src.js> <out.js>

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* camera.c -- libmyonicam.so: the phone's cameras for Chromium, preloaded
  * (myoni.sh), active only in Chromium's video capture service process
  * (unsandboxed: --service-sandbox-type=none).

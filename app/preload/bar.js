@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 // bar.js -- preload for the bar (ui/bar.html): sandboxed, isolated world.
 // Gives the bar's page a small, fixed API as window.myoni; the main process
 // checks every message comes from the bar's own view.

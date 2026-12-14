@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 # Real libatk-1.0.so.0 for the CEF probe, from at-spi2-core's atk/ directory
 # (upstream builds it with meson, which the Sailfish SDK target lacks).
 # Chromium's own-window (views) mode registers GObject types derived from

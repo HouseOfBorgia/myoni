@@ -6,4 +6,7 @@
   under the Mozilla Public License 2.0.
 
 The icons, colours, fonts and wallpaper are not copied: Myoni reads them
-from the phone's Sailfish theme when it starts (`app/main/theme.js`).
+from the phone's Sailfish theme when it starts (`app/main/theme.js`). So is
+the grain texture: Silica's glass lights (a TextSwitch's, the back
+indicator's) are made from the phone's own copy at start (`glass()`), from
+core and grain curves measured on the phone.

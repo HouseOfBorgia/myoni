@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
 /* touchtime.c -- touch timing: what lipstick's touches look like when they
  * reach Chromium, and (MYONI_TOUCH_TIME=1) Chromium given lipstick's own
  * times for them instead of the moment they arrived. Preloaded by

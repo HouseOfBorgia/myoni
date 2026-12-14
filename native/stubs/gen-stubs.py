@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
 """Write stand-in sources for the libraries libcef.so needs that Sailfish lacks.
 
 Usage: gen-stubs.py <libcef.so> <sfos-sysroot> <outdir> [<real-lib-dir>]

@@ -1,0 +1,20 @@
+{
+  "_": "What a build takes from outside, pinned: tools/fetch.sh downloads these and checks each against its sha256 here (not against a checksum file from the same place); CI starts the SDK container by its digest. A new Electron patch release changes the version and both hashes (from its SHASUMS256.txt) in one reviewed commit.",
+  "electron": {
+    "version": "45.6.2",
+    "url": "https://github.com/electron/electron/releases/download/v{version}/electron-v{version}-{platform}.zip",
+    "sha256": {
+      "linux-arm64": "d2435015db705c1a464ed696937704d2c4b70b0c489e170b739f79012fbc9f40",
+      "linux-x64": "4beccc1630912fadb849df005f950a19c521d2f4bac5be0627e3c70d665d0203"
+    }
+  },
+  "at-spi2-core": {
+    "version": "2.60.8",
+    "url": "https://download.gnome.org/sources/at-spi2-core/2.60/at-spi2-core-2.60.8.tar.xz",
+    "sha256": "734ff15eca318cdeac630315b92f04a6cf9baf60eee2e9fe771ae979546f76e5"
+  },
+  "sdk": {
+    "image": "coderus/sailfishos-platform-sdk:5.1.0.11@sha256:31ba115546972af3630f4690acc204a4e09701358ae39be1883ca70e0eadda86",
+    "target": "SailfishOS-5.1.0.11-aarch64"
+  }
+}

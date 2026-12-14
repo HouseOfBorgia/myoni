@@ -1,0 +1,9 @@
+# Changes here need the owner's review (branch protection: "Require review
+# from Code Owners"): what builds, signs and publishes Myoni, and what it
+# takes from outside.
+/.github/            @HouseOfBorgia
+/tools/deps.json     @HouseOfBorgia
+/tools/fetch.sh      @HouseOfBorgia
+/tools/build.sh      @HouseOfBorgia
+/tools/fuses.py      @HouseOfBorgia
+/packaging/          @HouseOfBorgia

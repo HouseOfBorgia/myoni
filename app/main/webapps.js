@@ -35,6 +35,8 @@ const APP_HOST = 'myoni-app.invalid';      // .invalid: never a real site
 const HANDLER = 'myoni-url.desktop';
 const OLD_HANDLER = 'myoni-open.desktop';  // M4.3's (x-myoni-app:)
 const ICON_MAX = 2 * 1024 * 1024;
+// the harbour-myoni package's App Grid entry ("Myoni")
+const PACKAGE_ENTRY = '/usr/share/applications/harbour-myoni.desktop';
 
 function keyOf(url) {
   return crypto.createHash('sha256').update(url).digest('hex').slice(0, 12);
@@ -90,23 +92,34 @@ class WebApps {
   constructor(opts) {
     this.render = opts.render;
     this.launcher = opts.launcher;
+    this.packageEntry = opts.packageEntry || PACKAGE_ENTRY;
     const home = opts.home || os.homedir();
     this.appsDir = path.join(home, '.local', 'share', 'applications');
     this.iconDir = path.join(home, '.local', 'share', 'myoni', 'apps');
   }
 
-  // Myoni's own App Grid entry (myoni.desktop: myoni-app.sh with no address,
-  // the harbour-myoni icon from the bundle), written when missing or out of
-  // date. Only when running from the phone bundle (myoni-app.sh beside the
-  // binary). The M3 package brings its own harbour-myoni.desktop instead.
-  ensureLauncher(icon) {
+  // Myoni's own App Grid entry. From the phone bundle (~/myoni, myoni-app.sh
+  // beside the binary): myoni.desktop (myoni-app.sh with no address, the
+  // harbour-myoni icon from the bundle), written when missing or out of
+  // date; named "Myoni dev" while the harbour-myoni package is installed too
+  // (its own entry is "Myoni"). From the package (packaged): no entry of its
+  // own; a myoni.desktop whose bundle is gone goes. Either way the web apps'
+  // entries and their opener are pointed at the running copy's launcher.
+  ensureLauncher(icon, packaged) {
     this.myoniIcon = icon;
     if (!fs.existsSync(this.launcher) || !fs.existsSync(icon))
       return;
+    const file = path.join(this.appsDir, 'myoni.desktop');
+    this.updateApps();
+    this.ensureLinkHandler(icon);
+    if (packaged) {
+      this.dropStaleEntry(file);
+      return;
+    }
     const entry = [
       '[Desktop Entry]',
       'Type=Application',
-      'Name=Myoni',
+      `Name=${fs.existsSync(this.packageEntry) ? 'Myoni dev' : 'Myoni'}`,
       'Comment=Web browser',
       `Icon=${icon}`,
       // the bare last word is the marker lipstick matches windows by
@@ -118,9 +131,6 @@ class WebApps {
       'Sandboxing=Disabled',
       '',
     ].join('\n');
-    const file = path.join(this.appsDir, 'myoni.desktop');
-    this.updateApps();
-    this.ensureLinkHandler(icon);
     try {
       if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === entry)
         return;
@@ -131,6 +141,18 @@ class WebApps {
     } catch (e) {
       log(`App Grid entry not written: ${e.message}`);
     }
+  }
+
+  // The bundle's myoni.desktop, once its launcher is gone (~/myoni removed):
+  // the package's own entry stays the only Myoni.
+  dropStaleEntry(file) {
+    try {
+      const m = /^Exec=\/bin\/sh "((?:[^"\\]|\\.)+)" myoni-browser$/m.exec(fs.readFileSync(file, 'utf8'));
+      if (m && !fs.existsSync(m[1].replace(/\\(.)/g, '$1'))) {
+        fs.unlinkSync(file);
+        log('myoni.desktop removed: its bundle is gone (the package has its own entry)');
+      }
+    } catch (e) { /* none */ }
   }
 
   // Web-app entries of earlier Myonis become Link entries (see the top),

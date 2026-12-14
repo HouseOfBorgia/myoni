@@ -189,8 +189,8 @@ doesn't expose it, so it would need our own Electron build later.
     phone too (the first M2.12 unpack had stopped early: unpack with Myoni closed, and
     check `&& echo unpacked OK`; the log's first lines now say which build runs)
 - **M3, packaging & hardening:**
-  - RPM in the store layout (`/usr/share/myoni/...`, private libs, filtered Requires,
-    `/usr/bin/myoni`)
+  - RPM in the store layout (`/usr/share/harbour-myoni/...`, private libs, filtered
+    Requires, `/usr/bin/harbour-myoni`)
   - sailjail profile
   - fuses
   - test a separate, sandboxed GPU process (the probes ran it inside the browser process)
@@ -209,6 +209,42 @@ doesn't expose it, so it would need our own Electron build later.
     - crash reports: none. Electron starts no crashpad handler unless the app calls
       crashReporter.start (Myoni doesn't); only a random Crashpad/client_id in the
       profile; libcrashtrace prints stack traces to the log
+    - the RPM (M3.1, 2026-12-14): packaging/harbour-myoni.spec, made by tools/build.sh
+      in the SDK target from the bundle (nothing compiled in rpmbuild):
+      /usr/share/harbour-myoni (the bundle less myoni.sh and libtouchtime.so, the
+      measuring tools), /usr/bin/harbour-myoni (runs myoni-app.sh there),
+      /usr/share/applications/harbour-myoni.desktop ("Myoni", Exec ends with the
+      myoni-browser marker, Sandboxing=Disabled until the sailjail profile), hicolor
+      icons, the GPL text in /usr/share/licenses. Provides nothing (provides from
+      /usr/share/harbour-myoni filtered out); Requires from the binaries minus the
+      bundle's own sonames (build.sh lists them). Version from app/package.json,
+      release 0.<UTC time> for local builds (MYONI_RELEASE for published ones, 1 up).
+      Data stays where the ~/myoni bundle keeps it (~/.config/myoni, myoni-apps): one
+      profile for both, one copy running at a time; the log of the package's runs in
+      ~/.cache/harbour-myoni/logs (/usr/share is root's). Run from the package
+      (main/index.js PACKAGED), Myoni writes no myoni.desktop and removes one whose
+      ~/myoni is gone; the bundle's entry is "Myoni dev" while the package is in.
+      Web app entries point at whichever copy ran last. Payload zstd 19 (SFOS's default)
+    - CI (M3.2, 2026-12-14, unpushed): .github/workflows/ci.yml on pushes to main and
+      pull requests, read-only, no secrets: "test" (m1test.mjs, x64 Electron under
+      Xvfb; Ubuntu 24.04's AppArmor userns limit lifted for Chromium's sandbox) and
+      "build" (build.sh with MYONI_SDK_EXEC = docker exec into the Platform SDK
+      container coderus/sailfishos-platform-sdk:5.1.0.11, same paths inside and out,
+      sb2 -t SailfishOS-5.1.0.11-aarch64 -m sdk-build, as the image's user mersdk; the
+      SDK's target comes without gcc-c++, make and ninja (the local one got them by hand
+      2026-11-20), so the job installs them with zypper (sb2 -m sdk-install -R); the
+      target's repos have signature checks off (Jolla's SDK default, gpgcheck=0), https
+      only; the target's lib64, usr/lib64, lib and usr/lib tar'd out for gen-stubs (all it
+      reads, ~500 MB, no absolute links); umask 000 as the SDK's user writes into the
+      runner's folders; the RPM and update as 7-day artifacts). Tested 2026-12-14 against
+      the installed SDK's engine container (docker exec -u mersdk + sb2, not sfdk, libs
+      tar'd out as in ci.yml): same 11 stand-ins, same 1108 files and requires in the
+      RPM as the sfdk build; the zypper step not tried locally, its packages being in).
+      Inputs pinned in tools/deps.json (Electron's zips and at-spi2-core by sha256, the
+      image by digest), fetched and checked by tools/fetch.sh (no checksum file from the
+      same server trusted); actions pinned by
+      commit, Dependabot proposes new ones; CODEOWNERS on .github/, the pins, fetch,
+      build, fuses and packaging/. Branch protection to switch on (operator)
     - a separate GPU process: not possible here. Ozone/Wayland draws to a window
       (wl_egl_window) only in the browser process; out of process it needs GBM and
       dmabuf buffers, which hybris EGL lacks (CEF probe, 2026-12-08). The GPU stays in
@@ -414,6 +450,24 @@ doesn't expose it, so it would need our own Electron build later.
     reaches. Now the hit tests go into open shadow roots (walking up across them) and
     lifts are inline styles (!important; the page's own value back when docked). PC: the
     bubble 50x50, 67 px from the bottom (15 + 52)
+  - M4.12.1 (2026-12-14, operator: Reddit freezing since the outland build: long pauses
+    before videos play, carousels slow, the page frozen): the shadow-root hit tests went
+    into every root in a point's stack again from each root (depth 4): on Reddit's
+    nested components thousands of elementsFromPoint per look. PC, Reddit, 24 scroll
+    steps: 4.8 s of hit tests, 7.9 s of page script, frame gaps to 4.5 s (bar off: 0.2 s
+    script). Now a root is searched only where its host's own box isn't at the point
+    (outland's 0-high host), once per point, its own elements only, 120 tests per look
+    at most: 21 ms of hit tests, page script 0.19 s, no gaps over 100 ms; the bubble
+    checks pass. The scroll report also reads the page's height only near its end or
+    twice a second (a forced layout per scroll event on a changing feed, 80 ms)
+  - light ambience lights (operator 2026-12-14: the dots white, invisible on white):
+    Silica colours GlassItem as TextSwitch.qml and PageStackGlassIndicator.qml say: lit
+    in Theme.lightPrimaryColor with palette.backgroundGlowColor glowing behind it, unlit
+    in the palette's primary colour (dark on a light ambience), no glow. Myoni had all
+    white, no glow. Now so; the glow from dconf color/backgroundGlow, else none on a dark
+    ambience and the highlight dimmer on a light one (Silica's Slider and ProgressBar
+    glow so there; the library keeps the value in its theme data, default not read
+    out). Dark ambience unchanged (PC pictures)
 - **Camera** (M5, 2026-12-14; Sailfish's browser won't use the rear camera, the operator
   wants bing.com/camera): Chromium's capture service runs unsandboxed
   (`--service-sandbox-type=none`, a utility process exec'd by the browser process), so
@@ -650,17 +704,18 @@ signatures on Linux, so Myoni's own, small.
   withholding updates: the attack the article leaves out). Security releases: the notice
   stays (a dot on the menu) and comes back daily until installed.
 - **Publisher pipeline: GitHub Actions** (operator 2026-12-14: everything on GitHub, the
-  updating via Actions). The phone downloads without logging in, so releases are public;
-  the source repo is private. Required reviewers on an environment (an approval before a
-  job gets its secrets) exist on Free/Pro/Team plans only in public repos, and public
-  repos run Actions for free. So a public releases repo (HouseOfBorgia/myoni-releases,
-  to create) holds the workflows, the signing keys (environment secrets) and the GitHub
-  Releases; it checks the private source out with a read-only fine-grained token.
+  updating via Actions). The phone downloads without logging in, so releases are public.
+  Required reviewers on an environment (an approval before a job gets its secrets) exist
+  on Free/Pro/Team plans only in public repos, and public repos run Actions for free.
+  The source repo is public since 2026-12-14 (below), so it holds the workflows, the
+  signing keys (environment secrets) and the GitHub Releases itself (a separate
+  releases repo, proposed while the source was private, isn't needed).
   - watch (cron every 3 h): Electron's releases for the major in use; a new patch
     release starts a build with it
   - build: the community Sailfish Platform SDK image (coderus/sailfishos-platform-sdk,
-    5.1.0.11 tag; used by github-sfos-build) for the native parts, the stubs from its
-    target sysroot; Electron's arm64 zip checked against its SHASUMS256.txt; the RPM
+    5.1.0.11, pinned by digest; used by github-sfos-build) for the native parts, the
+    stubs from its target's libraries; Electron's zips and at-spi2-core pinned by sha256
+    in tools/deps.json (tools/fetch.sh); the RPM (ci.yml, M3.2)
   - test: the PC checks (tools/m1test.mjs, x64 Electron under Xvfb); no publish on a fail
   - sign + publish: environment "release" with the operator as required reviewer (a push
     notification, approve in GitHub Mobile), branch/tag restricted; signs the RPM and
@@ -720,6 +775,6 @@ day one.
 
 ## Open questions
 
-- **License:** decide before the repo goes public (MPL-2.0 or GPL-3.0).
-  - Min (Apache-2.0) and Ghostery (MPL-2.0) fit either.
-  - Copying code from The Browser would make those parts GPL/LGPL.
+- **License:** decided 2026-12-14: GPL-3.0-or-later (see "Before going public").
+  - Min (Apache-2.0) and Ghostery (MPL-2.0) fit it.
+  - Code from The Browser (GPL-2.0+, LGPL-3.0) can come in.

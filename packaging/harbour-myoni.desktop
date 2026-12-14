@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Myoni
+Comment=Web browser
+Icon=harbour-myoni
+Exec=/usr/bin/harbour-myoni myoni-browser
+X-Nemo-Application-Type=no-invoker
+
+[X-Sailjail]
+Sandboxing=Disabled

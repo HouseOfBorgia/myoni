@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
+# ci -- on every push to main and every pull request: the PC checks
+# (tools/m1test.mjs, x64 Electron under Xvfb) and the phone build
+# (tools/build.sh in the Sailfish Platform SDK container: the bundle, the
+# update and the harbour-myoni RPM, kept as artifacts for a week). No
+# secrets and read-only: nothing here signs or publishes. Everything from
+# outside is pinned: actions by commit, the SDK image by digest, Electron
+# and at-spi2-core by sha256 (tools/deps.json, checked by tools/fetch.sh).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+      - name: Xvfb and ffmpeg (the fullscreen check's video)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb ffmpeg
+      - name: Electron x64, pinned
+        run: MYONI_DOWNLOADS="$RUNNER_TEMP/dl" tools/fetch.sh x64
+      - name: The app as build.sh makes it (packages, preload, ad blocker engines)
+        run: |
+          cd app
+          npm ci --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+          cd ..
+          python3 -I tools/gen-preload.py app/preload/page.src.js app/preload/page.js
+          node app/main/adblock-worker.js app/adblock
+      - name: The checks
+        run: |
+          # Ubuntu 24.04 keeps unprivileged user namespaces (Chromium's sandbox) from apps
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          EV=$(python3 -I -c 'import json; print(json.load(open("tools/deps.json"))["electron"]["version"])')
+          xvfb-run -a -s '-screen 0 1280x1024x24' \
+            node tools/m1test.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/m1"
+      - name: The checks' pictures, when one failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: m1test-pictures
+          path: ${{ runner.temp }}/m1/*.png
+          retention-days: 7
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+      - name: Room for the SDK image (about 15 GB unpacked)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Electron arm64 and at-spi2-core, pinned
+        run: MYONI_DOWNLOADS="$RUNNER_TEMP/dl" tools/fetch.sh arm64
+      - name: The Sailfish Platform SDK, pinned
+        run: |
+          IMAGE=$(python3 -I -c 'import json; print(json.load(open("tools/deps.json"))["sdk"]["image"])')
+          TARGET=$(python3 -I -c 'import json; print(json.load(open("tools/deps.json"))["sdk"]["target"])')
+          docker pull -q "$IMAGE"
+          # the same paths inside as outside: build.sh hands the SDK absolute paths
+          docker run -d --name sdk --privileged \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" "$IMAGE" sleep infinity
+          # The SDK's target comes without a compiler (mb2 installs a
+          # package's build needs). Its repositories are Jolla's release ones
+          # for this version, over https; Jolla's SDK turns their signature
+          # checks off (gpgcheck=0), so https is all that vouches for them.
+          docker exec -u mersdk sdk sb2 -t "$TARGET" -m sdk-install -R \
+            zypper --non-interactive in gcc-c++ make ninja
+          # the target's libraries, for the stand-ins (gen-stubs.py reads these four)
+          mkdir -p "$RUNNER_TEMP/work/sfos-sysroot"
+          docker exec -u mersdk sdk tar -C "/srv/mer/targets/$TARGET" -cf - lib64 usr/lib64 lib usr/lib \
+            | tar -C "$RUNNER_TEMP/work/sfos-sysroot" -xf -
+          echo "MYONI_SDK_EXEC=docker exec -u mersdk -w $GITHUB_WORKSPACE sdk sb2 -t $TARGET -m sdk-build" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          # the SDK's user writes into folders this runner's user makes
+          umask 000
+          MYONI_WORK="$RUNNER_TEMP/work" MYONI_DOWNLOADS="$RUNNER_TEMP/dl" NPROC=4 tools/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: harbour-myoni
+          path: |
+            ${{ runner.temp }}/work/myoni/harbour-myoni-*.rpm
+            ${{ runner.temp }}/work/myoni/myoni-update.tar.gz
+          retention-days: 7
+      - name: The build's logs, when it failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: build-logs
+          path: ${{ runner.temp }}/work/myoni/*.log
+          retention-days: 7

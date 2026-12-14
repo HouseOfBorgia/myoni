@@ -23,11 +23,14 @@
 # '/': myoni-entry:/<marker>; the part after the title's last '/' is then
 # exactly the marker. (Positional, so it stays last: Chromium puts switches
 # before arguments.)
-# POSIX sh (BusyBox); sits next to myoni.sh in ~/myoni/. The setup is
-# myoni.sh's default arm (std, swap-ahead); keep the two in step. No report:
-# the log is ~/myoni/logs/myoni.log or app-<key>.log, runs appended (a
-# second start must not empty the running copy's log), "[run]" lines
-# between them; moved to .old past 4 MB.
+# POSIX sh (BusyBox); sits next to myoni.sh in ~/myoni/, or in
+# /usr/share/harbour-myoni/ (the harbour-myoni package: /usr/bin/harbour-myoni
+# runs it). The setup is myoni.sh's default arm (std, swap-ahead); keep the
+# two in step. No report: the log is logs/myoni.log or app-<key>.log, runs
+# appended (a second start must not empty the running copy's log), "[run]"
+# lines between them; moved to .old past 4 MB. logs/ is beside the bundle
+# (~/myoni/logs), or for the package (root's, read-only) in
+# ~/.cache/harbour-myoni/logs.
 D=$(cd "$(dirname "$0")" && pwd)
 URL="$1"
 [ "$URL" = myoni-browser ] && URL=""
@@ -44,12 +47,13 @@ case "$URL" in
     [ -n "$URL" ] || { echo "no such web app: $K" >&2; exit 2; } ;;
 esac
 [ "$(id -u)" = 0 ] && { echo "Run as defaultuser, not root." >&2; exit 1; }
-mkdir -p "$D/logs"
+if [ -w "$D" ]; then LOGS="$D/logs"; else LOGS="${XDG_CACHE_HOME:-$HOME/.cache}/harbour-myoni/logs"; fi
+mkdir -p "$LOGS"
 case "$URL" in
-  "") L="$D/logs/myoni.log"; MARK=myoni-browser ;;
+  "") L="$LOGS/myoni.log"; MARK=myoni-browser ;;
   http://*|https://*)
     KEY=$(printf %s "$URL" | sha256sum | cut -c1-12)
-    L="$D/logs/app-$KEY.log"; MARK="myoni-app-$KEY" ;;
+    L="$LOGS/app-$KEY.log"; MARK="myoni-app-$KEY" ;;
   *) echo "usage: $0 [https address]" >&2; exit 2 ;;
 esac
 

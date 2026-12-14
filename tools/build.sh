@@ -8,45 +8,64 @@
 # libraries, the real ATK, the EGL adapter, sfoshelper (built in the Sailfish
 # SDK aarch64 target) and the app in resources/app. Writes only to
 # xbuild-work/myoni/. Output there: myoni-bundle.tar.gz (everything, unpack in
-# ~ on the phone) and myoni-update.tar.gz (all but Electron's own files).
+# ~ on the phone), myoni-update.tar.gz (all but Electron's own files) and the
+# harbour-myoni RPM (packaging/harbour-myoni.spec: the bundle in
+# /usr/share/harbour-myoni; version from app/package.json, release
+# 0.<UTC time> unless MYONI_RELEASE says, so each local build installs over
+# the last and a published release, 1 and up, over them all).
 # Settings (environment), with the defaults for a checkout beside the work
 # folders (<dir>/myoni, <dir>/xbuild-work, <dir>/scratch):
-#   MYONI_WORK        the work folder: the SDK sysroot (sfos-sysroot), output in myoni/
-#   MYONI_DOWNLOADS   where Electron's zip and at-spi2-core's source were unpacked
-#   ELECTRON_VERSION  45.6.2
+#   MYONI_WORK        the work folder: output in myoni/
+#   MYONI_SYSROOT     the SDK target's root, for the stand-ins (default
+#                     <work>/sfos-sysroot)
+#   MYONI_DOWNLOADS   where tools/fetch.sh put Electron's zip and at-spi2-core
+#   ELECTRON_VERSION  default tools/deps.json's
+#   MYONI_SDK_EXEC    how to run a command in the SDK's aarch64 target, as
+#                     words before "bash -c <script>" (CI: docker exec into
+#                     the Platform SDK container, sb2 -t <target> -m
+#                     sdk-build); default the Sailfish SDK's sfdk build-shell:
 #   SFDK              the Sailfish SDK's sfdk; SFDK_WORKSPACE, a folder it shares
 #   SFOS_TARGET       SailfishOS-5.1.0.11-aarch64.default
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 XB="${MYONI_WORK:-$(cd "$R/.." && pwd)/xbuild-work}"
 DL="${MYONI_DOWNLOADS:-$(cd "$R/.." && pwd)/scratch}"
-EV="${ELECTRON_VERSION:-45.6.2}"
+SYSROOT="${MYONI_SYSROOT:-$XB/sfos-sysroot}"
+EV="${ELECTRON_VERSION:-$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["electron"]["version"])' "$R/tools/deps.json")}"
 EZIP="${1:-$DL/dl-electron-$EV/electron-v$EV-linux-arm64.zip}"
 ATSPI_SRC="${2:-$(ls -d "$DL"/dl-at-spi2-core-*/x/at-spi2-core-* | sort -V | tail -1)}"
 SFDK="${SFDK:-$HOME/.local/bin/sfdk}"
 SFDK_WORKSPACE="${SFDK_WORKSPACE:-$(cd "$R/../.." && pwd)}"
 OUT="$XB/myoni"
 TARGET="${SFOS_TARGET:-SailfishOS-5.1.0.11-aarch64.default}"
+# sdk <script>: the script run by bash in the SDK's aarch64 target
+sdk() {
+  if [ -n "${MYONI_SDK_EXEC:-}" ]; then
+    # shellcheck disable=SC2086  # words on purpose
+    $MYONI_SDK_EXEC bash -c "$1"
+  else
+    (cd "$SFDK_WORKSPACE" && "$SFDK" -c target="$TARGET" build-shell bash -c "$1")
+  fi
+}
 
 rm -rf "$OUT" && mkdir -p "$OUT/electron" "$OUT/reallibs"
 unzip -q "$EZIP" -d "$OUT/electron"
 cp -a "$R/native" "$OUT/src"
-cd "$SFDK_WORKSPACE"
 # Real ATK first: gen-stubs.py must see it so no ATK symbol gets a stand-in.
-"$SFDK" -c target="$TARGET" build-shell bash -c "
+sdk "
 set -e
 cmake -S '$OUT/src/atk' -B '$OUT/atk-build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DATSPI_SRC='$ATSPI_SRC'
-ninja -C '$OUT/atk-build' -j\${NPROC:-10}
+ninja -C '$OUT/atk-build' -j${NPROC:-10}
 strip --strip-unneeded -o '$OUT/reallibs/libatk-1.0.so.0' '$OUT/atk-build/libatk-1.0.so.0'
 " > "$OUT/atk-build.log" 2>&1 || { tail -40 "$OUT/atk-build.log"; exit 1; }
 # Electron's own libffmpeg.so ships with it, so it counts as present.
 cp "$OUT/electron/libffmpeg.so" "$OUT/reallibs/"
-python3 -I "$R/native/stubs/gen-stubs.py" "$OUT/electron/electron" "$XB/sfos-sysroot" "$OUT/stubs-src" "$OUT/reallibs"
+python3 -I "$R/native/stubs/gen-stubs.py" "$OUT/electron/electron" "$SYSROOT" "$OUT/stubs-src" "$OUT/reallibs"
 
-"$SFDK" -c target="$TARGET" build-shell bash -c "
+sdk "
 set -e
 cmake -S '$OUT/src' -B '$OUT/build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUBS_DIR='$OUT/stubs-src'
-ninja -C '$OUT/build' -j\${NPROC:-10}
+ninja -C '$OUT/build' -j${NPROC:-10}
 strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so' '$OUT/build/libmyonicover.so' '$OUT/build/libtouchtime.so' '$OUT/build/libmyonicam.so' '$OUT/build/libmyonicam-gecko.so' '$OUT/build/myoni-camtest'
 " > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
 
@@ -109,5 +128,20 @@ tar -C "$OUT/bundle" -czf "$OUT/myoni-bundle.tar.gz" myoni
    echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; echo myoni/libswapahead.so; echo myoni/libmyonicover.so; echo myoni/libtouchtime.so
    echo myoni/libmyonicam.so; echo myoni/libmyonicam-gecko.so; echo myoni/myoni-camtest; } \
    | tar -czf "$OUT/myoni-update.tar.gz" -T -)
-du -sh "$B"; ls -l "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz"
-sha256sum "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$B/myoni"
+
+# The RPM, in the SDK's target (its rpm is the phone's). The bundle's own
+# libraries go in as a list, so rpm asks nothing of the system for them.
+V=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$R/app/package.json")
+REL="${MYONI_RELEASE:-0.$(date -u +%Y%m%d%H%M)}"
+BUNDLED=$(cd "$B" && ls | grep -E '^lib[A-Za-z0-9_.+-]*[.]so([.][0-9]+)*$' | paste -sd'|')
+rm -rf "$OUT/rpmbuild"
+sdk "
+set -e
+rpmbuild -bb --define '_topdir $OUT/rpmbuild' --define 'myoni_bundle $B' --define 'myoni_packaging $R/packaging' \
+  --define 'myoni_version $V' --define 'myoni_release $REL' --define 'myoni_bundled $BUNDLED' '$R/packaging/harbour-myoni.spec'
+" > "$OUT/rpm.log" 2>&1 || { tail -40 "$OUT/rpm.log"; exit 1; }
+RPM="$OUT/rpmbuild/RPMS/aarch64/harbour-myoni-$V-$REL.aarch64.rpm"
+cp "$RPM" "$OUT/"
+
+du -sh "$B"; ls -l "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$OUT/$(basename "$RPM")"
+sha256sum "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$OUT/$(basename "$RPM")" "$B/myoni"

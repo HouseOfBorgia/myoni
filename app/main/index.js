@@ -73,6 +73,9 @@ if (!app.requestSingleInstanceLock()) {
 }
 // Myoni's icon in the bundle (icons/, the harbour-myoni set)
 const ICON = path.join(path.dirname(process.execPath), 'icons', '172x172', 'harbour-myoni.png');
+// Installed from the harbour-myoni package (M3, root's /usr/share/harbour-myoni)
+// rather than unpacked in ~/myoni: the package brings its App Grid entry.
+const PACKAGED = path.dirname(process.execPath) === '/usr/share/harbour-myoni';
 const store = new Store(app.getPath('userData'));
 const theme = new Theme(cfg.zoom);
 seedDefaultZoom(app.getPath('userData'), cfg.zoom);
@@ -1388,7 +1391,7 @@ app.whenReady().then(() => {
   try {
     build = require('fs').readFileSync(path.join(__dirname, '..', 'build-id'), 'utf8').trim();
   } catch (e) { /* run from the repo */ }
-  log(`browser process: myoni ${app.getVersion()} build ${build} electron ${process.versions.electron} ` +
+  log(`browser process: myoni ${app.getVersion()} build ${build}${PACKAGED ? ' (package)' : ''} electron ${process.versions.electron} ` +
       `(Chromium ${process.versions.chrome}) zoom=${cfg.zoom} ` +
       `stats=${cfg.stats ? 1 : 0} keyboard=${cfg.kbd ? 1 : 0}`);
   privacy.load();
@@ -1400,7 +1403,7 @@ app.whenReady().then(() => {
   kbd.start();
   createWindow();
   if (!cfg.app)
-    webApps.ensureLauncher(ICON);
+    webApps.ensureLauncher(ICON, PACKAGED);
   if (cfg.stats) {
     app.getGPUInfo('complete').then((i) => {
       const a = i.auxAttributes || {};

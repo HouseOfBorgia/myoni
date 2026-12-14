@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
+# harbour-myoni -- Myoni from the harbour-myoni package: its launcher,
+# /usr/share/harbour-myoni/myoni-app.sh (no argument: Myoni; an https
+# address: that site as a web app; see there).
+exec /bin/sh /usr/share/harbour-myoni/myoni-app.sh "$@"

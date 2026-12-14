@@ -21,6 +21,8 @@ location and cameras, an ad blocker (Ghostery's) and cookie-banner handling.
   camera bridge, `sfoshelper` (keyboard, D-Bus)
 - `packaging/` the RPM: `harbour-myoni.spec`, the App Grid entry and
   `/usr/bin/harbour-myoni`
+- `icons/` the app icon: `icon.svg` and the App Grid sizes drawn from it
+  by `tools/icons.js` (run with the x64 Electron)
 - `tools/` the build (`build.sh`), the phone launch scripts, the PC test
   suite (`m1test.mjs`)
 - `PLAN.md` milestones, decisions and what was learned on the way

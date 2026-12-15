@@ -7,9 +7,22 @@ It plays H.264, AAC, VP9 and AV1 video, and gets a Sailfish-style interface:
 a floating toolbar, a tab view, the phone's theme, keyboard, notifications,
 location and cameras, an ad blocker (Ghostery's) and cookie-banner handling.
 
-**Status:** in development, used daily on one phone. The RPM
-(`harbour-myoni`) is being tried out; signed in-app updates come next (see
-`PLAN.md`).
+**Status:** in development, used daily on one phone.
+
+## Installing
+
+For 64-bit phones (aarch64) with Sailfish OS 5.1 or later. Each release on
+GitHub carries the `harbour-myoni` RPM.
+
+- With [Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon): add
+  `https://github.com/HouseOfBorgia/myoni`, and Harpoon keeps Myoni up to
+  date. The packages are signed by this repository's release workflow (a
+  GitHub build attestation): set Myoni's *Check build provenance* to "Refuse
+  unless verified", the workflow to `release.yml` and the refs to
+  `refs/tags/.*`, and Harpoon installs nothing else.
+- By hand: allow untrusted software (Settings, Untrusted software), download
+  the RPM from the latest release and open it, or in a terminal:
+  `devel-su pkcon install-local harbour-myoni-*.aarch64.rpm`.
 
 ## Layout
 
@@ -37,6 +50,11 @@ make and ninja installed in the target; its settings are at the top of the
 script. It makes
 the phone bundle and the `harbour-myoni` RPM in `xbuild-work/myoni/`. The PC
 checks: `node tools/m1test.mjs <x64 electron> app <output dir>`.
+
+A release: raise the version in `app/package.json` (and
+`app/package-lock.json`), then on main push an annotated tag with the notes,
+`git tag -a v0.2.0 -m 'What is new'`. `.github/workflows/release.yml` runs the
+checks, builds `harbour-myoni-0.2.0-1.aarch64.rpm` and publishes it.
 
 ## Licence
 

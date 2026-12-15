@@ -225,7 +225,7 @@ doesn't expose it, so it would need our own Electron build later.
       (main/index.js PACKAGED), Myoni writes no myoni.desktop and removes one whose
       ~/myoni is gone; the bundle's entry is "Myoni dev" while the package is in.
       Web app entries point at whichever copy ran last. Payload zstd 19 (SFOS's default)
-    - CI (M3.2, 2026-12-14, unpushed): .github/workflows/ci.yml on pushes to main and
+    - CI (M3.2, 2026-12-14, pushed 6b9c2ff, green from 23e483d): .github/workflows/ci.yml on pushes to main and
       pull requests, read-only, no secrets: "test" (m1test.mjs, x64 Electron under
       Xvfb; Ubuntu 24.04's AppArmor userns limit lifted for Chromium's sandbox) and
       "build" (build.sh with MYONI_SDK_EXEC = docker exec into the Platform SDK
@@ -250,6 +250,22 @@ doesn't expose it, so it would need our own Electron build later.
       same server trusted); actions pinned by
       commit, Dependabot proposes new ones; CODEOWNERS on .github/, the pins, fetch,
       build, fuses and packaging/. Branch protection to switch on (operator)
+    - releases for Harpoon (M3.3, 2026-12-15, operator: "wire it up to harpoon"):
+      Harpoon (github.com/JuhaniLehtimaeki/Harpoon, GPL-3.0, SFOS 5.0+, Obtainium-like)
+      tracks RPMs in GitHub releases: it compares the tag's version with the installed
+      package's Version (equal is "up to date", whatever the release number), skips a
+      release whose RPM file name isn't newer, ignores non-RPM files, installs through
+      PackageKit, can auto-update, and can refuse a package without a GitHub build
+      attestation from a given workflow and refs. So: .github/workflows/release.yml on a
+      tag v<version> (= app/package.json's, the commit on main): ci.yml as a reusable
+      workflow (workflow_call, input release -> MYONI_RELEASE=1), then publish (environment
+      "release"; attest-build-provenance on the RPM; release notes from the annotated tag's
+      message plus install notes; harbour-myoni-<v>-1.aarch64.rpm and SHA256SUMS; a re-run
+      replaces them). Version raised to 0.2.0: the phone has 0.1.0-0.<time>, which
+      Harpoon would count as up to date against a 0.1.0 release. Local builds after a
+      release need the next version to install over it. Harpoon covers most of the
+      in-app updater below (check, notify, download, verify, install, auto-update):
+      whether that and the Ed25519 keys are still wanted is the operator's call
     - a separate GPU process: not possible here. Ozone/Wayland draws to a window
       (wl_egl_window) only in the browser process; out of process it needs GBM and
       dmabuf buffers, which hybris EGL lacks (CEF probe, 2026-12-08). The GPU stays in

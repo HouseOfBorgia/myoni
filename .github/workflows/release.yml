@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
+# release -- pushing a version tag (v0.2.0, the same as app/package.json's
+# version, on main) runs ci.yml's checks and build with the RPM's release
+# number 1 (harbour-myoni-0.2.0-1.aarch64.rpm), then publishes the RPM as a
+# GitHub release with a build attestation (Sigstore, signed by this workflow)
+# and its checksum. Harpoon (github.com/JuhaniLehtimaeki/Harpoon) finds
+# releases like this, and can refuse a package this workflow didn't sign.
+# An annotated tag's message becomes the release notes:
+#   git tag -a v0.2.0 -m 'What is new'
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is app/package.json's version, on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(python3 -I -c 'import json; print(json.load(open("app/package.json"))["version"])')
+          if [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "::error::app/package.json has version $V, but the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+          # "behind" or "identical": the tagged commit is main's or an earlier one of it
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          case "$status" in
+            identical|behind) ;;
+            *) echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main ($status)"; exit 1 ;;
+          esac
+
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: '1'
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # the operator can require their approval here (Settings, Environments)
+    environment: release
+    permissions:
+      contents: write      # the release
+      id-token: write      # signing the attestation (Sigstore)
+      attestations: write  # keeping it with the repository, where Harpoon looks
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: harbour-myoni
+          path: out
+      - name: The package and its checksum
+        run: |
+          RPM="harbour-myoni-${GITHUB_REF_NAME#v}-1.aarch64.rpm"
+          test -f "out/$RPM" || { ls -l out; echo "::error::no out/$RPM"; exit 1; }
+          mkdir rel
+          mv "out/$RPM" rel/
+          cd rel
+          sha256sum "$RPM" > SHA256SUMS
+          cat SHA256SUMS
+          echo "RPM=$RPM" >> "$GITHUB_ENV"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: rel/${{ env.RPM }}
+      - name: Release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # an annotated tag's message, without a signature
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object.type + " " + .object.sha')
+          case "$ref" in
+            "tag "*) gh api "repos/$GITHUB_REPOSITORY/git/tags/${ref#tag }" --jq .message \
+                       | sed '/^-----BEGIN /,$d' > notes.md ;;
+            *) echo "Myoni ${GITHUB_REF_NAME#v}." > notes.md ;;
+          esac
+          {
+            echo
+            echo '## Installing'
+            echo
+            echo 'For 64-bit phones (aarch64) with Sailfish OS 5.1 or later.'
+            echo
+            echo "- With [Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon): add \`https://github.com/$GITHUB_REPOSITORY\`. Harpoon keeps Myoni up to date. For the strictest check, set Myoni's *Check build provenance* to \"Refuse unless verified\", the workflow to \`release.yml\` and the refs to \`refs/tags/.*\`."
+            echo "- By hand: allow untrusted software (Settings, Untrusted software), download \`$RPM\` and open it, or in a terminal: \`devel-su pkcon install-local $RPM\`."
+            echo
+            echo "The package carries a GitHub build attestation (\`gh attestation verify $RPM -R $GITHUB_REPOSITORY\`); \`SHA256SUMS\` has its checksum."
+          } >> notes.md
+          cat notes.md
+      - name: The release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R=(--repo "$GITHUB_REPOSITORY")
+          if gh release view "$GITHUB_REF_NAME" "${R[@]}" > /dev/null 2>&1; then
+            # a re-run replaces the release's files and notes
+            gh release upload "$GITHUB_REF_NAME" "rel/$RPM" rel/SHA256SUMS --clobber "${R[@]}"
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md "${R[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" "rel/$RPM" rel/SHA256SUMS --verify-tag \
+              --title "Myoni ${GITHUB_REF_NAME#v}" --notes-file notes.md "${R[@]}"
+          fi

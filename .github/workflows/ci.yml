@@ -3,8 +3,9 @@
 # ci -- on every push to main and every pull request: the PC checks
 # (tools/m1test.mjs, x64 Electron under Xvfb) and the phone build
 # (tools/build.sh in the Sailfish Platform SDK container: the bundle, the
-# update and the harbour-myoni RPM, kept as artifacts for a week). No
-# secrets and read-only: nothing here signs or publishes. Everything from
+# update and the harbour-myoni RPM, kept as artifacts for a week); also run
+# by release.yml for a version tag, which publishes the RPM. No secrets and
+# read-only: nothing here signs or publishes. Everything from
 # outside is pinned: actions by commit, the SDK image by digest, Electron
 # and at-spi2-core by sha256 (tools/deps.json, checked by tools/fetch.sh).
 name: ci
@@ -14,6 +15,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: the RPM's release number (build.sh's MYONI_RELEASE); empty for 0.<UTC time>
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -99,6 +106,8 @@ jobs:
             | tar -C "$RUNNER_TEMP/work/sfos-sysroot" -xf -
           echo "MYONI_SDK_EXEC=docker exec -u mersdk -w $GITHUB_WORKSPACE sdk sb2 -t $TARGET -m sdk-build" >> "$GITHUB_ENV"
       - name: Build
+        env:
+          MYONI_RELEASE: ${{ inputs.release }}
         run: |
           # the SDK's user writes into folders this runner's user makes
           umask 000

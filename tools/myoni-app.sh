@@ -68,7 +68,14 @@ export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 # The languages pages see (navigator.languages, Accept-Language): from LANG
 # alone Chromium lists each twice ("en-GB, en, en"), which no phone's
 # browser does; LANGUAGE set to the same gives "en-GB, en"
-[ -z "$LANGUAGE" ] && [ -n "$LANG" ] && export LANGUAGE="${LANG%%.*}"
+# (no LANG, or C/POSIX: en_US, as Chromium's default, so workers list it the
+# same way too: "en-US, en", not "en-US" against the pages' "en-US, en")
+if [ -z "$LANGUAGE" ]; then
+  case "${LANG%%.*}" in
+    ""|C|POSIX) export LANGUAGE=en_US ;;
+    *) export LANGUAGE="${LANG%%.*}" ;;
+  esac
+fi
 
 FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
 # Debugging from the build PC (started by hand only, never by the launcher):

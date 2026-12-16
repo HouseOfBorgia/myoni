@@ -20,8 +20,10 @@ export function launch(electron, appDir, out, url, extraEnv = {}, port = 9333, t
     HOME: out, XDG_CONFIG_HOME: join(out, 'config'),
   }, extraEnv);
   // as myoni-app.sh: the languages from LANG, listed once
-  if (!env.LANGUAGE && env.LANG)
-    env.LANGUAGE = env.LANG.split('.')[0];
+  if (!env.LANGUAGE) {
+    const l = (env.LANG || '').split('.')[0];
+    env.LANGUAGE = !l || l === 'C' || l === 'POSIX' ? 'en_US' : l;
+  }
   // MYONI_TEST_ARGS: extra Chromium switches, space-separated
   const extra = (process.env.MYONI_TEST_ARGS || '').split(' ').filter(Boolean);
   const child = spawn(electron, ['--ozone-platform=headless', '--touch-events=enabled', ...extra, ...switches,

@@ -15,8 +15,8 @@
 <!-- the bar (bar.css "the bar"): the glass behind, the row of buttons; folded
      (main/index.js "the floating bar") the glass is a strip under the site -->
 <div id="bar" class="bar">
-  <div id="barbg" class="barbg glass"><div class="progress"></div>
-    <svg class="outline" aria-hidden="true"><rect pathLength="100"></rect></svg></div>
+  <div id="barbg" class="barbg glass"><div class="progress"></div></div>
+  <div class="ringbox" aria-hidden="true"><svg class="outline"><rect pathLength="100"></rect></svg></div>
   <div id="barrow" class="barrow">
     <button id="back" class="btn" aria-label="Back"></button>
     <div id="site" class="site" role="button" aria-label="Address">
@@ -78,6 +78,17 @@
   <div id="prompttitle" class="dialogtitle"></div>
   <div id="prompttext" class="dialogtext"></div>
   <div id="promptextra"></div>
+</div>
+
+<!-- the link menu (panels.js "the link menu"): a finger held on a link or a
+     picture in the page -->
+<div id="ctx" class="ctx">
+  <div id="ctxhead" class="ctxhead">
+    <div id="ctxtitle" class="ctxtitle"></div>
+    <div id="ctxsub" class="ctxsub"></div>
+  </div>
+  <div id="ctxgap" class="ctxgap"></div>
+  <div id="ctxmenu" class="ctxmenu"></div>
 </div>
 
 <div id="grid" class="grid glass">

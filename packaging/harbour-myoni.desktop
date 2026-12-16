@@ -7,4 +7,7 @@ Exec=/usr/bin/harbour-myoni myoni-browser
 X-Nemo-Application-Type=no-invoker
 
 [X-Sailjail]
-Sandboxing=Disabled
+Permissions=Internet;Audio;Microphone;Camera;Location;UserDirs;RemovableMedia
+OrganizationName=org.myoni
+ApplicationName=browser
+ExecDBus=/usr/bin/sailjail -p harbour-myoni.desktop /usr/bin/harbour-myoni %u

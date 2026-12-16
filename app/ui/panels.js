@@ -326,6 +326,23 @@ function fillPanel() {
         s.cookiePopups, (v) => set('cookiePopups', v)));
       body.append(textSwitch('Allow third-party cookies', 'Off: sites can\'t follow you through other sites\' frames and ads',
         s.thirdPartyCookies, (v) => set('thirdPartyCookies', v)));
+      // what sites are told (main/identity.js), the noise (preload/page.js)
+      body.append(comboBox('Present as', [
+        { value: 'android', text: 'Chromium on Android' },
+        { value: 'linux', text: 'Chromium on Linux' },
+      ], s.identity, (v) => set('identity', v),
+      'What sites are told this browser is. Android gets phone layouts and is one of millions; Linux is the truth, and rare'));
+      body.append(textSwitch('Fingerprint noise', 'Canvas, graphics and audio readouts changed slightly for each site, so sites can\'t match you up. Rarely, a site\'s checks fail',
+        s.fpNoise, (v) => set('fpNoise', v)));
+      body.append(textSwitch('HTTPS first', 'Addresses without https are tried with it first; plain http only if the site has nothing else',
+        s.httpsUpgrade, (v) => set('httpsUpgrade', v)));
+      body.append(comboBox('Encrypted DNS', [
+        { value: 'off', text: 'Off (the network\'s DNS)' },
+        { value: 'quad9', text: 'Quad9' },
+        { value: 'mullvad', text: 'Mullvad' },
+        { value: 'cloudflare', text: 'Cloudflare' },
+      ], s.dns, (v) => set('dns', v),
+      'Site names looked up over an encrypted connection. Turn it off for Wi-Fi with a sign-in page'));
       body.append(section('Browsing'));
       body.append(textSwitch('Swipe for back and forward', 'Drag from the middle of the page: right goes back, left goes forward',
         s.swipeNav, (v) => set('swipeNav', v)));
@@ -688,5 +705,82 @@ modeHooks.push((m) => {
     for (const x of remorses.splice(0))
       x.now();   // as Silica: leaving the page does what was waiting
     $('remorsetop').textContent = '';
+  }
+});
+
+// ------------------------------------------------------------- the link menu
+
+// A finger held on a link or a picture in the page (main/index.js
+// page:context): sailfish-components-webview's ContextMenu, its items and
+// words, in its order; Google Lens added for pictures. A choice (or none:
+// a tap off the items, the mode left) goes back as 'ctx'.
+let ctxOpen = null;
+
+function ctxDone(op) {
+  if (!ctxOpen)
+    return;
+  ctxOpen = null;
+  api.send('do', { a: 'ctx', op });
+  if (mode === 'context')
+    setMode('bar');
+}
+
+api.on('context', (d) => {
+  if (!d || typeof d !== 'object' || (mode !== 'bar' && mode !== 'context'))
+    return;
+  const link = String(d.link || ''), image = String(d.image || ''), text = String(d.text || '');
+  const scheme = String(d.scheme || '');
+  const webImage = /^https?:/i.test(image);
+  const items = [];
+  if (link && !d.web && d.outside)
+    items.push([{ mailto: 'Write email', tel: 'Call', sms: 'Send message' }[scheme] || 'Open link', 'outside']);
+  if (link && d.web)
+    items.push(['Open link in a new tab', 'newtab']);
+  if (link) {
+    items.push(['Share', 'share']);
+    items.push(['Copy link', 'copy']);
+  }
+  if (link && !image && text && text !== link)
+    items.push(['Copy text', 'copytext']);
+  if (link && d.web)
+    items.push(['Save link', 'savelink']);
+  if (image) {
+    items.push(['Open image in a new tab', 'openimg']);
+    items.push(['Save image', 'saveimg']);
+  }
+  if (webImage) {
+    items.push(['Share image', 'shareimg']);
+    items.push(['Copy image link', 'copyimg']);
+    items.push(['Search with Google Lens', 'lens']);
+  }
+  if (!items.length)
+    return;
+  // the link's text (or its address) on top; the picture's address (or
+  // the link's) under it, unless the same; a data: picture has none
+  const title = text || link;
+  const sub = image === 'data:' ? String(d.alt || '') : (image || link);
+  $('ctxtitle').textContent = title;
+  $('ctxsub').textContent = sub !== title ? sub : '';
+  $('ctxsub').classList.toggle('alone', !title);
+  const menu = $('ctxmenu');
+  menu.textContent = '';
+  for (const [label, op] of items) {
+    const b = el('button', '', label);
+    b.addEventListener('click', () => ctxDone(op));
+    menu.append(b);
+  }
+  // (a menu already up is simply replaced: main keeps the newest link)
+  ctxOpen = { link, image };
+  $('ctx').scrollTop = 0;
+  setMode('context');
+});
+for (const id of ['ctxhead', 'ctxgap'])
+  $(id).addEventListener('click', () => ctxDone('close'));
+$('ctx').addEventListener('contextmenu', (e) => e.preventDefault());
+// the mode left some other way (the tab view, a prompt): no choice
+modeHooks.push((m, was) => {
+  if (was === 'context' && m !== 'context' && ctxOpen) {
+    ctxOpen = null;
+    api.send('do', { a: 'ctx', op: 'close' });
   }
 });

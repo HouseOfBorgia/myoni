@@ -13,6 +13,7 @@ import { writeFileSync, readFileSync, existsSync, statSync, mkdirSync } from 'no
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { sleep, launch, targets, connect, evalIn, stepper, tap, pinch, shot } from './cdp.mjs';
 
 const [electron, appDir, out] = process.argv.slice(2);
@@ -47,10 +48,53 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'video/webm', 'accept-ranges': 'bytes', 'content-length': webm.length });
     return res.end(webm);
   }
+  if (u.pathname === '/pingme') {   // <a ping> (hyperlink auditing is off)
+    hits.pings = (hits.pings || 0) + 1;
+    res.writeHead(204);
+    return res.end();
+  }
+  // the identity in a cross-site frame and a service worker
+  const fpInfo = `(async (n) => [n.userAgent, n.platform, n.languages.join(), n.userAgentData.platform, n.userAgentData.mobile].join('|'))`;
+  if (u.pathname === '/fpsw.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript' });
+    return res.end(`self.onmessage = async (e) => e.source.postMessage(await ${fpInfo}(navigator));`);
+  }
+  if (u.pathname === '/fpframe')
+    return html(`<script>${fpInfo}(navigator).then((v) => parent.postMessage(v, '*'))</script>`);
+  if (u.pathname === '/fpx')
+    return html(`<title>FPX</title><script>window.fpx = (async () => {
+      const page = await ${fpInfo}(navigator);
+      const reg = await navigator.serviceWorker.register('/fpsw.js'); await navigator.serviceWorker.ready;
+      const sw = await new Promise((r) => { navigator.serviceWorker.onmessage = (e) => r(e.data); (reg.active || reg.waiting || reg.installing).postMessage(1); });
+      const f = document.createElement('iframe'); f.src = 'http://localhost:' + location.port + '/fpframe'; document.body.append(f);
+      const frame = await new Promise((r) => { window.onmessage = (e) => r(e.data); });
+      return JSON.stringify({ page, sw, frame });
+    })();</script>`);
+  // a video that can't play (Myoni's log names the error: main/identity.js)
+  if (u.pathname === '/badvideo.mp4') {
+    res.writeHead(200, { 'content-type': 'video/mp4' });
+    return res.end(Buffer.from('AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDE=', 'base64'));
+  }
+  // a video whose bytes never come (a play that gets stuck), closed after 15 s
+  if (u.pathname === '/stall.mp4') {
+    res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': '1000000' });
+    setTimeout(() => res.destroy(), 15000);
+    return;
+  }
+  if (u.pathname === '/stall')
+    return html('<title>STALL</title><video id=v src="/stall.mp4" muted style="width:300px;height:200px;background:#333"></video>' +
+      '<script>setTimeout(() => v.play().catch(() => {}), 300)</script>');
+  if (u.pathname === '/badvideo')
+    return html('<title>BADV</title><video src="/badvideo.mp4" autoplay muted></video>');
+  if (u.pathname === '/fp')
+    return html('<title>FP</title><body><a id=pa href="#x" ping="/pingme" style="display:block;height:40px">ping</a>' +
+      '<canvas id=cv width=120 height=40></canvas></body>');
   if (u.pathname === '/text')
     return html('<title>Text</title><body style="margin:0;font:18px sans-serif;padding:12px">' +
       '<p id=a>First paragraph with several words in it, long enough to wrap over more than one line on a phone screen here.</p>' +
-      '<p id=b>Call 0401234567 now.</p><p><a id=l href="/b">A link to hold</a></p></body>');
+      '<p id=b>Call 0401234567 now.</p><p><a id=l href="/b">A link to hold</a></p>' +
+      '<p><img id=i alt="A test picture" width=160 height=60 style="background:#08f" ' +
+      'src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="></p></body>');
   if (u.pathname === '/video')
     return html('<title>Video</title><body style="margin:0"><div id=pl style="position:relative;height:240px;background:#000">' +
       '<video id=v src="/v.webm" muted loop autoplay playsinline style="width:100%;height:100%"></video>' +
@@ -240,7 +284,9 @@ try {
 const run = launch(electron, appDir, out, `${base}/a`,
   { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir,
     ...(camLib ? { LD_PRELOAD: camLib, MYONI_CAM: 'pattern' } : {}) }, 9334,
-  ['myoni-entry:/myoni-browser']);   // as myoni-app.sh starts Myoni
+  ['myoni-entry:/myoni-browser'],   // as myoni-app.sh starts Myoni
+  // a made-up name for this server, for the https-first check
+  ['--host-resolver-rules=MAP up.myoni-test.net 127.0.0.1']);
 
 // Lipstick's window-to-icon match (JollaSystemInfo.matchingPidForCommand,
 // from lipstick's code): the entry's Exec split on whitespace, invoker /
@@ -580,13 +626,30 @@ try {
   check('settings offer the ad blocker and its kinds of lists', /Ad blocker[^]*Block ads[^]*Block trackers[^]*Hide annoyances/.test(settingsText));
   // a kind off: the others merged (in a worker) and loaded; on again: the three
   await bar(`api.send('do', { a: 'set', key: 'adblockTrackers', value: false }); true`);
-  const kindOff = await waitFor(async () => /ad blocker: ads\+annoyances from adblock-3\//.test(run.log()), 5000);
+  const kindOff = await waitFor(async () => /ad blocker: ads\+annoyances from adblock-6\//.test(run.log()), 5000);
   await bar(`api.send('do', { a: 'set', key: 'adblockTrackers', value: true }); true`);
-  const kindOn = await waitFor(async () => /ads\+annoyances from adblock-3\/[^]*ad blocker: ads\+trackers\+annoyances from adblock-3\//.test(run.log()), 5000);
+  const kindOn = await waitFor(async () => /ads\+annoyances from adblock-6\/[^]*ad blocker: ads\+trackers\+annoyances from adblock-6\//.test(run.log()), 5000);
   check('ad blocker kinds: trackers off merges ads and annoyances, on again all three', kindOff && kindOn, `off ${kindOff} on ${kindOn}`);
+  // the shipped engines (build.sh): Reddit keeps its touchmove listeners
+  // (Fanboy's blanket rule took them all: carousels didn't swipe), and
+  // AdGuard's rule against the app sheet's scroll lock stays
+  {
+    const req = createRequire(join(appDir, 'package.json'));
+    const { FiltersEngine } = req('@ghostery/adblocker');
+    const eng = FiltersEngine.merge(['ads', 'trackers', 'annoyances'].map((k) =>
+      FiltersEngine.deserialize(new Uint8Array(readFileSync(join(appDir, 'adblock', `adblock-${k}.bin`))))));
+    const sc = eng.getCosmeticsFilters({ url: 'https://www.reddit.com/', hostname: 'www.reddit.com', domain: 'reddit.com',
+      getBaseRules: false, getInjectionRules: true, getExtendedRules: false, getRulesFromHostname: true, getRulesFromDOM: false }).scripts;
+    const args = sc.map((s) => (s.match(/\(\.\.\.\[`([^`]*)`,`([^`]*)`/) || []).slice(1).join(', '));
+    check('Reddit keeps its touchmove listeners; the scroll-lock rule stays; its app sheet holds no videos',
+      !args.includes('touchmove, {{2}}') && args.some((a) => a.startsWith('touchmove, \\.preventDefault')) &&
+      args.some((a) => a.startsWith('data-blocks-background-playback, ')), args.join(' ; ').slice(0, 400));
+  }
   await evalIn(pageC, `location.href = '/consent'`);
   const answer = await waitFor(async () => evalIn(pageC, 'window.answer || null'), 8000);
   check('cookie pop-up rejected', answer === 'reject', String(answer));
+  check('looking for cookie pop-ups stops 10 s into a page', /cookie pop-ups: detection for at most 10 s a page/.test(run.log()),
+    (run.log().match(/cookie pop-ups: [^\n]*(capped|at most)[^\n]*/) || ['no line'])[0]);
 
   // ---- file uploads (main/files.js): the picker in the bar, only image files
   // offered for accept=image/*, the file reaches the page; Back cancels
@@ -662,6 +725,8 @@ try {
     const ptOf = async (id, from, to) => JSON.parse(await evalIn(pageC, `JSON.stringify((() => {
       const t = document.getElementById('${id}').firstChild, r = document.createRange();
       r.setStart(t, ${from}); r.setEnd(t, ${to}); const b = r.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })())`));
+    const ptOf0 = async (id) => JSON.parse(await evalIn(pageC, `JSON.stringify((() => {
+      const b = document.getElementById('${id}').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })())`));
     const selNow = () => evalIn(pageC, 'String(getSelection())');
     const holdAt = async ([x, y], waits) => {
       const seen = [];
@@ -687,13 +752,50 @@ try {
     const phone = await bar(`document.body.classList.contains('selphone') && getComputedStyle($('selcall')).display !== 'none'`);
     await bar(`$('selcall').click(); true`);
     const called = await waitFor(async () => /outside \(test\): tel:0401234567/.test(run.log()), 2000);
-    const lnk = await ptOf('l', 2, 6);
-    const linkSel = (await holdAt(lnk, [700]))[0];
-    const stayed = (await evalIn(pageC, 'document.title')) === 'Text';
-    check('the toolbar: Clear, Call for a number; a held link doesn\'t open', cleared && phone && called && linkSel === 'link' && stayed,
-      `cleared ${cleared}, phone ${phone}, called ${called}, link held ${JSON.stringify(linkSel)}, stayed ${stayed}`);
+    check('the toolbar: Clear, Call for a number', cleared && phone && called, `cleared ${cleared}, phone ${phone}, called ${called}`);
     await bar(`$('selclear').click(); true`);
     await sleep(400);
+
+    // a held link: Sailfish's link menu (no selection, the link not opened);
+    // Copy link copies it, says so, closes. A held picture: its own items;
+    // a tap off the items closes.
+    const ctxItems = () => bar(`document.body.classList.contains('ctxopen') ? [...$('ctxmenu').children].map((b) => b.textContent).join('|') : ''`);
+    const lnk = await ptOf('l', 2, 6);
+    const linkSel = (await holdAt(lnk, [700]))[0];
+    const linkMenu = await ctxItems();
+    const stayed = (await evalIn(pageC, 'document.title')) === 'Text';
+    const linkTitle = await bar(`$('ctxtitle').textContent + ' / ' + $('ctxsub').textContent`);
+    await sleep(350);
+    await step('link-menu', pageC, barC);
+    await bar(`document.body.classList.remove('noticeup'); [...$('ctxmenu').children].find((b) => b.textContent === 'Copy link').click(); true`);
+    const copiedLink = await waitFor(async () => /link menu: copy/.test(run.log()) && (await bar(`document.body.classList.contains('noticeup') && !document.body.classList.contains('ctxopen')`)), 2000);
+    check('a held link opens the link menu; Copy link copies it', linkSel === '' && stayed && copiedLink &&
+      linkMenu === 'Open link in a new tab|Share|Copy link|Copy text|Save link' && /^A link to hold \/ http:\/\/127\.0\.0\.1:\d+\/b$/.test(linkTitle),
+      `selection ${JSON.stringify(linkSel)}, menu ${linkMenu}, head ${JSON.stringify(linkTitle)}, stayed ${stayed}, copied ${copiedLink}`);
+    await holdAt(await ptOf0('i'), [700]);
+    const imgMenu = await ctxItems();
+    const imgHead = await bar(`$('ctxtitle').textContent + ' / ' + $('ctxsub').textContent`);
+    await bar(`$('ctxgap').click(); true`);
+    const imgClosed = await waitFor(async () => /link menu: close/.test(run.log()) && !(await bar(`document.body.classList.contains('ctxopen')`)), 2000);
+    check('a held picture: its items (a data: one can\'t be shared); a tap off them closes', imgMenu === 'Open image in a new tab|Save image' &&
+      imgHead === ' / A test picture' && imgClosed, `menu ${imgMenu}, head ${JSON.stringify(imgHead)}, closed ${imgClosed}`);
+
+    // the Web Share API (Chromium has none on Linux): Sailfish's share sheet
+    // after a tap; without one refused; files declined
+    await evalIn(pageC, `window.shareRes = 'none'; const sb = document.createElement('button'); sb.id = 'sb'; sb.textContent = 'Share';
+      sb.style.cssText = 'position:fixed;left:10px;bottom:10px;width:120px;height:50px';
+      sb.onclick = () => navigator.share({ title: 'Beta page', url: '/b' }).then(() => { shareRes = 'ok'; }, (e) => { shareRes = e.name; });
+      document.body.append(sb); true`);
+    await sleep(5200);   // the hold's touches count as a tap for 5 s (the user activation's lifespan)
+    const noTap = await evalIn(pageC, `navigator.share({ url: '/b' }).then(() => 'ok', (e) => e.name)`);
+    const can = await evalIn(pageC, `[navigator.canShare({ url: '/b' }), navigator.canShare({ files: [new File(['x'], 'x.txt')] }), navigator.canShare({ url: 'ftp://x/' })].join(' ')`);
+    const [bx, by] = await ptOf0('sb');
+    await pageC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bx, y: by }] });
+    await sleep(60);
+    await pageC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const shared = await waitFor(async () => (await evalIn(pageC, 'shareRes')) === 'ok' && /page shared by the site \(a link\)/.test(run.log()), 3000);
+    check('sites\' Share buttons get navigator.share (Sailfish\'s sheet after a tap)', shared && noTap === 'NotAllowedError' && can === 'true false false',
+      `tapped ${shared} (${await evalIn(pageC, 'shareRes')}), no tap ${noTap}, canShare ${can}`);
 
     // the handles: a hold on "several", let go; the end handle dragged down a
     // line (the page zoomed 2x meanwhile), let go: more selected, copied again
@@ -1151,6 +1253,104 @@ try {
       lit++;
   check('the cover shows the page', lit > 1000, `${lit} pixels drawn`);
   check('no cover button without media', existsSync(join(coverDir, 'actions')) && readFileSync(join(coverDir, 'actions'), 'utf8') === '\n');
+
+  // ---- what sites are told Myoni is (main/identity.js): Chromium on
+  // Android everywhere (page, worker, headers), no plugins; "Desktop site"
+  // and the Linux setting honest Linux; no <a ping>; WebRTC no local
+  // addresses; the noise setting the same per site, another per site;
+  // https first with a fallback
+  {
+    const fpLoad = async (u) => {
+      await evalIn(pageC, `location.href = '${u}'`);
+      return waitFor(async () => (await evalIn(pageC, 'document.title')) === 'FP', 6000);
+    };
+    const readout = () => evalIn(pageC, `(async () => {
+      const w = await new Promise(r => { const k = new Worker(URL.createObjectURL(new Blob(['postMessage([navigator.platform, navigator.languages.join(), navigator.userAgentData.platform, navigator.userAgent])']))); k.onmessage = e => r(e.data); });
+      const hi = await navigator.userAgentData.getHighEntropyValues(['architecture', 'formFactors', 'platformVersion']);
+      return JSON.stringify({ ua: navigator.userAgent, plat: navigator.userAgentData.platform, mob: navigator.userAgentData.mobile, hi,
+        plugins: navigator.plugins.length, pdf: navigator.pdfViewerEnabled, sameWorker: w[0] === navigator.platform && w[1] === navigator.languages.join() && w[2] === navigator.userAgentData.platform && w[3] === navigator.userAgent });
+    })()`).then(JSON.parse);
+    await fpLoad(`${base}/fp`);
+    const a = await readout();
+    const androidOk = /\(Linux; Android 10; K\).*Chrome\/\d+\.0\.0\.0 Mobile Safari/.test(a.ua) && a.plat === 'Android' && a.mob && a.hi.architecture === '' &&
+      a.hi.formFactors.join() === 'Mobile' && /^\d+\.0\.0$/.test(a.hi.platformVersion) && a.plugins === 0 && a.pdf === false && a.sameWorker;
+    await bar(`api.send('menu', { a: 'desktop' }); true`);
+    await sleep(300);
+    await fpLoad(`${base}/fp`);
+    const dsk = await readout();
+    await bar(`api.send('menu', { a: 'desktop' }); true`);
+    await sleep(300);
+    await bar(`api.send('do', { a: 'set', key: 'identity', value: 'linux' }); true`);
+    await sleep(300);
+    await fpLoad(`${base}/fp`);
+    const lin = await readout();
+    await bar(`api.send('do', { a: 'set', key: 'identity', value: 'android' }); true`);
+    await sleep(300);
+    const dskOk = /X11; Linux x86_64.*Safari\/537\.36$/.test(dsk.ua) && !/Mobile/.test(dsk.ua) && dsk.plat === 'Linux' && !dsk.mob && dsk.sameWorker;
+    const linOk = /X11; Linux x86_64.*Mobile Safari/.test(lin.ua) && lin.plat === 'Linux' && lin.mob && lin.plugins > 0 && lin.sameWorker;
+    check('sites see Chromium on Android, the same in workers; Desktop site and the Linux setting say Linux', androidOk && dskOk && linOk,
+      `android ${JSON.stringify(a)}, desktop ${dskOk} (${dsk.plat} ${dsk.mob}), linux ${linOk} (${lin.plat} ${lin.mob} plugins ${lin.plugins})`);
+    // a cross-site frame (its own renderer) and a service worker say the same
+    await evalIn(pageC, `location.href = '/fpx'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'FPX', 6000);
+    const x = JSON.parse(await evalIn(pageC, `Promise.race([window.fpx, new Promise((r) => setTimeout(() => r('{}'), 8000))])`) || '{}');
+    check('a cross-site frame and a service worker say what the page says', !!x.page && x.frame === x.page && x.sw === x.page && /Android/.test(x.page),
+      `page ${x.page}, frame ${x.frame}, service worker ${x.sw}`);
+    // a video that fails is in Myoni's log, with its error
+    await evalIn(pageC, `location.href = '/badvideo'`);
+    const vlog = await waitFor(async () => (run.log().match(/media error tab-wc=\d+ PipelineStatus::DEMUXER_ERROR[^\n]*/) || [null])[0], 6000);
+    check('a video that fails is logged with its error', !!vlog, String(vlog));
+    // a tap on a video is logged, with the video 1.5 s and 6 s later (this
+    // one's bytes never come: playing, nothing to show)
+    await evalIn(pageC, `location.href = '/stall'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'STALL', 5000);
+    await sleep(800);
+    const vr = await evalIn(pageC, `JSON.stringify((() => { const b = v.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })())`);
+    const vp = JSON.parse(vr);
+    await tap(pageC, vp.x, vp.y);
+    const tlog = await waitFor(async () => (run.log().match(/tap on player tab=\d+ video:[^\n]*/) || [null])[0], 9000);
+    check('a tap on a video player is logged, and the video 6 s later', !!tlog && /click=video/.test(tlog) && /6 s: playing ready=0/.test(tlog), String(tlog));
+
+    await fpLoad(`${base}/fp`);
+    const pings0 = hits.pings || 0;
+    await evalIn(pageC, `document.getElementById('pa').click(); true`);
+    await sleep(500);
+    const cands = await evalIn(pageC, `new Promise(res => { const pc = new RTCPeerConnection(); const c = [];
+      pc.onicecandidate = e => { if (e.candidate) c.push(e.candidate.candidate); else res(c.join('|')); };
+      pc.createDataChannel('x'); pc.createOffer().then(o => pc.setLocalDescription(o)); setTimeout(() => res(c.join('|')), 3000); })`);
+    check('no <a ping> requests; WebRTC shows no local addresses', (hits.pings || 0) === pings0 && !/typ host/.test(cands),
+      `pings ${(hits.pings || 0) - pings0}, candidates ${JSON.stringify(cands.slice(0, 200))}`);
+
+    // (rectangles only: Chromium's own text drawing changes once a canvas
+    // has been read back, GPU to CPU, so text reads differently each time)
+    const canvasHash = () => evalIn(pageC, `(() => { const c = document.getElementById('cv'), x = c.getContext('2d');
+      x.clearRect(0, 0, 120, 40); x.fillStyle = '#f60'; x.fillRect(10, 5, 60, 25); x.fillStyle = 'rgba(0, 102, 153, 0.7)'; x.fillRect(40, 15, 70, 20);
+      const s = c.toDataURL(); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+      const d = x.getImageData(0, 0, 120, 40).data; let g = 0; for (let i = 0; i < d.length; i++) g = (g * 31 + d[i]) | 0; return h + '/' + g; })()`);
+    const plain = await canvasHash();
+    await bar(`api.send('do', { a: 'set', key: 'fpNoise', value: true }); true`);
+    await sleep(300);
+    await fpLoad(`${base}/fp`);
+    const n1 = await canvasHash(), n2 = await canvasHash();
+    await fpLoad(`http://localhost:${P}/fp`);
+    const other = await canvasHash();
+    await bar(`api.send('do', { a: 'set', key: 'fpNoise', value: false }); true`);
+    await sleep(300);
+    await fpLoad(`${base}/fp`);
+    const off = await canvasHash();
+    check('fingerprint noise: the same twice on a site, another on another site, none when off',
+      n1 === n2 && n1 !== plain && other !== n1 && other !== plain && off === plain, `plain ${plain}, noised ${n1} ${n2}, other site ${other}, off ${off}`);
+
+    // https first: this server has no https, so the try fails and the http
+    // address loads; the host then stays on http
+    await evalIn(pageC, `location.href = 'http://up.myoni-test.net:${P}/fp'`);
+    const fellBack = await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'FP' &&
+      /https: up\.myoni-test\.net failed over https/.test(run.log()), 8000);
+    const proto = await evalIn(pageC, 'location.protocol');
+    check('https first: a site without https falls back to http', fellBack && proto === 'http:', `fell back ${fellBack}, ${proto}`);
+    // back to this server's own address (the made-up name is this run's only)
+    await fpLoad(`${base}/fp`);
+  }
 
   // ---- a second download breaks; Myoni quits; after a restart it resumes
   await evalIn(pageC, `location.href = '/file2'`);

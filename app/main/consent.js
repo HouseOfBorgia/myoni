@@ -24,6 +24,23 @@ const { log } = require('./util');
 const DIR = path.join(__dirname, '..', 'vendor', 'autoconsent');
 const DEBUG = process.env.MYONI_CONSENT_LOG === '1';   // the engine's own console logs
 
+// Looking for a pop-up stops 10 s into the page (performance.now(): from the
+// page's start). The engine retries up to detectRetries times, each after
+// 500 ms *and* a change to the page: on a page with no pop-up and little
+// change, the rest of its tries came while scrolling (each a pass over every
+// rule: 22-36 ms on the phone, two or three frames; a Doxygen site's table of
+// contents changed on every scroll). Pop-ups come within seconds of loading.
+const DETECT_MS = 10000;
+const RETRY = '    if (foundCMPs.length === 0 && retries > 0) {';
+function capDetection(code) {
+  if (code.split(RETRY).length !== 2) {
+    log('cookie pop-ups: the engine changed, detection not capped (consent.js capDetection)');
+    return code;
+  }
+  log(`cookie pop-ups: detection for at most ${DETECT_MS / 1000} s a page`);
+  return code.replace(RETRY, `    if (foundCMPs.length === 0 && retries > 0 && performance.now() < ${DETECT_MS}) {`);
+}
+
 class Consent {
   // opts: on() -> whether to answer pop-ups (the setting)
   constructor(opts) {
@@ -38,7 +55,7 @@ class Consent {
     if (this.lib)
       return true;
     try {
-      this.code = fs.readFileSync(path.join(DIR, 'autoconsent.cjs.js'), 'utf8');
+      this.code = capDetection(fs.readFileSync(path.join(DIR, 'autoconsent.cjs.js'), 'utf8'));
       this.rules = JSON.parse(fs.readFileSync(path.join(DIR, 'compact-rules.json'), 'utf8'));
       this.lib = require(path.join(DIR, 'autoconsent.cjs.js'));
       return true;

@@ -1,11 +1,11 @@
 {
   "_": "What a build takes from outside, pinned: tools/fetch.sh downloads these and checks each against its sha256 here (not against a checksum file from the same place); CI starts the SDK container by its digest. A new Electron patch release changes the version and both hashes (from its SHASUMS256.txt) in one reviewed commit.",
   "electron": {
-    "version": "45.6.2",
+    "version": "45.7.0",
     "url": "https://github.com/electron/electron/releases/download/v{version}/electron-v{version}-{platform}.zip",
     "sha256": {
-      "linux-arm64": "d2435015db705c1a464ed696937704d2c4b70b0c489e170b739f79012fbc9f40",
-      "linux-x64": "4beccc1630912fadb849df005f950a19c521d2f4bac5be0627e3c70d665d0203"
+      "linux-arm64": "34f0aa414768e9703a00dc64fcd9e318ed4a65fa182e4ccac5e6b2e86c1121a8",
+      "linux-x64": "12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d"
     }
   },
   "at-spi2-core": {

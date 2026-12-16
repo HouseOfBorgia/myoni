@@ -41,16 +41,6 @@ const cfg = {
 
 // Pages see a phone. The Android token gets the mobile layouts Chromium's
 // own phone builds get; the Chrome version is Electron's own.
-function mobileUA(chrome) {
-  return `Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) ` +
-         `Chrome/${chrome} Mobile Safari/537.36`;
-}
-
-function desktopUA(chrome) {
-  return `Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) ` +
-         `Chrome/${chrome} Safari/537.36`;
-}
-
 const WEB = /^(https?|about|data|blob|view-source):/i;
 
 // What the user typed in the address field -> a URL to load.
@@ -121,4 +111,4 @@ function dropLauncherLock() {
   return out;
 }
 
-module.exports = { log, uptime, env, envb, cfg, mobileUA, desktopUA, fixup, displayHost, WEB, dropLauncherLock };
+module.exports = { log, uptime, env, envb, cfg, fixup, displayHost, WEB, dropLauncherLock };

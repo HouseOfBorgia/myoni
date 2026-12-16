@@ -66,17 +66,20 @@ sdk "
 set -e
 cmake -S '$OUT/src' -B '$OUT/build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUBS_DIR='$OUT/stubs-src'
 ninja -C '$OUT/build' -j${NPROC:-10}
-strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so' '$OUT/build/libmyonicover.so' '$OUT/build/libtouchtime.so' '$OUT/build/libmyonicam.so' '$OUT/build/libmyonicam-gecko.so' '$OUT/build/myoni-camtest'
+strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so' '$OUT/build/libmyonicover.so' '$OUT/build/libtouchtime.so' '$OUT/build/libmyonicam.so' '$OUT/build/libmyonicam-gecko.so' '$OUT/build/myoni-camtest' '$OUT/build/harbour-myoni'
 " > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
 
 B="$OUT/bundle/myoni"
 mkdir -p "$B/locales"
 # Everything from the release but the setuid sandbox helper (Chromium uses
-# user namespaces here), Electron's default app and unneeded locales.
+# user namespaces here) and Electron's default app.
 (cd "$OUT/electron" && cp -a $(ls | grep -vx 'chrome-sandbox\|locales\|electron') "$B/")
 cp "$OUT/electron/electron" "$B/myoni"
 python3 -I "$R/tools/fuses.py" "$B/myoni" --set   # Electron's fuses (M3): no Node mode, NODE_OPTIONS, --inspect, file:// extras
-cp "$OUT/electron/locales/en-US.pak" "$OUT/electron/locales/fi.pak" "$B/locales/"
+# All of Chromium's locales (2.3 MB packed): pages' dates and numbers (Intl)
+# follow the phone's language; with en-US alone an en-GB phone showed en-US
+# formats beside en-GB languages, a mismatch fingerprinting scripts notice
+cp "$OUT/electron/locales/"*.pak "$B/locales/"
 rm -f "$B/resources/default_app.asar"
 while read -r so; do
   [ -n "$so" ] || continue
@@ -138,7 +141,8 @@ rm -rf "$OUT/rpmbuild"
 sdk "
 set -e
 rpmbuild -bb --define '_topdir $OUT/rpmbuild' --define 'myoni_bundle $B' --define 'myoni_packaging $R/packaging' \
-  --define 'myoni_version $V' --define 'myoni_release $REL' --define 'myoni_bundled $BUNDLED' '$R/packaging/harbour-myoni.spec'
+  --define 'myoni_version $V' --define 'myoni_release $REL' --define 'myoni_bundled $BUNDLED' \
+  --define 'myoni_launcher $OUT/build/harbour-myoni' '$R/packaging/harbour-myoni.spec'
 " > "$OUT/rpm.log" 2>&1 || { tail -40 "$OUT/rpm.log"; exit 1; }
 RPM="$OUT/rpmbuild/RPMS/aarch64/harbour-myoni-$V-$REL.aarch64.rpm"
 cp "$RPM" "$OUT/"

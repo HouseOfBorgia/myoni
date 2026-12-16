@@ -14,11 +14,10 @@ const { WebContentsView, session } = require('electron');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
-const { log, cfg, mobileUA, desktopUA, WEB } = require('./util');
+const { log, cfg, WEB } = require('./util');
+const identity = require('./identity');
 
 const PRELOAD = path.join(__dirname, '..', 'preload', 'page.js');
-const UA = mobileUA(process.versions.chrome);
-const DESKTOP_UA = desktopUA(process.versions.chrome);
 const PINCH_MAX = 5;   // pinch zoom up to 5x (as preload/page.src.js)
 
 let nextId = 1;
@@ -69,7 +68,16 @@ class Tab {
     });
     this.view.setBackgroundColor('#ffffffff');
     this.wc = this.view.webContents;
-    this.wc.setUserAgent(UA);
+    this.applyIdentity();
+    // WebRTC: Electron hands pages every local address of the phone (Chrome
+    // hides them behind mDNS names); only the public one, which every site
+    // sees anyway
+    this.wc.setWebRTCIPHandlingPolicy('default_public_interface_only');
+    // the identity's DevTools agent detaches when a renderer crashes
+    this.wc.debugger.on('detach', (e, reason) => {
+      log(`identity: agent detached (${reason})`);
+      setTimeout(() => { if (!this.wc.isDestroyed()) this.applyIdentity(); }, 0);
+    });
     // Pinch zoom, up to 5x as Chrome on Android. Electron starts every tab
     // at 1-1 (no pinch). This stores the limits in the tab's web
     // preferences, which go to every renderer the tab uses (a cross-site
@@ -153,8 +161,17 @@ class Tab {
       log(`load end tab=${this.id} status=${this.status} url=${wc.getURL().slice(0, 120)}`);
     });
     wc.on('did-fail-load', (e, code, desc, url, isMain) => {
-      if (isMain && code !== -3)  // -3: replaced by a newer navigation
+      if (isMain && code !== -3) {  // -3: replaced by a newer navigation
         log(`load error tab=${this.id} ${code} ${desc} url=${String(url).slice(0, 120)}`);
+        // an https upgrade that failed: the http address (main/privacy.js)
+        const back = this.mgr.httpsFailed ? this.mgr.httpsFailed(this, url, code) : null;
+        if (back)
+          setImmediate(() => { if (!wc.isDestroyed()) this.load(back); });
+      }
+    });
+    wc.on('did-navigate', () => {
+      if (this.mgr.httpsDone)
+        this.mgr.httpsDone(this);
     });
     wc.on('render-process-gone', (e, d) => {
       log(`render process gone: tab=${this.id} reason=${d.reason} exitCode=${d.exitCode}`);
@@ -198,9 +215,15 @@ class Tab {
     this.wc.loadURL(url).catch(() => { /* reported by did-fail-load */ });
   }
 
+  // What the tab tells sites it is (main/identity.js): "Desktop site", or
+  // the setting's identity
+  applyIdentity() {
+    identity.apply(this.wc, this.desktop ? 'desktop' : this.mgr.identityKind());
+  }
+
   setDesktop(on) {
     this.desktop = !!on;
-    this.wc.setUserAgent(on ? DESKTOP_UA : UA);
+    this.applyIdentity();
     this.ensureZoom();
     this.wc.reload();
   }
@@ -251,6 +274,11 @@ class TabManager extends EventEmitter {
 
   // A link for another app (mailto:, tel:, ...): true if it is one. The
   // 'outside' listener decides (main/lipstick.js); at most one a second.
+  // the identity setting (index.js sets identityOf)
+  identityKind() {
+    return this.identityOf ? this.identityOf() : 'android';
+  }
+
   emitOutside(t, url) {
     if (!this.outsideTest || !this.outsideTest(url))
       return false;

@@ -6,7 +6,7 @@
 //     uBlock filters, uBlock annoyances) less the cookie-banner ones (cookie
 //     pop-ups are answered by main/consent.js instead);
 //   - third-party cookies: none sent, none stored;
-//   - client hints that say "phone" (unless the tab is in desktop mode).
+//   - Chrome's client-hint headers, for the identity (main/identity.js).
 // Electron allows one handler per webRequest event, so this file owns them
 // and calls Ghostery's from its own.
 //
@@ -32,6 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { log } = require('./util');
+const identity = require('./identity');
 
 let ghostery = null;
 try {
@@ -72,6 +73,9 @@ class Privacy {
   // opts: store (settings), tabOf(webContents) -> tab or null
   constructor(opts) {
     this.store = opts.store;
+    this.upgrading = new Map();   // webContents id -> { host, http, at }: an https upgrade under way
+    this.httpOnly = new Set();    // hosts whose https failed this session
+    this.upgradedAt = new Map();  // host -> recent upgrade times (loops)
     this.tabOf = opts.tabOf;
     this.blocker = null;
     this.sessions = new Set();
@@ -108,6 +112,11 @@ class Privacy {
       this.cleaned = true;
       // list set 2's single engine (M2..M4.8), 7 MB
       fs.rm(path.join(app.getPath('userData'), 'adblock-2.bin'), { force: true }, () => {});
+      // list set 3's engines (M4.8..0.2.0), before the mobile banner lists
+      fs.rm(path.join(app.getPath('userData'), 'adblock-3'), { recursive: true, force: true }, () => {});
+      // list sets 4 and 5 (0.3.0 test builds), before adblock-worker.js's DROP, ADD
+      for (const old of ['adblock-4', 'adblock-5'])
+        fs.rm(path.join(app.getPath('userData'), old), { recursive: true, force: true }, () => {});
     }
     const kinds = this.kindsOn();
     const key = kinds.join('+');
@@ -215,6 +224,9 @@ class Privacy {
     }
 
     s.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (d, cb) => {
+      const up = this.upgrade(d);
+      if (up)
+        return cb({ redirectURL: up });
       if (d.resourceType === 'mainFrame' && d.webContentsId)
         this.blocked.set(d.webContentsId, 0);
       if (!this.on() || !/^(https?|wss?):/i.test(d.url))
@@ -229,12 +241,14 @@ class Privacy {
     s.webRequest.onBeforeSendHeaders((d, cb) => {
       const h = d.requestHeaders;
       const t = d.webContents ? this.tabOf(d.webContents) : null;
-      if (!(t && t.desktop)) {
-        for (const k of Object.keys(h)) {
-          const l = k.toLowerCase();
-          if (l === 'sec-ch-ua-mobile') { delete h[k]; h['Sec-CH-UA-Mobile'] = '?1'; }
-          else if (l === 'sec-ch-ua-platform') { delete h[k]; h['Sec-CH-UA-Platform'] = '"Android"'; }
-        }
+      // Chrome's three low-entropy client hints, which Electron never sends,
+      // to every https site: the identity's (main/identity.js)
+      if (/^(https|wss):/i.test(d.url)) {
+        const kind = t && t.desktop ? 'desktop' : (this.store.settings.identity === 'linux' ? 'linux' : 'android');
+        for (const k of Object.keys(h))
+          if (/^sec-ch-ua(-mobile|-platform)?$/i.test(k))
+            delete h[k];
+        Object.assign(h, identity.HINTS[kind]);
       }
       if (this.thirdParty(d, t)) {
         for (const k of Object.keys(h))
@@ -313,6 +327,66 @@ class Privacy {
   }
 
   // A request to another site than the tab's page (subresources and frames).
+  // ---- https first (the setting httpsUpgrade), as Chrome's "HTTPS-Upgrades"
+  // (which lives in Chrome's own code, not in Electron's): an http address
+  // a page is opened at goes to https; if that fails (no https, a bad
+  // certificate, a refused connection) or the site sends it back to http,
+  // the http address loads and its host stays on http this session.
+  // Local addresses stay as they are (IP addresses, localhost, .local,
+  // single-word intranet names).
+  upgrade(d) {
+    if (!this.store.settings.httpsUpgrade || d.resourceType !== 'mainFrame' || !d.webContentsId || !/^http:/i.test(d.url))
+      return null;
+    let u;
+    try { u = new URL(d.url); } catch (e) { return null; }
+    const host = u.hostname;
+    if (!host.includes('.') || /^\[|^[\d.]+$|\.(local|lan|home|internal|localhost|test|invalid)$/i.test(host) || this.httpOnly.has(host))
+      return null;
+    const was = this.upgrading.get(d.webContentsId);
+    if (was && was.host === host && Date.now() - was.at < 30000) {
+      // back to http from the https address: the site wants http
+      this.upgrading.delete(d.webContentsId);
+      this.httpOnly.add(host);
+      log(`https: ${host} sends https back to http; http this session`);
+      return null;
+    }
+    // a page that loads over https and then sends itself to http (a script):
+    // three upgrades of a host in 10 s and it's left on http
+    const now = Date.now();
+    const times = (this.upgradedAt.get(host) || []).filter((x) => now - x < 10000);
+    if (times.length >= 3) {
+      this.httpOnly.add(host);
+      log(`https: ${host} keeps going back to http; http this session`);
+      return null;
+    }
+    times.push(now);
+    this.upgradedAt.set(host, times);
+    this.upgrading.set(d.webContentsId, { host, http: d.url, at: now });
+    u.protocol = 'https:';
+    if (u.port === '80')
+      u.port = '';
+    return u.href;
+  }
+  // A tab's page loaded (index.js): its upgrade, if any, worked.
+  upgradeDone(wcId) {
+    this.upgrading.delete(wcId);
+  }
+  // A tab's page failed to load: the http address to load instead, if the
+  // failure was an upgrade's.
+  upgradeFailed(wcId, url, code) {
+    const was = this.upgrading.get(wcId);
+    if (!was || code === -3)
+      return null;
+    let host = '';
+    try { host = new URL(url).hostname; } catch (e) { /* none */ }
+    if (host !== was.host || !/^https:/i.test(url))
+      return null;
+    this.upgrading.delete(wcId);
+    this.httpOnly.add(was.host);
+    log(`https: ${was.host} failed over https (${code}); http this session`);
+    return was.http;
+  }
+
   thirdParty(d, t) {
     if (this.store.settings.thirdPartyCookies || d.resourceType === 'mainFrame' || !t)
       return false;

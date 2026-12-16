@@ -9,6 +9,10 @@
 #   rpmbuild -bb --define 'myoni_bundle <the bundle folder>'
 #     --define 'myoni_packaging <this folder>' --define 'myoni_version <v>'
 #     --define 'myoni_release <r>' --define 'myoni_bundled <sonames, |>'
+#     --define 'myoni_launcher <native build's harbour-myoni>'
+# Sailjailed: the App Grid entry's [X-Sailjail] permissions plus
+# /etc/sailjail/permissions/harbour-myoni.profile (Myoni's own files and
+# D-Bus names, Chromium's sandbox).
 # The data (profile, web apps) stays the user's, as with the ~/myoni bundle:
 # ~/.config/myoni, ~/.config/myoni-apps; the log in ~/.cache/harbour-myoni.
 
@@ -50,7 +54,8 @@ cp -a %{myoni_bundle}/. %{buildroot}%{_datadir}/%{name}/
 # the measuring tools of the bundle (they write beside themselves)
 rm -f %{buildroot}%{_datadir}/%{name}/myoni.sh %{buildroot}%{_datadir}/%{name}/libtouchtime.so
 rm -rf %{buildroot}%{_datadir}/%{name}/logs
-install -D -m 755 %{myoni_packaging}/harbour-myoni %{buildroot}%{_bindir}/harbour-myoni
+install -D -m 755 %{myoni_launcher} %{buildroot}%{_bindir}/harbour-myoni
+install -D -m 644 %{myoni_packaging}/harbour-myoni.profile %{buildroot}%{_sysconfdir}/sailjail/permissions/harbour-myoni.profile
 install -D -m 644 %{myoni_packaging}/harbour-myoni.desktop %{buildroot}%{_datadir}/applications/harbour-myoni.desktop
 for s in 86x86 108x108 128x128 172x172; do
   install -D -m 644 %{myoni_bundle}/icons/$s/harbour-myoni.png %{buildroot}%{_datadir}/icons/hicolor/$s/apps/harbour-myoni.png
@@ -63,5 +68,6 @@ chmod -R u+w,go-w %{buildroot}
 %{_bindir}/harbour-myoni
 %{_datadir}/%{name}
 %{_datadir}/applications/harbour-myoni.desktop
+%{_sysconfdir}/sailjail/permissions/harbour-myoni.profile
 %{_datadir}/icons/hicolor/*/apps/harbour-myoni.png
 %{_datadir}/licenses/%{name}

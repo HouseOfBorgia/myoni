@@ -51,11 +51,16 @@ class Cover : public QDBusVirtualObject {
     const bool tap = m.member() == QLatin1String("activate");
     if (m.member() != QLatin1String("trigger") && !tap)
       return false;
-    // only lipstick may press our cover buttons (as Silica checks)
-    const uint caller = pidOf(m.service());
-    const uint lipstick = pidOf(QStringLiteral("com.jolla.lipstick"));
-    if (!caller || caller != lipstick) {
-      fprintf(stderr, "[cover] trigger from pid %u refused (lipstick is %u)\n", caller, lipstick);
+    // only lipstick may press our cover buttons (as Silica checks): the
+    // caller's connection is the one owning com.jolla.lipstick. By name,
+    // not by process id: in sailjail the bus's ids are the host's and ours
+    // the sandbox's, and lipstick's name is visible only by the profile's
+    // dbus-user.see (packaging/harbour-myoni.profile).
+    QDBusConnectionInterface* bi = bus.interface();
+    const QString lipstick = bi ? bi->serviceOwner(QStringLiteral("com.jolla.lipstick")).value() : QString();
+    if (lipstick.isEmpty() || m.service() != lipstick) {
+      fprintf(stderr, "[cover] trigger from %s refused (lipstick is %s)\n", qPrintable(m.service()),
+              lipstick.isEmpty() ? "not visible" : qPrintable(lipstick));
       bus.send(m.createErrorReply(QDBusError::AccessDenied, QStringLiteral("not lipstick")));
       return true;
     }
@@ -75,6 +80,11 @@ QString mprisName() {
   if (!i)
     return QString();
   const QStringList names = i->registeredServiceNames().value();
+  // Chromium names it after its own process id, as it sees it: in sailjail
+  // the sandbox's, as ours (the bus would say the host's)
+  const QString own = QStringLiteral("org.mpris.MediaPlayer2.chromium.instance%1").arg(getppid());
+  if (names.contains(own))
+    return own;
   for (const QString& n : names)
     if (n.startsWith(QLatin1String("org.mpris.MediaPlayer2.chromium.")) && pidOf(n) == uint(getppid()))
       return n;
@@ -252,16 +262,26 @@ void handle(const QString& op, const QJsonObject& o) {
   } else if (op == "share") {
     // Sailfish's share sheet: sailfish-share's org.sailfishos.share
     // share(a{sv}), with the configuration Sailfish.Share's ShareAction
-    // sends (toConfiguration): the text as one text/plain resource.
+    // sends (toConfiguration): the text as one text/plain resource, or a
+    // link as sailfish-components-webview's WebShareAction shares one
+    // (text/x-url, its title and address).
+    const QString url = o.value("url").toString().left(100000);
     const QString text = o.value("text").toString().left(100000);
-    if (text.isEmpty())
-      return;
     QVariantMap res;
-    res["name"] = QStringLiteral("text.txt");
-    res["data"] = text;
-    res["type"] = QStringLiteral("text/plain");
     QVariantMap conf;
-    conf["mimeType"] = QStringLiteral("text/plain");
+    if (!url.isEmpty()) {
+      res["type"] = QStringLiteral("text/x-url");
+      res["linkTitle"] = o.value("title").toString().left(1000);
+      res["status"] = url;
+      conf["mimeType"] = QStringLiteral("text/x-url");
+    } else if (!text.isEmpty()) {
+      res["name"] = QStringLiteral("text.txt");
+      res["data"] = text;
+      res["type"] = QStringLiteral("text/plain");
+      conf["mimeType"] = QStringLiteral("text/plain");
+    } else {
+      return;
+    }
     conf["resources"] = QVariantList{res};
     QDBusMessage m = QDBusMessage::createMethodCall("org.sailfishos.share", "/", "org.sailfishos.share", "share");
     m << conf;

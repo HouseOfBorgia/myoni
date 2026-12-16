@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
+# electron-watch -- daily: Electron's security releases and its major-version
+# calendar (tools/electron-watch.py).
+# - A newer patch release of the pinned major: a branch electron-<version>
+#   with tools/deps.json updated (sha256 from SHASUMS256.txt, checked against
+#   GitHub's asset digests) and Myoni's patch version bumped, a pull request,
+#   and ci.yml started on it (a pull request opened with the workflow's token
+#   starts no workflow by itself). Merging it and tagging v<version> releases
+#   it through release.yml to Harpoon.
+# - The calendar: an issue when a newer major is stable, and when the pinned
+#   major's end of life is 60 and 14 days away; the dates in the run's summary.
+# Pull requests from workflows need the repository setting "Allow GitHub
+# Actions to create and approve pull requests"; without it the branch is
+# pushed and an issue says so.
+name: electron-watch
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write       # the electron-<version> branch
+  pull-requests: write  # its pull request
+  issues: write         # the calendar's issues
+  actions: write        # starting ci.yml on the branch
+
+concurrency:
+  group: electron-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+      - id: w
+        name: Electron's releases and calendar
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I tools/electron-watch.py apply
+      - name: Pull request for the new Electron
+        if: steps.w.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EV: ${{ steps.w.outputs.version }}
+          MV: ${{ steps.w.outputs.myoni }}
+        run: |
+          set -eu
+          b="electron-$EV"
+          if git ls-remote --exit-code --heads origin "$b" >/dev/null; then
+            echo "branch $b is there already: nothing to do"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$b"
+          git add tools/deps.json app/package.json app/package-lock.json
+          git commit -q -m "Electron $EV (security fixes); Myoni $MV" \
+            -m "Electron's patch release for the major Myoni uses: Chromium's security fixes backported. tools/deps.json: the version and both zips' sha256 from its SHASUMS256.txt, which GitHub's asset digests agree with. Opened by .github/workflows/electron-watch.yml."
+          git push -q origin "$b"
+          body="Electron [$EV](https://github.com/electron/electron/releases/tag/v$EV) is out: security fixes backported from Chromium. This changes tools/deps.json (the version and the sha256 of both zips, which Electron's SHASUMS256.txt and GitHub's asset digests agree on) and makes Myoni $MV.
+
+          Before merging: CI is green (the PC checks on the new x64 Electron, and the phone build). After merging: tag v$MV to release it to Harpoon. An older electron-* pull request still open can be closed: this one replaces it."
+          if url=$(gh pr create --base main --head "$b" --title "Electron $EV (security fixes)" --body "$body"); then
+            echo "opened $url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh issue create --title "Electron $EV: open the pull request for branch $b" \
+              --body "The branch $b is pushed, but this workflow may not open pull requests (repository Settings, Actions, General: Allow GitHub Actions to create and approve pull requests). Open it by hand.
+
+          $body"
+          fi
+          gh workflow run ci.yml --ref "$b"

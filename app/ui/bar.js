@@ -165,7 +165,7 @@ let tabList = [];       // for suggestions: the open tabs
 
 // ------------------------------------------------------------- modes
 
-const FULL = new Set(['editor', 'menu', 'grid', 'panel', 'prompt']);
+const FULL = new Set(['editor', 'menu', 'grid', 'panel', 'prompt', 'context']);
 const modeHooks = [];  // panels.js: called with (newMode, oldMode)
 
 function setMode(m) {
@@ -202,6 +202,7 @@ function render() {
     mode === 'grid' && housekeeping ? 'housekeeping' : '',
     mode === 'panel' ? 'panelopen' : '',
     mode === 'prompt' ? 'promptopen' : '',
+    mode === 'context' ? 'ctxopen' : '',
     mode === 'find' ? 'finding' : '',
     floatOn && !atEnd && mode === 'bar' && !selState ? 'float' : '',
     floatOn && !atEnd && folded && mode === 'bar' && !selState ? 'folded' : '',
@@ -683,6 +684,8 @@ function menuGroups() {
     { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
       on: web, go: () => api.send('menu', { a: 'desktop' }) },
     { icon: 'find', label: 'Find in page', on: web, go: openFind },
+    // Sailfish's share sheet with the page's address and title
+    { icon: 'share', label: 'Share', on: web, go: () => api.send('do', { a: 'sharepage' }) },
   ];
   // a web app (App Grid): its page only
   if (st.app)

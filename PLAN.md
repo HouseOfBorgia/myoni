@@ -16,6 +16,7 @@ and it plays H.264/AAC/VP9/AV1 with sound.
 
 - **Engine:** Electron 45 (Chromium 156, Node 24), downloaded as-is, with codecs.
   Supported until about 2027-04-27. Electron 46 (Chromium 160) is due about 2027-01-05.
+  The calendar and the port plan: Milestones, M3, "an update routine".
 - **Kept from the probe:**
   - Chromium draws its own Wayland window.
   - The eglshim frame clock (`hz90+pl`), ANGLE on GLES, `--ui-toolkit=fallback`.
@@ -191,7 +192,7 @@ doesn't expose it, so it would need our own Electron build later.
 - **M3, packaging & hardening:**
   - RPM in the store layout (`/usr/share/harbour-myoni/...`, private libs, filtered
     Requires, `/usr/bin/harbour-myoni`)
-  - sailjail profile
+  - sailjail profile (M3.4)
   - fuses
   - test a separate, sandboxed GPU process (the probes ran it inside the browser process)
   - crashpad off
@@ -199,6 +200,28 @@ doesn't expose it, so it would need our own Electron build later.
     hints, screen, fonts, hardware concurrency), canvas/WebGL/audio readouts noised or
     limited, WebRTC local IPs hidden; all within what sailjail allows (no system changes)
   - an update routine: each Electron patch release, regenerate stubs and run the checks
+    - DONE 2026-12-15: .github/workflows/electron-watch.yml, daily 05:23 UTC, runs
+      tools/electron-watch.py. A newer 45.x: branch electron-<v> with tools/deps.json (sha256
+      from SHASUMS256.txt, which must agree with GitHub's asset digests) and Myoni's patch
+      version bumped, a pull request, ci.yml started on it (the PC checks on the new x64
+      Electron + the phone build; the build regenerates the GTK stubs itself). Operator
+      merges, tag v<version> -> release.yml -> Harpoon. Needs the repo setting "Allow GitHub
+      Actions to create and approve pull requests" (else it pushes the branch + opens an
+      issue). First use by hand: 45.6.2 -> 45.7.0 (Electron 2026-12-09, Chromium/V8/ANGLE/
+      Skia/WebRTC backports), PC 83/83.
+    - The major calendar (releases.electronjs.org/schedule.json, in every run's summary):
+      issue "Electron N is stable: port Myoni" when a newer major is stable; issues at 60
+      and 14 days before the pinned major's end of life. Dates as of 2026-12-15:
+
+      | Electron | Chromium | stable | end of life | Myoni |
+      |---|---|---|---|---|
+      | 45 | 156 | 2026-10-20 | 2027-04-27 | now |
+      | 46 | 160 | 2027-01-05 | 2027-06-22 | port Jan-Feb 2027 (after its first patches), release by March |
+      | 47 | 164 | 2027-03-02 | 2027-08-17 | port by June 2027 |
+
+      Rhythm that follows: one major port every 8 weeks or so, each done before the one
+      it replaces reaches end of life; staying one major behind the newest is fine (three
+      are supported), two behind gives under 2 months of fixes.
   - Progress (2026-12-14):
     - fuses (tools/fuses.py, set by build.sh on the bundle's binary): off: run as Node,
       NODE_OPTIONS, --inspect arguments, extra file:// rights; kept: cookie encryption
@@ -266,6 +289,28 @@ doesn't expose it, so it would need our own Electron build later.
       release need the next version to install over it. Harpoon covers most of the
       in-app updater below (check, notify, download, verify, install, auto-update):
       whether that and the Ed25519 keys are still wanted is the operator's call
+    - sailjail (M3.4, 2026-12-15, unbuilt): the App Grid entry asks for Internet, Audio,
+      Microphone, Camera, Location, UserDirs, RemovableMedia (OrganizationName org.myoni,
+      ApplicationName browser: sailjail grants the D-Bus name org.myoni.browser, which
+      sfoshelper claims for Transfers); /etc/sailjail/permissions/harbour-myoni.profile adds
+      the data where it already was (~/.config/myoni, myoni-apps, ~/.local/share/myoni,
+      ~/.cache/myoni and harbour-myoni, ~/.pki), ~/.local/share/applications read-write (web
+      apps, as sailfish-browser.profile), Transfers, `seccomp !chroot` (Chromium's sandbox,
+      as The Browser's profile) and /etc/machine-id. From sailjail's source
+      (daemon/sailjailclient.c): it starts only ELF binaries, so /usr/bin/harbour-myoni is
+      now a small C launcher (native/launcher) that runs myoni-app.sh; a command line must
+      match the entry's Exec or its ExecDBus, so ExecDBus = sailjail ... harbour-myoni %u
+      lets the web apps' opener (myoni-url.desktop, written by the package's Myoni) start
+      them jailed too. ExecDBus also makes sailjaild write a D-Bus service file for
+      org.myoni.browser (a Transfers callback could start Myoni; myoni-app.sh takes the
+      unexpanded %u as no address). The ~/myoni bundle ("Myoni dev") stays unjailed.
+      Phone (0.3.0-0.202612150122): first "/bin/sh: No such file" (sailjail's
+      --private-bin=harbour-myoni: a /bin of the app's binary only), then "Permission
+      denied" (/bin/sh is busybox, and disable-common.inc blacklists ${PATH}/busybox): the
+      profile now has private-bin sh, busybox and the script's tools plus dconf, and
+      noblacklist ${PATH}/busybox (sailjail passes the app's profile before the
+      permissions and Base, and noblacklist covers the blacklists after it). With
+      both added by hand on the phone: Myoni opens jailed, tabs there
     - a separate GPU process: not possible here. Ozone/Wayland draws to a window
       (wl_egl_window) only in the browser process; out of process it needs GBM and
       dmabuf buffers, which hybris EGL lacks (CEF probe, 2026-12-08). The GPU stays in
@@ -489,6 +534,62 @@ doesn't expose it, so it would need our own Electron build later.
     ambience and the highlight dimmer on a light one (Silica's Slider and ProgressBar
     glow so there; the library keeps the value in its theme data, default not read
     out). Dark ambience unchanged (PC pictures)
+  - M4.13 (2026-12-15, operator testing the sailjailed 0.3.0): (1) "the menus are
+    missing": a finger held on a link or a picture now opens Sailfish's link menu
+    (sailfish-components-webview's ContextMenu.qml: the window under
+    highlightDimmerColor, the link's text or address on top in highlightColor, the
+    picture's address under it, the items at the bottom, MenuItems itemSizeExtraSmall,
+    a tap off them closes; its words and order: Open link in a new tab, Share, Copy link,
+    Copy text, Save link, Open image in a new tab, Save image, Share image, Copy image
+    link; Write email / Call / Send message / Open link for other schemes) plus Search
+    with Google Lens (lens.google.com/uploadbyurl, the picture's address goes to Google
+    only on that choice). preload/page.js decides at the hold's first stage (550 ms): a
+    link wins over its text; a picture only off text; overlays and shadow roots looked
+    through within 24 hit tests (M4.12.1's lesson); the tap ending the hold is eaten.
+    Share as WebShareAction shares (text/x-url, linkTitle + status; sfoshelper). New
+    tabs from it have the page as opener (Back returns). Saving goes through
+    downloadURL (Transfers). Sharing the picture itself (a file) rather than its
+    address: later, if wanted. (2) the floating bar's loading ring: drawn inside the
+    glass's 1px border with corners not concentric with the glass's, so the bar's edge
+    showed outside the dash, worst at the corners ("chiselled"). Now its own box over the
+    glass's border box, the stroke's outer edge on the glass's edge, rx = radius - inset
+    (PC pictures at zoom 2.5: nothing outside the dash)
+  - M3.4.1 (2026-12-15, phone, jailed 0.3.0): the cover's play/pause dead ("no media
+    player of Myoni's on the bus"): sfoshelper matched process ids, but in sailjail the
+    bus reports the host's and the helper sees the sandbox's (Chromium is pid 92 there).
+    Now Chromium's MPRIS name by its own pid (instance<getppid()>), and lipstick
+    recognised by owning com.jolla.lipstick (serviceOwner; the profile's dbus-user.see,
+    tested by hand on the phone: accepted). Covers notification taps too. Share: Base
+    brings Sharing, and the log had no [share] line: the only Share was the selection
+    toolbar's; the menu gets Share (the page, text/x-url) as Sailfish Browser has it.
+    Whether sailfish-share answers a jailed Myoni: yes (phone 2026-12-15: selection Share opens the sheet); sites' Share buttons
+    found no navigator.share (Chromium has none on Linux): now Sailfish's sheet (page:share)
+  - M3.5 anti-fingerprinting and hardening (2026-12-15; operator: Chromium on Android,
+    noise and encrypted DNS as settings, off). PC readout before: user agent "Android 14;
+    Mobile" with the full version; brands fine but no client-hint headers at all
+    (Electron never sends them: a Chrome user agent without Sec-CH-UA is a spoofing
+    tell); high-entropy values desktop/x86; five PDF plugins and pdfViewerEnabled (Chrome
+    on Android: none, AndroidHandlePdfInIframe off by default); WebGL's chip in ANGLE's
+    Linux form; navigator.languages "en-GB, en, en" (Electron from LANG alone); WebRTC
+    gave pages every local address (Electron has no mDNS hiding). Bot checks flag
+    readouts that contradict each other, so the aim is agreement: main/identity.js, per
+    tab through its DevTools agent (Emulation.setUserAgentOverride: the only way to set
+    the client-hint metadata in Electron; reaches frames, workers, renderer swaps):
+    Chrome's reduced values ("Linux; Android 10; K", major.0.0.0; platform Android,
+    platformVersion 15.0.0, architecture and bitness empty as Android's, form factor
+    Mobile; Chromium's own greased brand list, no Google Chrome); privacy.js sends the
+    three low-entropy hints on https; Accept-Language and navigator.languages agree
+    (myoni-app.sh LANGUAGE); preload/page.js: no plugins, the chip as Android's drivers
+    name it. Settings: Present as (Android / Linux: honest "X11; Linux x86_64" reduced,
+    Mobile kept), Fingerprint noise (per site and session seed, canvas exports and
+    getImageData, WebGL readPixels, audio; Brave's farbling), HTTPS first (on: http main
+    frames to https, back to http for the session on failure or a redirect back or 3
+    upgrades in 10 s; local names left), Encrypted DNS (Quad9 / Mullvad / Cloudflare,
+    secure mode). Always: WebRTC default_public_interface_only, <a ping> off. Left as
+    they are: navigator.platform (workers can't be given another, so the page keeps the
+    engine's too; phone value to read), service workers' userAgentData (no agent there),
+    speech voices (none), fonts, window.chrome bits. The model stays '' until the phone's
+    screen and chip are read
 - **Camera** (M5, 2026-12-14; Sailfish's browser won't use the rear camera, the operator
   wants bing.com/camera): Chromium's capture service runs unsandboxed
   (`--service-sandbox-type=none`, a utility process exec'd by the browser process), so
@@ -524,6 +625,12 @@ doesn't expose it, so it would need our own Electron build later.
 - **Web apps from the App Grid** (M4.4 route: Link + x-url-handler opener): the operator
   will look at them again once the app is nearly done (2026-12-13).
 
+- **cefview.github.io/QCefView/ scrolls awfully** (operator 2026-12-16, build …2354): still
+  bad after the autoconsent cap; the only site so far. Parked: if more sites scroll like
+  this, look for what they share. Known from the phone trace ("To investigate", 2026-12-15):
+  Doxygen layout (content in an inner scroller #doc-content, transparent), its interactive
+  TOC changing classes on every scroll (a main frame per frame; commits wait on a busy
+  compositor thread), 1920x1080 screenshots shown at 100 px; 74 draws/s of 90.
 - **Start-of-drag jump** (2026-12-12): a drag stands still, then the page catches up ~30-45 px in
   one frame. Chromium starts the scroll ~3 ms after it hears the finger past its 15 px slop
   and the page moves the next frame, but the first move it hears of is already ~45 px from
@@ -559,19 +666,76 @@ doesn't expose it, so it would need our own Electron build later.
 - **HTTPS preferred; HTTP off by default** (Settings "Allow HTTP sites"): Chromium's
   HTTPS-First mode is Chrome's too, so Myoni's own: an http:// page is asked for over https
   first; a site without HTTPS gets Myoni's page with "Load over HTTP" (remembered per site),
-  or loads straight away with the setting on.
+  or loads straight away with the setting on. **Partly done in M3.5 (2026-12-15):** the
+  setting "HTTPS first" (on) tries https and falls back to http silently for the session;
+  still to do: the warning page with "Load over HTTP" and the per-site memory.
 - **Back button only when there's somewhere to go back to:** hidden (not greyed) otherwise.
   Decide whether the site's name moves into its place or the row keeps its spacing.
 - **DNS over HTTPS** in Settings, with exceptions: Electron's `app.configureHostResolver`
   sets secure DNS app-wide (off / automatic, which falls back to the system's DNS / secure,
   with a chosen server). Per-site exceptions aren't in that API (to check: Chromium may
-  already skip local names); otherwise they need another route.
+  already skip local names); otherwise they need another route. **Done in M3.5
+  (2026-12-15)** without exceptions: "Encrypted DNS" off / Quad9 / Mullvad / Cloudflare,
+  secure mode; exceptions still open.
+- **Pinned tabs** (operator 2026-12-15): tabs kept first in the tab view, small, not closed
+  by Close all, reopened at start; possibly **tab groups** too (named, collapsible sets
+  in the tab view, as Chrome on Android has them). Needs the saved-tab format extended.
+- **Speed dial on the new tab** (operator 2026-12-15): a new tab shows bookmarks (and
+  maybe most-visited sites) as a grid of tiles with icons, instead of the address editor
+  alone. Fits the tab view's tile look; decide whether the editor still opens with it.
 - **Firefox Sync passwords** (Mozilla account): Electron has no password manager (Chromium's
   is Chrome's), so Myoni's own comes first: offer to save on a login, fill on the next
   visit, stored encrypted (Sailfish Secrets, or the profile). Then Sync: sign in to the
   Mozilla account, fetch the passwords collection from the Sync server, decrypt it on the
   phone (Mozilla's application-services, MPL-2.0, has the protocol). To check: whether a
   third-party client needs its own OAuth client ID from Mozilla.
+
+### To investigate or debug (operator 2026-12-15)
+- Performance, phone trace of cefview.github.io/QCefView/ (Doxygen, operator 2026-12-15, 12 s
+  of scrolling through MYONI_DEBUG_PORT): 73.6 draws/s of 90; scrolling all on the compositor.
+  (1) FIXED: autoconsent's leftover detection passes (detectRetries 20, each waiting for a DOM
+  change) ran during scrolling, 22-36 ms each, ~16 in 12 s, on any page without a pop-up;
+  consent.js caps detection at 10 s into a page (PC: 9 passes during a late scroll -> 0).
+  (2) the browser's ui compositor commits ~50/s while a page scrolls (631 commits in 12 s,
+  0.5 s of browser main), the same with barBlur off (608): not the blur; minor, a lead for
+  later (Wayland frame callbacks / EGLSHIM timing). Browser main's other 3.8 s: Wayland
+  input dispatch, mojo IPC, spread out. (An early count of "18 real commits" was wrong.)
+  (3) site's own: interactive TOC changes
+  classes every scroll (a main frame each frame; commit waits on a busy compositor thread,
+  WaitForCommitCompletion 0.5 s), 1920x1080 screenshots shown at 100 px.
+- Reddit (operator 2026-12-15, build 0.3.0-…1358): (1) picture carousels in the feed didn't
+  swipe (arrows worked): FIXED, cause Fanboy's Mobile Notifications
+  `reddit.com##+js(prevent-addEventListener, touchmove)` (added in 0.3.0 for the app sheet)
+  took every touchmove listener, the carousel's too; adblock-worker.js DROP leaves that line
+  out (AdGuard's `touchmove, .preventDefault()` keeps the scroll lock away), LIST_SET 5;
+  m1test checks the shipped engines; PC: post and feed swipe, feed still scrolls after 40 s.
+  Found by A/B against v0.2.0 + the carousel's listeners (touchmove missing) + the scriptlet
+  list. (2) some feed videos don't play but do on their post page: on the PC v0.2.0 does it
+  too (VaapiVideoDecoder DecoderStatus 5 -> PIPELINE_ERROR_DISCONNECTED, several players at
+  once); the phone's cause unknown: Myoni now logs "media error" lines (the tab's DevTools
+  agent, Media domain: error, decoder, size, players) for the operator's next try.
+  Phone (build …2143): no media errors; the play button of some feed videos takes no taps
+  (seek, mute, settings work). PC (touch emulated, software decoding like the phone): all
+  feed videos play, blocker on or off; not reproduced. Added "tap on player" log lines (what
+  was under the finger, click or not, the video before / 1.5 s / 6 s after); operator to try
+  with "Hide annoyances" off, then the ad blocker off (operator suspects a list).
+  SOLVED 2026-12-15 (live through DevTools on the phone, MYONI_DEBUG_PORT + ssh -L): Reddit's
+  blocking "use the app" sheet (configured-xpromo-modal, "global_feeds_30_sec") opens after
+  some 7-8 videos; the lists hide it, but open it marks its portal container
+  data-blocks-background-playback and every feed video is held (play() itself works). Fix:
+  adblock-worker.js ADD `reddit.com##+js(remove-attr, data-blocks-background-playback,
+  [data-blocks-background-playback], stay)` (LIST_SET 6); proven on the phone's live page.
+
+- **castlabs Electron (ECS)**, github.com/castlabs/electron-releases: Electron builds with
+  Widevine DRM (Netflix, Spotify, Disney+, ...), from castlabs. To find out: whether
+  there are Linux arm64 builds and a Widevine CDM that runs on arm64 Linux (Google ships
+  Widevine for Linux x64, and for ARM only in ChromeOS); their licence and the
+  VMP-signing rules for apps; how far behind upstream Electron they are; and whether our
+  patches and stubs (GTK, EGL shim, preload libraries) apply unchanged.
+- **Landscape video**: problems with videos in landscape (turned fullscreen) to debug on
+  the phone; collect what goes wrong (sizing, controls, rotation back).
+- **YouTube's own player controls**: some don't work right in Myoni; to debug on the
+  phone (which controls, fullscreen or not).
 
 ## Ad blocking, cookies, banners
 

@@ -96,6 +96,167 @@ try {
   });
 } catch (e) { /* device pixels then */ }
 
+// ---- fingerprinting (main/identity.js; main/index.js page:fp), in the
+// page's world before its own scripts, in every frame:
+//   - presenting as Android: no plugins and no PDF viewer (Chrome on
+//     Android has none; Electron lists five PDF ones), and the graphics
+//     chip's name as Android's GL drivers give it ("Mali-G615 MC2", vendor
+//     "ARM") rather than ANGLE's Linux form ("ANGLE (ARM, Mali-G615 MC2,
+//     OpenGL ES 3.2)");
+//   - the noise setting: canvas, WebGL and audio readouts changed a little,
+//     the same way for the same site all session (a seed per site and
+//     session, from main): one site's fingerprint doesn't match another's
+//     or the next session's, and reading twice gives the same answer (bot
+//     checks notice answers that change). As Brave's "farbling".
+try {
+  const fp = ipcRenderer.sendSync('page:fp');
+  if (fp && (fp.android || fp.noise)) {
+    contextBridge.executeInMainWorld({ args: [fp], func: (F) => {
+      const getter = (proto, key, wrap) => {
+        const d = proto && Object.getOwnPropertyDescriptor(proto, key);
+        if (!d || !d.get)
+          return;
+        const real = d.get;
+        Object.defineProperty(proto, key, Object.assign({}, d, { get: { [key]() { return wrap(real.call(this)); } }[key] }));
+      };
+      const method = (proto, key, wrap) => {
+        const real = proto && proto[key];
+        if (typeof real !== 'function')
+          return;
+        Object.defineProperty(proto, key, { value: { [key](...a) { return wrap.call(this, real, a); } }[key], writable: true, configurable: true, enumerable: true });
+      };
+      if (F.android) {
+        // an empty PluginArray / MimeTypeArray: the real one, seen empty
+        const seen = new WeakMap();
+        const empty = (arr) => {
+          if (!arr || typeof arr !== 'object')
+            return arr;
+          let p = seen.get(arr);
+          if (!p) {
+            const proto = Object.getPrototypeOf(arr);
+            p = new Proxy(arr, {
+              get(t, k) {
+                if (k === 'length')
+                  return 0;
+                if (k === 'item' || k === 'namedItem')
+                  return { [k]() { return null; } }[k];
+                if (k === Symbol.iterator)
+                  return function* values() {};
+                if (typeof k === 'string' && !(k in proto))
+                  return undefined;
+                const v = Reflect.get(t, k, t);
+                return typeof v === 'function' ? v.bind(t) : v;
+              },
+              has: (t, k) => (typeof k === 'string' && !(k in proto) ? false : Reflect.has(t, k)),
+              ownKeys: () => [],
+              getOwnPropertyDescriptor: () => undefined,
+            });
+            seen.set(arr, p);
+          }
+          return p;
+        };
+        getter(Navigator.prototype, 'plugins', empty);
+        getter(Navigator.prototype, 'mimeTypes', empty);
+        getter(Navigator.prototype, 'pdfViewerEnabled', () => false);
+        const ANGLE = /^ANGLE \((.+?), (.+), (?:OpenGL ES|OpenGL|Vulkan)[^)]*\)$/;
+        for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+          method(C && C.prototype, 'getParameter', function (real, a) {
+            const v = real.apply(this, a);
+            if ((a[0] === 0x9245 || a[0] === 0x9246) && typeof v === 'string') {
+              const m = ANGLE.exec(String(real.call(this, 0x9246)));
+              if (m)
+                return a[0] === 0x9245 ? m[1] : m[2];
+            }
+            return v;
+          });
+        }
+      }
+      if (F.noise) {
+        // a hash of the seed and a position: the same each read
+        const h = (n) => {
+          let x = (F.seed ^ Math.imul(n, 0x9e3779b1)) >>> 0;
+          x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+          x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+          return (x ^ (x >>> 16)) >>> 0;
+        };
+        // about one pixel in 48, its lowest red, green or blue bit flipped
+        const pixels = (data) => {
+          for (let i = 0; i < data.length; i += 4) {
+            const r = h(i >> 2);
+            if (r % 48 === 0)
+              data[i + ((r >>> 8) % 3)] ^= 1;
+          }
+        };
+        const MAX = 4096 * 4096;
+        const C2D = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+        const realGet = C2D && C2D.getImageData;
+        method(C2D, 'getImageData', function (real, a) {
+          const d = real.apply(this, a);
+          pixels(d.data);
+          return d;
+        });
+        // a noised copy of a canvas, for its exports
+        const copy = (cv) => {
+          const w = cv.width, ht = cv.height;
+          if (!w || !ht || w * ht > MAX)
+            return cv;
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = ht;
+          const x = c.getContext('2d');
+          x.drawImage(cv, 0, 0);
+          const d = realGet.call(x, 0, 0, w, ht);
+          pixels(d.data);
+          x.putImageData(d, 0, 0);
+          return c;
+        };
+        const HC = window.HTMLCanvasElement && HTMLCanvasElement.prototype;
+        method(HC, 'toDataURL', function (real, a) { return real.apply(copy(this), a); });
+        method(HC, 'toBlob', function (real, a) { return real.apply(copy(this), a); });
+        for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+          method(C && C.prototype, 'readPixels', function (real, a) {
+            const r = real.apply(this, a);
+            const out = a[6];
+            if (out && ArrayBuffer.isView(out) && out.BYTES_PER_ELEMENT === 1)
+              pixels(out);
+            return r;
+          });
+        }
+        // audio: each sample scaled by a tiny factor of its own (below what
+        // anyone hears: 1e-7), once per buffer
+        const done = new WeakSet();
+        const samples = (arr) => {
+          for (let i = 0; i < arr.length; i++)
+            arr[i] *= 1 + ((h(i + 7) & 0xff) - 128) * 1e-9;
+        };
+        const AB = window.AudioBuffer && AudioBuffer.prototype;
+        method(AB, 'getChannelData', function (real, a) {
+          const d = real.apply(this, a);
+          if (!done.has(d)) {
+            done.add(d);
+            samples(d);
+          }
+          return d;
+        });
+        method(AB, 'copyFromChannel', function (real, a) {
+          const r = real.apply(this, a);
+          if (a[0] && typeof a[0].length === 'number')
+            samples(a[0]);
+          return r;
+        });
+        const AN = window.AnalyserNode && AnalyserNode.prototype;
+        method(AN, 'getFloatFrequencyData', function (real, a) {
+          const r = real.apply(this, a);
+          if (a[0])
+            for (let i = 0; i < a[0].length; i++)
+              a[0][i] += ((h(i + 11) & 0xff) - 128) * 1e-5;
+          return r;
+        });
+      }
+    } });
+  }
+} catch (e) { /* the engine's own values then */ }
+
 // ---- the ad blocker's scriptlets (main/privacy.js), in the page's world
 // before any of the page's own scripts, as uBlock Origin runs them. Each
 // is self-contained; executeInMainWorld compiles it there itself, so the
@@ -519,6 +680,67 @@ try {
   } });
 } catch (e) { /* Electron's own then */ }
 
+// ---- the Web Share API (navigator.share), which Chromium has on Android,
+// ChromeOS, Windows and Mac but not on Linux: sites' Share buttons find no
+// navigator.share and fall back to their own copy-link boxes. Here it's
+// Sailfish's share sheet (main/index.js page:share, sfoshelper "share"):
+// a link as text/x-url with its title, or text. As the standard has it: a
+// secure page, a user's tap just before, http(s) links; files not taken
+// (canShare says so). The promise resolves when the sheet is asked for.
+const shareBridge = {
+  share: (d) => ipcRenderer.invoke('page:share', d).then((r) => (r && r.ok ? '' : String((r && r.err) || 'AbortError')),
+    () => 'AbortError'),
+};
+try {
+  contextBridge.executeInMainWorld({ args: [shareBridge], func: (B) => {
+    if (!window.isSecureContext || typeof navigator.share === 'function')
+      return;
+    let busy = false;
+    const fields = (data) => {
+      if (data === undefined || data === null || typeof data !== 'object')
+        throw new TypeError("Failed to execute 'share' on 'Navigator': No known share data fields supplied.");
+      const has = ['title', 'text', 'url', 'files'].some((k) => data[k] !== undefined);
+      if (!has)
+        throw new TypeError("Failed to execute 'share' on 'Navigator': No known share data fields supplied.");
+      let url = '';
+      if (data.url !== undefined) {
+        let u;
+        try { u = new URL(String(data.url), document.baseURI); } catch (e) {
+          throw new TypeError("Failed to execute 'share' on 'Navigator': Invalid URL");
+        }
+        if (!/^https?:$/.test(u.protocol))
+          throw new TypeError("Failed to execute 'share' on 'Navigator': Invalid URL");
+        url = u.href;
+      }
+      const files = data.files !== undefined && data.files !== null && Array.from(data.files).length > 0;
+      return { title: data.title === undefined ? '' : String(data.title), text: data.text === undefined ? '' : String(data.text), url, files };
+    };
+    const share = function share(data) {
+      let d;
+      try { d = fields(data); } catch (e) { return Promise.reject(e); }
+      if (d.files)
+        return Promise.reject(new DOMException('Sharing files is not supported.', 'NotAllowedError'));
+      if (!(navigator.userActivation && navigator.userActivation.isActive))
+        return Promise.reject(new DOMException('Must be handling a user gesture to perform a share request.', 'NotAllowedError'));
+      if (busy)
+        return Promise.reject(new DOMException('An earlier share has not yet completed.', 'InvalidStateError'));
+      if (!d.url && !d.text && !d.title)
+        return Promise.reject(new TypeError("Failed to execute 'share' on 'Navigator': No known share data fields supplied."));
+      busy = true;
+      return B.share({ title: d.title.slice(0, 1000), text: d.text.slice(0, 100000), url: d.url.slice(0, 100000) }).then((err) => {
+        busy = false;
+        if (err)
+          throw new DOMException('Share canceled', err === 'NotAllowedError' ? 'NotAllowedError' : 'AbortError');
+      });
+    };
+    const canShare = function canShare(data) {
+      try { const d = fields(data); return !d.files && !!(d.url || d.text || d.title); } catch (e) { return false; }
+    };
+    for (const [k, f] of [['share', share], ['canShare', canShare]])
+      Object.defineProperty(Navigator.prototype, k, { value: f, writable: true, configurable: true, enumerable: true });
+  } });
+} catch (e) { /* no share then */ }
+
 const kf = myoniKbdField((o) => {
   if (o && o.vp && !isTop)
     return;
@@ -552,7 +774,7 @@ ipcRenderer.on('kbd:closed', () => kf.closed());
 const SEL_MS = [550, 1300, 2050, 2800];
 const SEL_SLOP = 8;   // CSS px
 // field: the text field of this hold; selField: that of the copied selection
-const hold = { id: null, x: 0, y: 0, stage: 0, timers: [], at: null, field: null, selField: null, eat: 0, copied: '', shown: false };
+const hold = { id: null, x: 0, y: 0, stage: 0, timers: [], at: null, field: null, selField: null, eat: 0, copied: '', shown: false, ctx: false };
 let fingers = 0;
 addEventListener('selectstart', (e) => {
   if (fingers > 0)
@@ -668,14 +890,82 @@ function selectStage(n) {
   }
   return !sel.isCollapsed;
 }
+// ---- a finger held on a link or an image: Sailfish's link menu instead
+// (sailfish-components-webview ContextMenu: open in a new tab, share, copy,
+// save; the bar shows it, main/index.js page:context). A link wins over its
+// text; an image only where the finger isn't on text (a picture behind a
+// paragraph stays the paragraph's). Pages' overlays (a transparent layer
+// over a picture, shadow roots) are looked through.
+// (Hit tests within a budget: Reddit's components nest shadow roots many
+// deep, and searching each from each cost seconds there (M4.12.1).)
+function deepStack(x, y, root, depth, budget = { n: 24 }) {
+  const out = [];
+  let els = [];
+  if (budget.n-- <= 0)
+    return out;
+  try { els = root.elementsFromPoint(x, y); } catch (e) { /* none */ }
+  for (const el of els.slice(0, 12)) {
+    if (el.shadowRoot && depth < 6 && budget.n > 0) {
+      for (const inner of deepStack(x, y, el.shadowRoot, depth + 1, budget))
+        if (!out.includes(inner))
+          out.push(inner);
+    }
+    if (!out.includes(el))
+      out.push(el);
+  }
+  return out;
+}
+// closest() across shadow roots
+function composedClosest(el, sel) {
+  for (let n = el; n; n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null) {
+    if (n.matches && n.matches(sel))
+      return n;
+  }
+  return null;
+}
+const oneLine = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+function imageIn(stack) {
+  for (const el of stack.slice(0, 8)) {
+    if (el.tagName === 'IMG') {
+      const src = el.currentSrc || el.src || '';
+      if (/^(https?|data):/i.test(src) && src.length < 2000000)
+        return { src, alt: oneLine(el.alt || el.title, 300) };
+    }
+  }
+  return null;
+}
+function contextAt(x, y, onText) {
+  const stack = deepStack(x, y, document, 0);
+  if (!stack.length)
+    return null;
+  const a = composedClosest(stack[0], 'a[href], area[href]');
+  let link = null;
+  if (a && typeof a.href === 'string' && !/^javascript:/i.test(a.href) && a.href.length < 100000)
+    link = { href: a.href, text: oneLine(a.innerText || a.title || a.getAttribute('aria-label'), 300) };
+  // an image inside the link (or anywhere under the finger, off text)
+  let image = imageIn(stack);
+  if (image && link && !a.contains(stack.find((el) => el.tagName === 'IMG')))
+    image = null;
+  if (!link && (onText || !image))
+    return null;
+  return { link: link ? link.href : '', text: link ? link.text : '', image: image ? image.src : '', alt: image ? image.alt : '' };
+}
 function holdStage(n) {
   if (hold.id === null)
     return;
   if (n === 1) {
     const c = caretAt(hold.x, hold.y);
+    const onText = !!(c && c.node.nodeType === 3 && overText(c.node, c.off, hold.x, hold.y) && !unselectable(c.node));
+    const ctx = hold.field ? null : contextAt(hold.x, hold.y, onText);
+    if (ctx) {
+      holdStop();
+      hold.ctx = true;
+      ipcRenderer.send('page:context', ctx);
+      return;
+    }
     if (hold.field) {
       hold.at = { off: c && c.node === hold.field ? c.off : (hold.field.selectionStart | 0) };
-    } else if (c && c.node.nodeType === 3 && overText(c.node, c.off, hold.x, hold.y) && !unselectable(c.node)) {
+    } else if (onText) {
       hold.at = c;
     } else {
       holdStop();
@@ -718,6 +1008,7 @@ addEventListener('touchstart', (e) => {
   hold.y = t.clientY;
   hold.stage = 0;
   hold.at = null;
+  hold.ctx = false;
   hold.field = textField(e.target);
   SEL_MS.forEach((ms, i) => hold.timers.push(setTimeout(() => holdStage(i + 1), ms)));
 }, { capture: true, passive: true });
@@ -734,6 +1025,12 @@ function holdEnd(e) {
   if (hold.id === null)
     return;
   hold.id = null;
+  if (hold.ctx) {
+    // the menu is up: the tap that ends the hold opens nothing
+    hold.ctx = false;
+    hold.eat = Date.now();
+    return;
+  }
   if (e.type !== 'touchend')
     return;
   if (hold.stage) {
@@ -1147,6 +1444,54 @@ function grabEnd(e) {
     handlesOff();
 }
 
+// ---- a tap on a video player, in Myoni's log (main/index.js page:tap-log):
+// what was under the finger, whether the page got its click, and the video
+// before, 1.5 s and 6 s after (paused, how much it has: readyState 0 = no
+// data yet; Reddit's feed on the phone: the play button of some videos took
+// no taps, without an error). At most 20 a page.
+let tapLogs = 0;
+const playerOf = (path) => path.find((e) => e.localName && (/player/.test(e.localName) || e.localName === 'video'));
+const videoIn = (p) => (p.localName === 'video' ? p : (p.shadowRoot && p.shadowRoot.querySelector('video')) || p.querySelector('video'));
+let tapProbe = null;
+addEventListener('touchstart', (e) => {
+  tapProbe = null;
+  if (e.touches.length !== 1 || tapLogs >= 20)
+    return;
+  const path = e.composedPath();
+  const pl = playerOf(path);
+  if (!pl)
+    return;
+  const v = videoIn(pl);
+  const t = e.touches[0];
+  tapProbe = { pl, v, x: t.clientX, y: t.clientY, at: e.timeStamp, before: v ? v.paused : null, click: '',
+    under: path.slice(0, 3).map((x) => (x.localName || '') + (x.getAttribute && x.getAttribute('aria-label') ? `[${x.getAttribute('aria-label').slice(0, 30)}]` : '')).join('<') };
+}, { capture: true, passive: true });
+addEventListener('click', (e) => {
+  if (tapProbe && !tapProbe.click) {
+    const c = e.composedPath()[0];
+    tapProbe.click = (c.localName || '?') + (e.defaultPrevented ? '(prevented)' : '');
+  }
+}, true);
+addEventListener('touchend', (e) => {
+  const tp = tapProbe;
+  if (!tp)
+    return;
+  const t = e.changedTouches[0];
+  if (!t || Math.hypot(t.clientX - tp.x, t.clientY - tp.y) > 12 || e.timeStamp - tp.at > 500)
+    return;   // a drag or a hold, not a tap
+  tapLogs++;
+  const v = tp.v;
+  const look = () => (v ? `${v.paused ? 'paused' : 'playing'} ready=${v.readyState} net=${v.networkState} t=${Math.round(v.currentTime * 10) / 10}` : 'no video');
+  setTimeout(() => {
+    tapProbe = tp === tapProbe ? null : tapProbe;
+    const soon = look();
+    setTimeout(() => ipcRenderer.send('page:tap-log', {
+      player: tp.pl.localName, under: tp.under, click: tp.click || 'none',
+      before: tp.before === null ? 'no video' : tp.before ? 'paused' : 'playing', soon, later: look(),
+    }), 4500);
+  }, 1500);
+}, { capture: true, passive: true });
+
 // ---- turning a fullscreen video's picture, to watch it sideways while the
 // phone's orientation lock stays on. Myoni's button for it is drawn by the
 // bar's view, shrunk to a disc over the page (main/index.js): a page can't
@@ -1315,29 +1660,6 @@ if (isTop) {
 }
 
 if (isTop) {
-  // Page scripts asking navigator.userAgentData see a phone, as the user
-  // agent and the client-hint headers say (main/index.js). Not for "desktop
-  // site", whose user agent says Linux: then the real values stay.
-  if (/Android/.test(navigator.userAgent)) {
-    try {
-      contextBridge.executeInMainWorld({
-        func: () => {
-          const d = navigator.userAgentData;
-          if (!d)
-            return;
-          const proto = Object.getPrototypeOf(d);
-          const real = proto.getHighEntropyValues;
-          Object.defineProperty(proto, 'mobile', { get: () => true, configurable: true });
-          Object.defineProperty(proto, 'platform', { get: () => 'Android', configurable: true });
-          proto.getHighEntropyValues = function (hints) {
-            return real.call(this, hints).then((v) =>
-              Object.assign(v, { mobile: true, platform: 'Android' }));
-          };
-        },
-      });
-    } catch (e) { /* older Electron: headers only */ }
-  }
-
   // ---- swipe for back and forward (RooTitanium's gesture, its
   // smoke-test/test.qml swipeNavJs). Drag from the middle of the page: right
   // goes back, left goes forward, past a quarter of the width. Starting only

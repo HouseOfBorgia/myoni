@@ -27,13 +27,48 @@ const COOKIE = /^(easylist-cookie|annoyances-cookies)\.txt$/;
 const TRACKERS = /^(easyprivacy|privacy)\.txt$/;
 const ANNOYANCES = /^annoyances-others\.txt$/;
 const KINDS = ['ads', 'trackers', 'annoyances'];
+// Phones get sites' "open the app" sheets that desktop lists miss (Reddit's,
+// which blocks the feed after 30 s): the two lists Brave adds on mobile.
+const MOBILE_BANNERS = [
+  'https://filters.adtidy.org/extension/ublock/filters/20.txt', // AdGuard Mobile App Banners (GPL-3.0)
+  'https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt', // Fanboy's Mobile Notifications (CC BY 3.0)
+];
 const LISTS = {
   ads: fullLists.filter((u) => !COOKIE.test(file(u)) && !TRACKERS.test(file(u)) && !ANNOYANCES.test(file(u))),
   trackers: fullLists.filter((u) => TRACKERS.test(file(u))),
-  annoyances: fullLists.filter((u) => ANNOYANCES.test(file(u))),
+  annoyances: fullLists.filter((u) => ANNOYANCES.test(file(u))).concat(MOBILE_BANNERS),
 };
+// Filters left out of the lists as fetched, each for what it broke (exact
+// lines; the rest of the list stays):
+const DROP = new Set([
+  // Fanboy's Mobile Notifications: every touchmove listener on Reddit gone,
+  // so its picture carousels didn't swipe (their arrows still worked).
+  // AdGuard's Mobile App Banners keeps the one that matters: touchmove
+  // listeners that call preventDefault() (the "open the app" sheet's scroll
+  // lock), which the carousel's doesn't.
+  'reddit.com##+js(prevent-addEventListener, touchmove)',
+]);
+// Myoni's own filters, added to a list (with its engine's scriptlets), each
+// for what the lists leave broken:
+const ADD = {
+  [MOBILE_BANNERS[0]]: [
+    // Reddit's blocking "use the app" sheet (configured-xpromo-modal, after
+    // some 30 s of feed): the lists hide it, but while it is open Reddit
+    // marks its container data-blocks-background-playback and holds every
+    // feed video (taps on play did nothing). The mark goes as soon as it
+    // comes (seen on the phone through DevTools, 2026-12-15).
+    'reddit.com##+js(remove-attr, data-blocks-background-playback, [data-blocks-background-playback], stay)',
+  ],
+};
+async function fetchLists(url, ...rest) {
+  const r = await fetch(url, ...rest);
+  if (!r.ok)
+    return r;
+  const text = (await r.text()).split('\n').filter((l) => !DROP.has(l.trim())).concat(ADD[url] || []).join('\n');
+  return new Response(text, { status: r.status, headers: r.headers });
+}
 // names this choice of lists in the cached engines' directory
-const LIST_SET = 3;
+const LIST_SET = 6;
 
 const kindFile = (dir, k) => path.join(dir, `adblock-${k}.bin`);
 const comboFile = (dir, kinds) => path.join(dir, `adblock-${kinds.join('+')}.bin`);
@@ -50,7 +85,7 @@ async function build(dir) {
   const bufs = {};
   let filters = 0;
   for (const k of KINDS) {
-    const e = await FiltersEngine.fromLists(fetch, LISTS[k], { loadCosmeticFilters: true, loadNetworkFilters: true });
+    const e = await FiltersEngine.fromLists(fetchLists, LISTS[k], { loadCosmeticFilters: true, loadNetworkFilters: true });
     const f = e.getFilters();
     filters += f.networkFilters.length + f.cosmeticFilters.length;
     bufs[k] = e.serialize();
@@ -73,7 +108,7 @@ try {
   wt = require('worker_threads');
 } catch (e) { /* plain script */ }
 
-module.exports = { LIST_SET, KINDS, LISTS, kindFile, comboFile };
+module.exports = { LIST_SET, KINDS, LISTS, DROP, ADD, kindFile, comboFile };
 
 if (wt && !wt.isMainThread) {
   const d = wt.workerData || {};

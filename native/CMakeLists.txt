@@ -18,6 +18,8 @@
 #   - libtouchtime.so, preloaded by myoni.sh (test runs; arm nt leaves it
 #     out): touch timing [touch] lines; arm tt gives Chromium lipstick's
 #     touch times instead of their arrival (preload/touchtime.c).
+#   - harbour-myoni, the package's /usr/bin launcher (launcher/launcher.c;
+#     sailjail starts only ELF binaries);
 #   - libmyonicam.so, preloaded: the phone's cameras as V4L2 devices for
 #     Chromium's capture process (camera/camera.c), with
 #     libmyonicam-gecko.so (camera/gecko.cpp: gecko-camera, loaded there
@@ -99,3 +101,6 @@ add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp sfoshelper/xfer
 target_compile_options(sfoshelper PRIVATE -std=c++17 -fPIC -O2 -Wall)
 target_compile_definitions(sfoshelper PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(sfoshelper PRIVATE Qt5::DBus Qt5::Positioning Qt5::Core pthread)
+
+add_executable(harbour-myoni launcher/launcher.c)
+target_compile_options(harbour-myoni PRIVATE -O2 -Wall)

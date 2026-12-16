@@ -30,7 +30,12 @@
 
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen, nativeTheme } = require('electron');
 const path = require('path');
-const { log, uptime, cfg, fixup, displayHost, mobileUA, WEB, dropLauncherLock } = require('./util');
+const { log, uptime, cfg, fixup, displayHost, WEB, dropLauncherLock } = require('./util');
+const identity = require('./identity');
+const crypto = require('crypto');
+let tldts = null;
+try { tldts = require('tldts-experimental'); } catch (e) { /* sites by host name then */ }
+const FP_SECRET = crypto.randomBytes(16);   // the noise seeds' secret, new each start
 for (const p of dropLauncherLock())
   log(`App Grid launcher's lock let go: ${p}`);
 const { TabManager } = require('./tabs');
@@ -173,8 +178,10 @@ if (!store.settings.thirdPartyCookies)
   // turned on their desktop hover behaviour (previews playing as if a
   // pointer rested on them). MYONI_MOUSE=1 leaves Chromium's own report.
   const touch = cfg.mouse ? '' : 'primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1';
+  // <a ping>: a request to a tracker on every click; Chrome sends them, Brave
+  // and Firefox don't
   app.commandLine.appendSwitch('blink-settings',
-    [given, 'forceAndroidOverlayScrollbar=true', touch, dark].filter(Boolean).join(','));
+    [given, 'forceAndroidOverlayScrollbar=true', 'hyperlinkAuditingEnabled=false', touch, dark].filter(Boolean).join(','));
 }
 // Even scrolling under the finger. Lipstick sends ~80 touches/s to a 90 Hz
 // screen, so with Chromium's defaults about 1 frame in 10 got no new touch
@@ -196,7 +203,9 @@ if (!store.settings.thirdPartyCookies)
       [en, 'WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue', 'ResampleScrollEventsForFling'].filter(Boolean).join(','));
 }
 app.enableSandbox();  // every renderer, whatever its webPreferences say
-app.userAgentFallback = mobileUA(process.versions.chrome);
+// requests no tab's DevTools agent sees (service workers, downloads): the
+// identity's user agent too (main/identity.js)
+app.userAgentFallback = identity.UA[store.settings.identity] || identity.UA.android;
 // Chromium's popup and dialog toolkits would be GTK here, which is a stand-in.
 Menu.setApplicationMenu(null);
 
@@ -288,6 +297,7 @@ function renderCover(spec) {
 }
 const L = {
   full: false,       // the bar covers the window (editor, menu, tab grid)
+  ctx: null,         // the link menu's link and image (page:context), until a choice
   fullscreen: false, // a page is in HTML fullscreen (video)
   placed: '',        // the bar's place last sent to it (placeBar)
   turn: 0,           // the fullscreen video's picture turned by (0, 90, 270)
@@ -579,6 +589,28 @@ function themeForUi() {
   return t;
 }
 
+// Encrypted DNS (the setting dns): Chromium's own resolver asks the
+// provider over https, in secure mode (no plain DNS when it fails: the
+// point of choosing it). Off: the phone's DNS, as before.
+const DOH = {
+  off: '',
+  quad9: 'https://dns.quad9.net/dns-query',
+  mullvad: 'https://dns.mullvad.net/dns-query',
+  cloudflare: 'https://cloudflare-dns.com/dns-query',
+};
+function applyDns() {
+  const url = DOH[store.settings.dns] || '';
+  try {
+    if (url)
+      app.configureHostResolver({ enableBuiltInResolver: true, secureDnsMode: 'secure', secureDnsServers: [url] });
+    else
+      app.configureHostResolver({ enableBuiltInResolver: false, secureDnsMode: 'off' });
+    log(`DNS: ${url ? `encrypted (${store.settings.dns})` : 'the phone\'s'}`);
+  } catch (e) {
+    log(`DNS: ${e.message}`);
+  }
+}
+
 function pageCfg() {
   // ratio: the theme's pixel ratio (device px per Silica unit; on a PC the
   // bar's 0.5 CSS px per unit at the page zoom)
@@ -664,6 +696,12 @@ function toast(text) {
 // ------------------------------------------------------------------ sessions
 
 function setupSession(s, opts = {}) {
+  // service workers' identity (preload/sw.js; tabs: main/identity.js)
+  try {
+    s.registerPreloadScript({ type: 'service-worker', id: 'myoni-sw', filePath: path.join(__dirname, '..', 'preload', 'sw.js') });
+  } catch (e) {
+    log(`service worker preload: ${e.message}`);
+  }
   privacy.attach(s, opts);
   consent.attach();
   perms.attach(s, opts);
@@ -688,6 +726,7 @@ function settingsView() {
     adblock: st.adblock, adblockReady: privacy.ready(), thirdPartyCookies: st.thirdPartyCookies,
     adblockAds: st.adblockAds, adblockTrackers: st.adblockTrackers, adblockAnnoyances: st.adblockAnnoyances,
     cookiePopups: st.cookiePopups,
+    identity: st.identity, fpNoise: st.fpNoise, httpsUpgrade: st.httpsUpgrade, dns: st.dns,
     swipeNav: st.swipeNav, floatBar: st.floatBar, barBlur: st.barBlur, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
     searchName: (SEARCH.find((x) => x[1] === st.search) || ['Custom'])[0],
@@ -708,6 +747,24 @@ function activePage(e) {
 function setupIpc() {
   // ---- from web pages (preload/page.js)
   ipcMain.handle('page:cfg', () => pageCfg());
+  // The page preload's fingerprinting answers (preload/page.js), at
+  // document start in every frame: presenting as Android (not "Desktop
+  // site", not the Linux identity), and the noise setting with this site's
+  // seed: the top page's site and a secret of this session (private tabs
+  // their own), so one site's readouts don't match another's or the next
+  // session's.
+  ipcMain.on('page:fp', (e) => {
+    const t = tabOf(e.sender);
+    const android = !(t && t.desktop) && store.settings.identity !== 'linux';
+    let seed = 0;
+    if (store.settings.fpNoise) {
+      let host = '';
+      try { host = new URL(e.sender.getURL()).hostname; } catch (err) { /* none */ }
+      const site = (tldts && host && tldts.getDomain(host)) || host;
+      seed = crypto.createHash('sha256').update(FP_SECRET).update(t && t.priv ? 'p' : 'n').update(site).digest().readUInt32LE(0);
+    }
+    e.returnValue = { android, noise: !!store.settings.fpNoise, seed };
+  });
   // A file input was tapped: Myoni's picker (main/files.js); the files' bytes,
   // or null.
   ipcMain.handle('page:files', (e, o) => (tabOf(e.sender) ? files.request(e, o) : null));
@@ -783,6 +840,52 @@ function setupIpc() {
     if (!again)
       showNotice();
   });
+  // ---- a finger held on a link or an image (preload/page.js): the bar
+  // shows Sailfish's link menu; its choice comes back as 'ctx' (below)
+  ipcMain.on('page:context', (e, d) => {
+    const t = activePage(e);
+    if (!t || !d || L.fullscreen)
+      return;
+    const url = (v, n) => (typeof v === 'string' && /^[a-z][a-z0-9+.-]*:/i.test(v) && v.length <= n ? v : '');
+    const link = url(d.link, 100000);
+    const image = /^(https?|data):/i.test(d.image || '') ? url(d.image, 2000000) : '';
+    if (!link && !image)
+      return;
+    const scheme = link ? link.split(':')[0].toLowerCase() : '';
+    L.ctx = { t, link, image, text: String(d.text || '').slice(0, 300), alt: String(d.alt || '').slice(0, 300) };
+    if (L.sel)
+      endSel(true);
+    setFold(false);
+    log(`link menu: ${link ? scheme + ' link' : ''}${link && image ? ' with ' : ''}${image ? 'an image' : ''}`);
+    uiSend('context', {
+      link: link.slice(0, 2000), text: L.ctx.text, scheme,
+      // a data: picture is no address to show
+      image: image.startsWith('data:') ? 'data:' : image.slice(0, 2000), alt: L.ctx.alt,
+      web: /^https?$/.test(scheme) || scheme === 'file',
+      outside: !!link && tabs.outsideTest && tabs.outsideTest(link),
+    });
+  });
+  // A page's navigator.share (preload/page.js): Sailfish's share sheet. The
+  // shown tab's pages only, one a second at most.
+  ipcMain.handle('page:share', (e, d) => {
+    const t = activePage(e);
+    if (!t || !d || typeof d !== 'object' || L.fullscreen)
+      return { ok: false, err: 'NotAllowedError' };
+    const now = Date.now();
+    if (now - (L.sharedAt || 0) < 1000)
+      return { ok: false, err: 'NotAllowedError' };
+    L.sharedAt = now;
+    const url = typeof d.url === 'string' && /^https?:\/\//i.test(d.url) ? d.url.slice(0, 100000) : '';
+    const title = String(d.title || '').slice(0, 1000), text = String(d.text || '').slice(0, 100000);
+    if (url)
+      kbd.send({ op: 'share', url, title: title || text.slice(0, 1000) });
+    else if (text || title)
+      kbd.send({ op: 'share', text: [title, text].filter(Boolean).join('\n') });
+    else
+      return { ok: false, err: 'NotAllowedError' };
+    log(`page shared by the site (${url ? 'a link' : 'text'})`);
+    return { ok: true };
+  });
   ipcMain.on('page:sel-gone', (e) => {
     if (L.sel && L.sel.frame === e.senderFrame)
       endSel(false);
@@ -810,6 +913,15 @@ function setupIpc() {
       goBack(t);
     else if (d.go === 'fwd' && h.canGoForward())
       h.goForward();
+  });
+  // a tap on a page's video player (preload/page.js), always logged
+  ipcMain.on('page:tap-log', (e, d) => {
+    const t = tabOf(e.sender);
+    if (!t || !d || typeof d !== 'object')
+      return;
+    const s = (v, n) => String(v).replace(/[^\x20-\x7e]/g, '?').slice(0, n);
+    log(`tap on player tab=${t.id} ${s(d.player, 30)}: under=${s(d.under, 120)} click=${s(d.click, 40)} ` +
+      `before: ${s(d.before, 12)}; 1.5 s: ${s(d.soon, 60)}; 6 s: ${s(d.later, 60)}`);
   });
   ipcMain.on('page:raf', (e, line) => {
     if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe|loaf|drag|fling)\] /.test(line))
@@ -975,6 +1087,38 @@ function setupIpc() {
       case 'forget':
         store.forget(String(d.url || ''));
         break;
+      case 'sharepage':       // the menu's Share: the page's address
+        if (/^https?:/i.test(t.url)) {
+          kbd.send({ op: 'share', url: t.url, title: t.title || '' });
+          log('page shared');
+        }
+        break;
+      case 'ctx': {           // the link menu's choice (page:context)
+        const c = L.ctx;
+        L.ctx = null;
+        if (!c || !tabs.tabs.includes(c.t))
+          break;
+        const copy = (s) => { clipboard.writeText(s); showNotice(); };
+        switch (d.op) {
+          case 'outside': tabs.emitOutside(c.t, c.link); break;
+          case 'newtab': if (c.link) tabs.create({ url: c.link, priv: c.t.priv, opener: c.t }); break;
+          case 'share': if (c.link) kbd.send({ op: 'share', url: c.link, title: c.text }); break;
+          case 'copy': if (c.link) copy(c.link); break;
+          case 'copytext': if (c.text) copy(c.text); break;
+          case 'savelink': if (c.link) c.t.wc.downloadURL(c.link); break;
+          case 'openimg': if (c.image) tabs.create({ url: c.image, priv: c.t.priv, opener: c.t }); break;
+          case 'saveimg': if (c.image) c.t.wc.downloadURL(c.image); break;
+          case 'shareimg': if (/^https?:/i.test(c.image)) kbd.send({ op: 'share', url: c.image, title: c.alt || c.t.title || '' }); break;
+          case 'copyimg': if (c.image && !c.image.startsWith('data:')) copy(c.image); break;
+          case 'lens':        // Google Lens, by the picture's address (sent to Google only on this choice)
+            if (/^https?:/i.test(c.image))
+              tabs.create({ url: `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(c.image)}`, priv: c.t.priv, opener: c.t });
+            break;
+          default: break;
+        }
+        log(`link menu: ${String(d.op || 'closed').slice(0, 20)}`);
+        break;
+      }
       case 'dl':
         if (d.op === 'cancel') downloads.cancel(d.id | 0);
         else if (d.op === 'resume') downloads.resume(d.id | 0);
@@ -996,6 +1140,10 @@ function setupIpc() {
         const key = String(d.key || '');
         if (key === 'tabsSide' && d.value !== 'left' && d.value !== 'right')
           break;
+        if (key === 'identity' && d.value !== 'android' && d.value !== 'linux')
+          break;
+        if (key === 'dns' && !(d.value in DOH))
+          break;
         if (store.set(key, d.value)) {
           log(`setting ${key} changed`);
           if (key === 'search')
@@ -1013,6 +1161,19 @@ function setupIpc() {
             applyPageColors();
           if (key === 'darkenAll')
             toast('Applied after a restart');
+          if (key === 'identity') {
+            app.userAgentFallback = identity.UA[d.value];
+            for (const x of tabs.tabs) {
+              if (!x.wc.isDestroyed()) {
+                x.applyIdentity();
+                if (x === tabs.active) x.wc.reload();
+              }
+            }
+          }
+          if (key === 'fpNoise')
+            for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
+          if (key === 'dns')
+            applyDns();
           if (/^adblock(Ads|Trackers|Annoyances)$/.test(key))
             privacy.load();
           if (key.startsWith('adblock') || key === 'cookiePopups')
@@ -1199,6 +1360,9 @@ function createWindow() {
   lipstick = new Lipstick({ helper: kbd, tabs, render: renderCover, background: setBackground,
                             close: () => app.quit() });
   tabs.outsideTest = (url) => lipstick.outside(url);
+  tabs.identityOf = () => store.settings.identity;
+  tabs.httpsFailed = (t, url, code) => privacy.upgradeFailed(t.wc.id, url, code);
+  tabs.httpsDone = (t) => privacy.upgradeDone(t.wc.id);
   lipstick.start();
   tabs.on('outside', (t, url) => {
     if (t !== tabs.active)
@@ -1398,6 +1562,8 @@ app.whenReady().then(() => {
   applyPageColors();
   setupSession(session.defaultSession);
   setupIpc();
+  if (store.settings.dns !== 'off')
+    applyDns();
   geo.attach();
   notify.attach();
   kbd.start();

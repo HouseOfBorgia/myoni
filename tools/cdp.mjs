@@ -12,15 +12,19 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Starts Myoni; returns { child, log() , port }.
 // tail: arguments after the app directory (myoni-app.sh's marker).
-export function launch(electron, appDir, out, url, extraEnv = {}, port = 9333, tail = []) {
+// switches: more Chromium switches (one string each: spaces kept).
+export function launch(electron, appDir, out, url, extraEnv = {}, port = 9333, tail = [], switches = []) {
   mkdirSync(out, { recursive: true });
   const env = Object.assign({}, process.env, {
     MYONI_WINDOW: `${W}x${H}`, MYONI_ZOOM: '1', MYONI_KBD: '0', MYONI_URL: url,
     HOME: out, XDG_CONFIG_HOME: join(out, 'config'),
   }, extraEnv);
+  // as myoni-app.sh: the languages from LANG, listed once
+  if (!env.LANGUAGE && env.LANG)
+    env.LANGUAGE = env.LANG.split('.')[0];
   // MYONI_TEST_ARGS: extra Chromium switches, space-separated
   const extra = (process.env.MYONI_TEST_ARGS || '').split(' ').filter(Boolean);
-  const child = spawn(electron, ['--ozone-platform=headless', '--touch-events=enabled', ...extra,
+  const child = spawn(electron, ['--ozone-platform=headless', '--touch-events=enabled', ...extra, ...switches,
     `--remote-debugging-port=${port}`, appDir, ...tail], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => { log += d; });

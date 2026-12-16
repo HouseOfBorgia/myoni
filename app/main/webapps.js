@@ -111,7 +111,7 @@ class WebApps {
       return;
     const file = path.join(this.appsDir, 'myoni.desktop');
     this.updateApps();
-    this.ensureLinkHandler(icon);
+    this.ensureLinkHandler(icon, packaged);
     if (packaged) {
       this.dropStaleEntry(file);
       return;
@@ -199,15 +199,18 @@ class WebApps {
   // The opener of the web apps' Link entries (see the top): hidden, for
   // https://myoni-app.invalid/<key> (and M4.3's x-myoni-app:<key>). A new
   // file name: lipstick keeps the MimeType list of an entry it has read.
-  // M4.3's opener and its mimeapps.list line go.
-  ensureLinkHandler(icon) {
+  // M4.3's opener and its mimeapps.list line go. The package's runs Myoni in
+  // its sandbox: sailjail with the package entry's permissions (the command
+  // line matches that entry's ExecDBus, /usr/bin/harbour-myoni %u).
+  ensureLinkHandler(icon, packaged) {
     const entry = [
       '[Desktop Entry]',
       'Type=Application',
       'Name=Myoni web app',
       'NoDisplay=true',
       `Icon=${icon}`,
-      `Exec=/bin/sh ${execArg(this.launcher)} %u`,
+      packaged ? `Exec=/usr/bin/sailjail -p harbour-myoni.desktop /usr/bin/harbour-myoni %u`
+        : `Exec=/bin/sh ${execArg(this.launcher)} %u`,
       `MimeType=x-url-handler/${APP_HOST};x-scheme-handler/${SCHEME};`,
       'X-Nemo-Application-Type=no-invoker',
       '',

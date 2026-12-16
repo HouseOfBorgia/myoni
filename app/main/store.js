@@ -44,6 +44,10 @@ const DEFAULTS = {
   pageColors: 'ambience', // pages' prefers-color-scheme: 'ambience', 'light' or 'dark'
   darkenAll: false,       // Chromium's auto dark mode for pages with no dark look (next start)
   search: 'https://duckduckgo.com/?q=%s',
+  identity: 'android',    // what sites are told Myoni is: 'android' or 'linux' (main/identity.js)
+  fpNoise: false,         // canvas, WebGL and audio readouts noised per site (preload/page.js)
+  httpsUpgrade: true,     // http addresses tried over https first (main/index.js)
+  dns: 'off',             // encrypted DNS: 'off', 'quad9', 'mullvad', 'cloudflare'
 };
 
 const HISTORY_MAX = 20000;

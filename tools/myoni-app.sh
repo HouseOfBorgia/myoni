@@ -33,7 +33,8 @@
 # ~/.cache/harbour-myoni/logs.
 D=$(cd "$(dirname "$0")" && pwd)
 URL="$1"
-[ "$URL" = myoni-browser ] && URL=""
+# %u: started by D-Bus (the package entry's ExecDBus, unexpanded)
+case "$URL" in myoni-browser|%u) URL="" ;; esac
 case "$URL" in
   x-myoni-app:*|https://myoni-app.invalid/*|http://myoni-app.invalid/*)
     K=${URL#x-myoni-app:}
@@ -64,8 +65,21 @@ export QT_QPA_PLATFORM=wayland
 export NO_AT_BRIDGE=1
 export MYONI_APP="$URL" MYONI_URL="" MYONI_ZOOM=2.5 MYONI_KBD=1
 export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
+# The languages pages see (navigator.languages, Accept-Language): from LANG
+# alone Chromium lists each twice ("en-GB, en, en"), which no phone's
+# browser does; LANGUAGE set to the same gives "en-GB, en"
+[ -z "$LANGUAGE" ] && [ -n "$LANG" ] && export LANGUAGE="${LANG%%.*}"
 
 FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
+# Debugging from the build PC (started by hand only, never by the launcher):
+# MYONI_DEBUG_PORT=9222 opens Chromium's DevTools port on the phone's own
+# loopback address, reached through an SSH tunnel (ssh -L 9222:127.0.0.1:9222)
+case "${MYONI_DEBUG_PORT:-}" in
+  "") ;;
+  *[!0-9]*) echo "MYONI_DEBUG_PORT: a port number" >&2; exit 2 ;;
+  *) FLAGS="$FLAGS --remote-debugging-address=127.0.0.1 --remote-debugging-port=$MYONI_DEBUG_PORT"
+     echo "DevTools on 127.0.0.1:$MYONI_DEBUG_PORT" >&2 ;;
+esac
 GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
 PRE="$D/libcrashtrace.so $D/libgtkhide.so $D/libswapahead.so"
 [ -f "$D/libmyonicover.so" ] && PRE="$PRE $D/libmyonicover.so"

@@ -46,11 +46,14 @@ const ICONS = {
   up: '<path d="M6 15l6-6 6 6"/>',
   dn: '<path d="M6 9l6 6 6-6"/>',
   reader: '<path d="M5 6.5h14M5 10.5h14M5 14.5h14M5 18.5h8.5"/>',
+  // translate: a character and an A (Sailfish's theme has no such icon)
+  translate: '<path d="M4 6.5h9M8.5 4.5v2M10.8 6.5c-.6 3.2-2.8 5.8-6.3 7.3M6.3 8.8c1 2 2.8 3.6 5 4.6"/><path d="M12.5 20l3.6-9 3.6 9M13.8 17h4.6"/>',
   grid: '<rect x="5" y="5" width="5.5" height="5.5" rx="1.2"/><rect x="13.5" y="5" width="5.5" height="5.5" rx="1.2"/><rect x="5" y="13.5" width="5.5" height="5.5" rx="1.2"/><path d="M16.25 13.5v5.5M13.5 16.25h5.5"/>',
   globe: '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2.5 2.5 2.5 12.5 0 15M12 4.5c-2.5 2.5-2.5 12.5 0 15"/>',
   play: '<path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/>',
   pause: '<path d="M9 6v12M15 6v12"/>',
   call: '<path d="M6.5 4.5l3 .5 1 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1 .5 3c-.5 1-1.5 1.5-3 1.5C10.5 19 5 13.5 5 7.5c0-1.5.5-2.5 1.5-3z"/>',
+  pin: '<path d="M9 4.5h6M10 4.5v6l-3 3.5h10l-3-3.5v-6M12 14v5.5"/>',
   share: '<circle cx="7" cy="12" r="2.2"/><circle cx="17" cy="6.5" r="2.2"/><circle cx="17" cy="17.5" r="2.2"/><path d="M9 11l6-3.5M9 13l6 3.5"/>',
 };
 
@@ -64,10 +67,10 @@ const THEME_ICON = {
   power: 'icon-m-dismiss', star: 'icon-m-favorite', starOn: 'icon-m-favorite-selected',
   find: 'icon-m-search-on-page', books: 'icon-m-favorite', clock: 'icon-m-history',
   down: 'icon-m-downloads', gear: 'icon-m-setting', up: 'icon-m-up', dn: 'icon-m-down',
-  globe: 'icon-m-website', search: 'icon-m-search', delete: 'icon-m-delete', turn: 'icon-m-rotate-right',
+  globe: 'icon-m-website', search: 'icon-m-search', delete: 'icon-m-delete', turn: 'icon-m-rotate',
   play: 'icon-l-play', pause: 'icon-l-pause', leave: 'icon-m-dismiss',
   call: 'icon-m-answer', share: 'icon-m-share', selclear: 'icon-m-input-remove', closeapp: 'icon-close-app',
-  shield: 'icon-m-browser-permissions',
+  shield: 'icon-m-browser-permissions', pin: 'icon-m-pin',
 };
 const DRAWN_AS = { newtab: 'plus', closetab: 'close', cancel: 'close', priv: 'mask', privOn: 'mask',
                    delete: 'close', search: 'find', turn: 'reload', leave: 'close', selclear: 'close', closeapp: 'close' };
@@ -559,6 +562,11 @@ api.on('open', (what) => {
     openEditor();
   else if (what === 'grid')
     openGrid();
+  // a link from another app opened in a new tab (main/index.js openLink):
+  // its page, not the tab grid or a panel left open (a question waiting for
+  // an answer stays)
+  else if (what === 'page' && ['grid', 'menu', 'editor', 'panel'].includes(mode))
+    setMode('bar');
 });
 
 // ------------------------------------------------------------- address editor
@@ -572,7 +580,9 @@ function openEditor() {
   const addr = $('addr');
   addr.value = a && a.url && a.url !== 'about:blank' ? a.url : '';
   stored = [];
+  typed = false;
   setMode('editor');
+  loadDial();
   api.invoke('tabs').then((l) => { tabList = l; suggest(); }).catch(() => {});
   suggest();
   // The main process gives the bar keyboard focus with the 'size' message;
@@ -611,8 +621,8 @@ function suggest() {
   const ul = $('suggest');
   const q = $('addr').value.trim();
   ul.textContent = '';
-  if (!q)
-    return;
+  if (!q || !typed)
+    return;   // the speed dial instead
   const items = [];
   if (looksLikeAddress(q))
     items.push({ kind: 'Go to', icon: 'globe', text: q, go: () => api.send('nav', { a: 'go', url: q }) });
@@ -652,7 +662,112 @@ function suggest() {
   }
 }
 
-$('addr').addEventListener('input', () => { suggest(); fetchSuggest(); });
+// ---- the speed dial (main/dial.js): while nothing is typed, or the field
+// is emptied, the editor shows sites as tiles over the field, four a row
+// (Sailfish Browser's favourites grid): pinned ones, bookmarks, the most
+// visited. A tap opens one in this tab; press and hold for its menu.
+let typed = false;      // typed in the field since the editor opened
+let dialList = [];
+function loadDial() {
+  dialList = [];
+  renderDial();
+  api.invoke('get', { what: 'dial' }).then((l) => {
+    dialList = Array.isArray(l) ? l : [];
+    renderDial();
+  }).catch(() => {});
+}
+function renderDial() {
+  const box = $('dial');
+  if (typeof closeMenu === 'function' && box.querySelector('.cmenu'))
+    closeMenu();
+  box.textContent = '';
+  const show = mode === 'editor' && (!typed || !$('addr').value.trim()) && dialList.length > 0;
+  box.hidden = !show;
+  if (!show)
+    return;
+  dialList.forEach((d, i) => box.append(dialTile(d, i)));
+}
+// A letter tile's colour: the site's name hashed to a hue, Silica-dim
+function dialHue(s) {
+  let h = 0;
+  for (const c of s)
+    h = (h * 31 + c.codePointAt(0)) % 360;
+  return h;
+}
+function dialTile(d, i) {
+  const b = document.createElement('button');
+  b.className = 'dtile' + (d.kind === 'pin' ? ' dpinned' : '');
+  b.dataset.url = d.url;
+  const ic = document.createElement('div');
+  ic.className = 'dicon';
+  if (d.icon && d.icon.startsWith('data:image/')) {
+    const img = document.createElement('img');
+    img.src = d.icon;
+    img.alt = '';
+    ic.append(img);
+  } else {
+    ic.classList.add('letter');
+    ic.style.setProperty('--dh', dialHue(d.site || d.url));
+    ic.textContent = (d.site || '?').charAt(0).toUpperCase();
+  }
+  if (d.kind === 'pin') {
+    const mark = document.createElement('span');
+    mark.className = 'dpin';
+    mark.innerHTML = svg('pin');
+    ic.append(mark);
+  }
+  const label = document.createElement('div');
+  label.className = 'dlabel';
+  label.textContent = d.title || d.site || d.url;
+  b.append(ic, label);
+  b.setAttribute('aria-label', `${d.title || d.site} (${d.kind === 'pin' ? 'pinned' : d.kind === 'bookmark' ? 'bookmark' : 'most visited'})`);
+  b.addEventListener('click', () => {
+    if (b.dataset.held) {   // the hold's own lift
+      delete b.dataset.held;
+      return;
+    }
+    api.send('do', { a: 'open', url: d.url });
+    setMode('bar');
+  });
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  // touch events, as the tab view's covers (pressable): Chromium's own long
+  // press cancels a held pointer at 500 ms
+  {
+    pressable(b, () => {
+      const items = [];
+      if (d.kind === 'pin') {
+        items.push({ text: 'Unpin', go: () => dialOp('unpin', d) });
+      } else {
+        items.push({ text: 'Pin to speed dial', go: () => dialOp('pin', d) });
+        if (d.kind === 'top')
+          items.push({ text: 'Remove from speed dial', go: () => dialOp('hide', d) });
+      }
+      // the menu under the tile's row (four a row)
+      const tiles = [...$('dial').querySelectorAll('.dtile')];
+      const end = tiles[Math.min(tiles.length - 1, Math.floor(i / 4) * 4 + 3)];
+      showMenu(b, items, end);
+      // The dial sits on the field, so the menu pushes the tiles up and its
+      // items come under the finger: the hold's own lift picks none.
+      const m = typeof openMenu !== 'undefined' && openMenu && openMenu.menu;
+      if (m) {
+        const t0 = Date.now();
+        m.addEventListener('click', (e) => {
+          if (Date.now() - t0 < 400) {
+            e.stopPropagation();
+            e.preventDefault();
+          }
+        }, true);
+      }
+    }, 'pressed');
+  }
+  return b;
+}
+function dialOp(op, d) {
+  api.send('do', { a: 'dial', op, url: d.url, title: d.title });
+  setTimeout(loadDial, 50);
+}
+
+$('addr').addEventListener('input', () => { typed = true; renderDial(); suggest(); fetchSuggest(); });
 $('addr').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -675,12 +790,33 @@ $('cancel').addEventListener('click', () => setMode('bar'));
 function menuGroups() {
   const a = st.active;
   const web = !!a.host;
+  // a PDF in Myoni's viewer (main/pdf.js): to Downloads, for Documents; the
+  // page tools aren't for it
+  if (a.pdf) {
+    const pdfPage = [
+      { icon: 'shield', label: 'Ad blocker', sw: !!st.adblock, stay: true, on: !!st.adblockReady,
+        go: () => api.send('do', { a: 'set', key: 'adblock', value: !st.adblock }) },
+      { icon: 'down', label: 'Download PDF', go: () => api.send('menu', { a: 'savepdf' }) },
+      { icon: 'share', label: 'Share', go: () => api.send('do', { a: 'sharepage' }) },
+    ];
+    if (!st.app && !a.priv)
+      pdfPage.push({ icon: 'pin', label: a.pinned ? 'Unpin tab' : 'Pin tab',
+                     go: () => api.send('tab', { a: 'pin', id: a.id, on: !a.pinned }) });
+    if (st.app)
+      return [pdfPage];
+    return [pdfPage, ...libraryGroups()];
+  }
   const page = [
     { icon: 'shield', label: 'Ad blocker', sw: !!st.adblock, stay: true, on: !!st.adblockReady,
       note: st.adblock && a.blocked > 0 ? `${a.blocked} blocked` : '',
       go: () => api.send('do', { a: 'set', key: 'adblock', value: !st.adblock }) },
     { icon: 'reader', label: a.reader ? 'Close reader view' : 'Reader view', on: web || a.reader,
       go: () => api.send('menu', { a: 'reader' }) },
+    // on the phone (main/translate.js): lit when the page is in another
+    // language there are models for; off when there is nothing to translate
+    { icon: 'translate', label: a.tr && a.tr.on ? 'Show original' : 'Translate page',
+      on: web && (!a.tr || a.tr.can !== false), lit: !!(web && a.tr && a.tr.lit),
+      note: a.tr ? a.tr.note : '', go: () => api.send('menu', { a: 'translate' }) },
     { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
       on: web, go: () => api.send('menu', { a: 'desktop' }) },
     { icon: 'find', label: 'Find in page', on: web, go: openFind },
@@ -692,8 +828,13 @@ function menuGroups() {
     return [page];
   page.push({ icon: 'grid', label: 'Add to App Grid', on: web && !a.priv,
               go: () => api.send('menu', { a: 'webapp' }) });
+  if (!a.priv)
+    page.push({ icon: 'pin', label: a.pinned ? 'Unpin tab' : 'Pin tab', on: web || a.pinned,
+                go: () => api.send('tab', { a: 'pin', id: a.id, on: !a.pinned }) });
+  return [page, ...libraryGroups()];
+}
+function libraryGroups() {
   return [
-    page,
     [
       { icon: 'mask', label: 'Private tab', go: () => api.send('tab', { a: 'newPrivate' }) },
     ],
@@ -750,6 +891,8 @@ function menuButton(it, labelled) {
   if (!labelled)
     b.setAttribute('aria-label', it.label);
   b.disabled = it.on === false;
+  if (it.lit && !b.disabled)
+    b.classList.add('lit');   // something for it to do here (Translate page)
   // The item's own mode (find, a panel) replaces the menu; others close it
   // (a switch keeps it, to show it flipped).
   b.addEventListener('click', () => {
@@ -841,6 +984,8 @@ function openGrid() {
 const unitPx = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 0.5;
 const hostOf = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return ''; } };
 
+// Pinned tabs (main/tabs.js): a row of small covers above the rest,
+// coverSizeSmall wide and as high as wide, three to a row.
 // Theme.coverSizeLarge and coverSizeSmall as Silica sizes them for the
 // screen's width (the 540 px Jolla 1 has 234x374 and 148x237):
 // (width - 3 paddingLarge) / 2 and (width - 4 paddingLarge) / 3 wide, 1.6
@@ -860,6 +1005,10 @@ function gridLayout(n) {
   t.style.setProperty('--cols', large ? 2 : 3);
   t.style.setProperty('--cw', `${large ? lw : sw}px`);
   t.style.setProperty('--ch', `${large ? lh : sh}px`);
+  const p = $('pins');
+  p.style.setProperty('--cols', 3);
+  p.style.setProperty('--cw', `${sw}px`);
+  p.style.setProperty('--ch', `${sw}px`);
 }
 // the bar's view grows to the window after the grid opens
 addEventListener('resize', () => { if (mode === 'grid') { gridLayout(gridCount); gridFades(); } });
@@ -876,11 +1025,16 @@ function refreshGrid() {
   $('gridpriv').innerHTML = svg(gridPriv ? 'privOn' : 'priv');
   api.invoke('tabs').then((list) => {
     tabList = list;
-    const box = $('tiles');
+    const box = $('tiles'), pins = $('pins');
     box.textContent = '';
-    const shown = list.filter((t) => t.priv === gridPriv);
+    pins.textContent = '';
+    const all = list.filter((t) => t.priv === gridPriv);
+    const pinned = all.filter((t) => t.pinned), shown = all.filter((t) => !t.pinned);
     gridLayout(shown.length);
-    if (!shown.length) {
+    for (const t of pinned)
+      pins.append(tileFor(t));
+    pins.hidden = !pinned.length;
+    if (!all.length) {
       const p = document.createElement('div');
       p.className = 'nocards';
       p.style.gridColumn = '1 / -1';
@@ -891,7 +1045,7 @@ function refreshGrid() {
     for (const t of shown)
       box.append(tileFor(t));
     render();
-    const a = box.querySelector('.tile.active');
+    const a = $('cardsin').querySelector('.tile.active');
     if (a)
       a.scrollIntoView({ block: 'nearest' });
     gridFades();
@@ -903,7 +1057,7 @@ function refreshGrid() {
 // it in the highlight colour; without a picture, the title from 12%.
 function tileFor(t) {
   const tile = document.createElement('div');
-  tile.className = 'tile' + (t.active ? ' active' : '');
+  tile.className = 'tile' + (t.active ? ' active' : '') + (t.pinned ? ' pinned' : '');
   tile.dataset.id = t.id;
   const card = document.createElement('div');
   card.className = 'card';
@@ -928,6 +1082,12 @@ function tileFor(t) {
     text.append(site);
   }
   card.append(text);
+  if (t.pinned) {
+    const mark = document.createElement('div');
+    mark.className = 'cpin';
+    mark.innerHTML = svg('pin');
+    card.append(mark);
+  }
   const x = document.createElement('button');
   x.className = 'cx';
   x.setAttribute('aria-label', 'Close tab');
@@ -1006,7 +1166,8 @@ function closeTile(tile) {
   clearTimeout(closeTile.refresh);
   closeTile.refresh = setTimeout(refreshGrid, 450);
 }
-// Close all: the last first, one every 100 ms (Switcher closeAll).
+// Close all: the last first, one every 100 ms (Switcher closeAll). Pinned
+// tabs stay (#pins).
 function closeAllTiles() {
   const tiles = [...$('tiles').querySelectorAll('.tile')].reverse();
   tiles.forEach((tile, k) => setTimeout(() => closeTile(tile), k * 100));

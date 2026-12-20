@@ -25,6 +25,7 @@ const fs = require('fs');
 const path = require('path');
 const { nativeImage, shell } = require('electron');
 const { log, displayHost } = require('./util');
+const { fetchSafe } = require('./safefetch');
 
 const DRAW_TIMEOUT_MS = 4000;
 const ART_MAX = 4 * 1024 * 1024;
@@ -59,7 +60,12 @@ class Lipstick {
 
   start() {
     try {
-      fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      try { fs.mkdirSync(this.dir, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+      // a real folder of this user's that nobody else reads or writes (the
+      // preload checks the same); a link or anything else: no cover
+      const st = fs.lstatSync(this.dir);
+      if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077))
+        throw new Error('not a private folder of ours');
       this.watcher = fs.watch(this.dir, (ev, name) => this.changed(String(name || '')));
       this.watcher.on('error', () => {});
     } catch (e) {
@@ -88,11 +94,22 @@ class Lipstick {
     try { fs.rmdirSync(this.dir); } catch (e) { /* not empty or gone */ }
   }
 
+  // small state files only, never through a link
   read(name) {
+    let fd = -1;
     try {
-      return fs.readFileSync(path.join(this.dir, name), 'utf8').trim();
+      fd = fs.openSync(path.join(this.dir, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      const st = fs.fstatSync(fd);
+      if (!st.isFile() || st.size > 4096)
+        return null;
+      const b = Buffer.alloc(st.size);
+      const n = fs.readSync(fd, b, 0, st.size, 0);
+      return b.subarray(0, n).toString('utf8').trim();
     } catch (e) {
       return null;
+    } finally {
+      if (fd >= 0)
+        fs.closeSync(fd);
     }
   }
 
@@ -101,7 +118,10 @@ class Lipstick {
       return false;
     const p = path.join(this.dir, name);
     try {
-      fs.writeFileSync(p + '.tmp', data, { mode: 0o600 });
+      // a fresh file, never through a link left in its place
+      try { fs.unlinkSync(p + '.tmp'); } catch (e) { /* none */ }
+      const fd = fs.openSync(p + '.tmp', fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+      try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
       fs.renameSync(p + '.tmp', p);
       return true;
     } catch (e) {
@@ -327,7 +347,9 @@ class Lipstick {
   shot(t, w) {
     if (t.wc.isDestroyed())
       return Promise.resolve(null);
-    const p = t.wc.capturePage().then((img) => {
+    // (what shows: Myoni's PDF view over the tab, main/pdf.js)
+    const src = (t.mgr && t.mgr.shown && t.mgr.shown(t)) || t.wc;
+    const p = src.capturePage().then((img) => {
       if (img.isEmpty())
         return null;
       return 'data:image/jpeg;base64,' + img.resize({ width: Math.min(w, 480), quality: 'good' }).toJPEG(80).toString('base64');
@@ -365,16 +387,11 @@ class Lipstick {
     if (this.artCache && this.artCache.src === src)
       return this.artCache.data;
     try {
-      const r = await Promise.race([
-        t.wc.session.fetch(src, { credentials: 'omit' }),
-        new Promise((res, rej) => setTimeout(() => rej(new Error('timeout')), 3000)),
-      ]);
-      const type = String(r.headers.get('content-type') || '').split(';')[0];
-      if (!r.ok || !/^image\//.test(type))
+      // public addresses only, at most ART_MAX read (main/safefetch.js)
+      const r = await fetchSafe(t.wc.session, src, { max: ART_MAX, timeout: 3000 });
+      if (!r || !/^image\//.test(r.type))
         return null;
-      const b = Buffer.from(await r.arrayBuffer());
-      if (b.length > ART_MAX)
-        return null;
+      const type = r.type, b = r.buf;
       const data = `data:${type};base64,${b.toString('base64')}`;
       this.artCache = { src, data };
       return data;

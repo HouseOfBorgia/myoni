@@ -9,7 +9,7 @@
 // Prints one line per check ("ok" / "FAIL") and saves screenshots like
 // hosttest.mjs (tools/composite.py merges them). Development only.
 import http from 'node:http';
-import { writeFileSync, readFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, statSync, mkdirSync, readdirSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -35,6 +35,8 @@ const hits = { ranges: [] };
 let fileRequests = 0;
 let resumeAllowed = false;  // until the test presses Resume, every try breaks
 let resume2Allowed = false;
+const trAssets = process.env.MYONI_TR_ASSETS || '';   // translation models (tools/models-mirror.mjs <out>/assets)
+let trHits = 0;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const html = (s) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(s); };
@@ -89,6 +91,13 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/fp')
     return html('<title>FP</title><body><a id=pa href="#x" ping="/pingme" style="display:block;height:40px">ping</a>' +
       '<canvas id=cv width=120 height=40></canvas></body>');
+  // a page with its own icon (the speed dial's site icons, main/dial.js)
+  if (u.pathname === '/icon.png') {
+    res.writeHead(200, { 'content-type': 'image/png' });
+    return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGO4YGDwnxLMMGrAqAGjBgwXAwB4ES8fk3SOcwAAAABJRU5ErkJggg==', 'base64'));
+  }
+  if (u.pathname === '/iconpage')
+    return html('<title>Icon page</title><link rel="icon" href="/icon.png"><body style="font:18px sans-serif">an icon</body>');
   if (u.pathname === '/text')
     return html('<title>Text</title><body style="margin:0;font:18px sans-serif;padding:12px">' +
       '<p id=a>First paragraph with several words in it, long enough to wrap over more than one line on a phone screen here.</p>' +
@@ -224,6 +233,30 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'image/svg+xml' });
     return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192"><rect width="192" height="192" fill="#2a7"/></svg>');
   }
+  // the translation models' release (MYONI_TR_ASSETS: tools/models-mirror.mjs's assets)
+  if (u.pathname.startsWith('/models/') && trAssets) {
+    const f = join(trAssets, u.pathname.slice(8).replace(/[^\w.-]/g, ''));
+    if (!existsSync(f)) {
+      res.writeHead(404);
+      return res.end();
+    }
+    trHits++;
+    res.writeHead(200, { 'content-type': 'application/gzip' });
+    return res.end(readFileSync(f));
+  }
+  // a page in Finnish (translation: main/translate.js, shared/trdom.js)
+  if (u.pathname === '/en')
+    return html('<html lang="en-GB"><meta charset="utf-8"><title>English page</title><body><p>Already in English.</p></body></html>');
+  if (u.pathname === '/fi')
+    return html('<html lang="fi-FI"><meta charset="utf-8"><title>Uutisia t\u00e4n\u00e4\u00e4n</title><body style="font:18px sans-serif">' +
+      '<h1 id=h>Uutiset t\u00e4n\u00e4\u00e4n</h1>' +
+      '<p id=p1>Helsingiss\u00e4 satoi eilen lunta ensimm\u00e4ist\u00e4 kertaa t\u00e4n\u00e4 talvena.</p>' +
+      '<p id=p2>Lue lis\u00e4\u00e4 <a id=l href="/a">t\u00e4st\u00e4 linkist\u00e4</a> ja palaa sitten takaisin.</p>' +
+      '<p id=p3>Kirjoita komento <code id=c>ls -la</code> p\u00e4\u00e4tteeseen ja paina enteri\u00e4.</p>' +
+      '<ul><li id=li>Ensimm\u00e4inen kohta listassa</li></ul><p id=keep translate=no>Ei k\u00e4\u00e4nnet\u00e4</p><div id=later></div>' +
+      '<script>window.t1=document.getElementById("p1").firstChild;document.getElementById("l").onclick=()=>{window.clicked=1;return false};' +
+      'setTimeout(()=>{const d=document.createElement("p");d.id="p4";d.textContent="T\u00e4m\u00e4 kappale lis\u00e4ttiin my\u00f6hemmin.";' +
+      'document.getElementById("later").append(d)},2500)</script></body></html>');
   if (u.pathname === '/article') {
     const para = (i) => `<p>Paragraph ${i} of the reader test. ` + 'The quick brown fox jumps over the lazy dog, again and again, so there is text enough. '.repeat(4) + '</p>';
     return html('<title>Reader test article</title><link rel="icon" href="/icon.svg" sizes="192x192"><body>' +
@@ -282,7 +315,8 @@ try {
   camLib = '';
 }
 const run = launch(electron, appDir, out, `${base}/a`,
-  { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir,
+  { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', MYONI_TEST_LOCAL: '1', XDG_RUNTIME_DIR: runDir,
+    ...(trAssets ? { MYONI_TR_RELEASE: `${base}/models/` } : {}),
     ...(camLib ? { LD_PRELOAD: camLib, MYONI_CAM: 'pattern' } : {}) }, 9334,
   ['myoni-entry:/myoni-browser'],   // as myoni-app.sh starts Myoni
   // a made-up name for this server, for the https-first check
@@ -478,7 +512,7 @@ try {
   await waitFor(async () => (await evalIn(pageC, 'document.querySelectorAll("#box div").length')) >= 20);
   for (let i = 0; i < 6 && (await evalIn(pageC, 'document.documentElement.scrollHeight')) < 7500; i++) {
     await evalIn(pageC, 'scrollTo(0, document.documentElement.scrollHeight)');
-    await sleep(500);
+    await new Promise((r) => setTimeout(r, 500));
   }
   await evalIn(pageC, 'scrollTo(0, 6000)');
   await sleep(500);
@@ -597,6 +631,26 @@ try {
   await bar(`api.send('do', { a: 'set', key: 'pageColors', value: 'ambience' }); true`);
   await waitFor(async () => (await evalIn(pageC, darkQ)) === true, 3000);
   check('settings offer page colours', /Page colours[^]*Darken all pages/.test(settingsText));
+  // black lift: the EGL shim reads the level from <userData>/black-lift
+  const liftFile = () => {
+    for (const d of readdirSync(join(out, 'config'))) {
+      const f = join(out, 'config', d, 'black-lift');
+      if (existsSync(f)) return f;
+    }
+    return '';
+  };
+  const liftNow = () => (liftFile() ? readFileSync(liftFile(), 'utf8') : 'missing');
+  const lift0 = liftNow();
+  await bar(`api.send('do', { a: 'set', key: 'oledFix', value: false }); true`);
+  const liftOff = await waitFor(async () => liftNow() === '0', 2000);
+  await bar(`api.send('do', { a: 'set', key: 'oledFix', value: 10 }); true`);   // not a switch's value
+  await sleep(300);
+  const liftKept = liftNow() === '0';
+  await bar(`api.send('do', { a: 'set', key: 'oledFix', value: true }); true`);
+  const liftOn = await waitFor(async () => liftNow() === '10', 2000);
+  check('OLED fix: black lift 10 written for the EGL shim at start, 0 when off, odd values refused; in the settings',
+    lift0 === '10' && liftOff && liftKept && liftOn && /Black\/white OLED fix/.test(settingsText),
+    `start ${lift0}, off ${liftOff}, odd refused ${liftKept}, on ${liftOn}`);
   // Silica's swipe back: a short drag right leaves the page open, a long one goes back
   const drag = async (to) => {
     const t = (type, x) => barC.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: 400 }] });
@@ -968,6 +1022,119 @@ try {
     await sleep(300);
   }
 
+  // ---- pinned tabs (main/tabs.js pin, ui/bar.js #pins): the page menu's
+  // Pin tab; pinned tabs first in the list, small covers above the rest,
+  // kept in session.json, left by Close all
+  {
+    const home = await bar('st.active.id');
+    const label = async () => bar(`menuGroups()[0].map((x) => x.label).find((l) => /pin tab/i.test(l)) || ''`);
+    const before = await label();
+    await bar(`api.send('tab', { a: 'pin', id: ${home}, on: true }); true`);
+    const pinned1 = await waitFor(async () => bar('st.active.pinned === true'), 3000);
+    const after = await label();
+    const opened = [];
+    for (const path of ['/text', '/long']) {
+      await bar(`api.send('tab', { a: 'new' }); true`);
+      await waitFor(async () => (await bar('st.active.id')) !== home && !opened.includes(await bar('st.active.id')), 3000);
+      opened.push(await bar('st.active.id'));
+      await bar(`setMode('bar'); api.send('nav', { a: 'go', url: '${base}${path}' }); true`);
+      await waitFor(async () => (await bar('st.active.url')).endsWith(path), 5000);
+    }
+    // the first new tab pinned too: it goes after the home tab, before the other
+    await bar(`api.send('tab', { a: 'pin', id: ${opened[0]}, on: true }); true`);
+    await sleep(300);
+    const order = await bar(`api.invoke('tabs').then((l) => JSON.stringify(l.filter((t) => !t.priv).map((t) => [t.id, !!t.pinned])))`);
+    const wantOrder = JSON.stringify([[home, true], [opened[0], true], [opened[1], false]]);
+    await bar(`openGrid(); true`);
+    const laid = await waitFor(async () => (await bar(`$('pins').querySelectorAll('.tile').length`)) === 2 &&
+      (await bar(`$('tiles').querySelectorAll('.tile').length`)) === 1, 3000);
+    const pinCols = await bar(`getComputedStyle($('pins')).gridTemplateColumns.split(' ').length`);
+    const pinDims = await bar(`(() => { const b = $('pins').querySelector('.card').getBoundingClientRect(); return (b.height / b.width).toFixed(2); })()`);
+    const marks = await bar(`$('pins').querySelectorAll('.cpin').length`);
+    await sleep(450);
+    await shot(barC, join(out, 'grid-pinned.bar.png'), true);
+    await sleep(1200);   // saved a second after a change
+    let saved = '';
+    try {
+      const j = JSON.parse(readFileSync(join(out, 'config', 'myoni', 'session.json'), 'utf8'));
+      saved = j.tabs.map((t) => (t.pinned ? 'P' : '-')).join('');
+    } catch (e) {
+      saved = `error ${e.message}`;
+    }
+    // Close all: the unpinned one goes, the pinned ones stay
+    await bar(`setHousekeeping(true); closeAllTiles(); true`);
+    const allGone = await waitFor(async () => (await bar(`$('tiles').querySelectorAll('.tile').length`)) === 0, 4000);
+    await sleep(500);
+    const left = await bar(`api.invoke('tabs').then((l) => l.filter((t) => !t.priv).map((t) => t.pinned ? 'P' : '-').join(''))`);
+    // back as before: the second pinned tab closed, the home tab unpinned
+    await bar(`setMode('bar'); api.send('tab', { a: 'close', id: ${opened[0]} }); true`);
+    await sleep(300);
+    await bar(`api.send('tab', { a: 'activate', id: ${home} }); true`);
+    await waitFor(async () => (await bar('st.active.id')) === home, 3000);
+    await bar(`api.send('tab', { a: 'pin', id: ${home}, on: false }); true`);
+    const unpinned = await waitFor(async () => (await bar('st.active.pinned')) === false && (await label()) === 'Pin tab', 3000);
+    check('pinned tabs: Pin tab in the menu, pinned first, small covers above the rest, saved, kept by Close all, unpinned',
+      before === 'Pin tab' && pinned1 && after === 'Unpin tab' && order === wantOrder && laid && pinCols === 3 && pinDims === '1.00' &&
+      marks === 2 && saved === 'PP-' && allGone && left === 'PP' && unpinned,
+      `menu ${before} -> ${after} (pinned ${pinned1}), order ${order} (want ${wantOrder}), grid 2 pinned + 1 ${laid} in ${pinCols} columns (h/w ${pinDims}, ${marks} pins), ` +
+      `saved ${saved}, Close all ${allGone} left ${left}, unpinned ${unpinned}`);
+  }
+
+  // ---- the speed dial (main/dial.js, ui/bar.js #dial): in the address
+  // editor while nothing is typed; pinned sites, bookmarks, most visited
+  // (one a site), with the site's icon; press and hold for its menu
+  {
+    const prev = await evalIn(pageC, `location.href`);
+    const ihost = `http://localhost:${P}`;
+    await evalIn(pageC, `location.href = '${ihost}/iconpage'`);
+    await waitFor(async () => (await evalIn(pageC, `document.title`)) === 'Icon page', 5000);
+    await sleep(1500);   // the icon fetched and kept
+    await bar(`openEditor(); true`);
+    const shown = await waitFor(async () => bar(`!$('dial').hidden && $('dial').querySelectorAll('.dtile').length > 0`), 3000);
+    const urls = JSON.parse(await bar(`JSON.stringify(dialList.map((d) => [d.kind, d.site, !!d.icon]))`));
+    const iconTile = urls.find((x) => x[1] === `localhost:${P}`);
+    const withIcon = !!iconTile && iconTile[2] && (await bar(`!!$('dial').querySelector('.dtile[data-url^="${ihost}"] .dicon img')`));
+    const sites = urls.map((x) => x[1]);
+    const oneASite = sites.length === new Set(sites).size;
+    const noSuggest = await bar(`$('suggest').children.length === 0`);
+    await sleep(300);
+    await shot(barC, join(out, 'dial.bar.png'), true);
+    // press and hold the localhost tile: its menu, Pin to speed dial
+    const [hx, hy] = JSON.parse(await bar(`JSON.stringify((() => { const b = $('dial').querySelector('.dtile[data-url^="${ihost}"]').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 3]; })())`));
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: hx, y: hy }] });
+    await sleep(950);
+    await barC.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const menu = await waitFor(async () => (await bar(`[...$('dial').querySelectorAll('.cmenu button')].map((b) => b.textContent).join('|')`)) !== '', 2000) &&
+      await bar(`[...$('dial').querySelectorAll('.cmenu button')].map((b) => b.textContent).join('|')`);
+    await sleep(450);   // past the hold's own lift (bar.js dialTile)
+    await bar(`[...$('dial').querySelectorAll('.cmenu button')].find((b) => b.textContent === 'Pin to speed dial').click(); true`);
+    const pinnedFirst = await waitFor(async () => bar(`dialList.length > 0 && dialList[0].kind === 'pin' && dialList[0].url.startsWith('${ihost}') && !!$('dial').querySelector('.dtile.dpinned .dpin')`), 3000);
+    // another site taken off the dial
+    const other = await bar(`(dialList.find((d) => d.kind === 'top') || {}).url || ''`);
+    if (other)
+      await bar(`dialOp('hide', dialList.find((d) => d.url === ${JSON.stringify(other)})); true`);
+    const hidden = !other || await waitFor(async () => bar(`!dialList.some((d) => d.url === ${JSON.stringify(other)})`), 3000);
+    // typing: suggestions instead; the field emptied: the dial again
+    await bar(`$('addr').value = 'icon'; $('addr').dispatchEvent(new Event('input')); true`);
+    const typing = await waitFor(async () => bar(`$('dial').hidden && $('suggest').children.length > 0`), 3000);
+    await bar(`$('addr').value = ''; $('addr').dispatchEvent(new Event('input')); true`);
+    const back = await bar(`!$('dial').hidden`);
+    // a tile opens its site in the tab
+    await bar(`$('dial').querySelector('.dtile.dpinned').click(); true`);
+    const opened = await waitFor(async () => (await bar(`mode === 'bar'`)) && (await evalIn(pageC, `location.href`)).startsWith(ihost), 3000);
+    // as before: unpinned, the other site back
+    await bar(`api.send('do', { a: 'dial', op: 'unpin', url: '${ihost}/iconpage' }); true`);
+    if (other)
+      await bar(`api.send('do', { a: 'dial', op: 'unpin', url: ${JSON.stringify(other)} }); true`);
+    await bar(`setMode('bar'); true`);
+    await evalIn(pageC, `location.href = ${JSON.stringify(prev)}`);
+    await waitFor(async () => (await evalIn(pageC, `location.href`)) === prev, 5000);
+    check('speed dial: in the editor before typing, one tile a site, site icon, hold for Pin, pinned first, remove one, typing shows suggestions, a tile opens',
+      shown && withIcon && oneASite && noSuggest && menu === 'Pin to speed dial|Remove from speed dial' && pinnedFirst && hidden && typing && back && opened,
+      `shown ${shown} (${JSON.stringify(urls)}), icon ${withIcon}, one a site ${oneASite}, no suggestions ${noSuggest}, menu ${menu}, pinned first ${pinnedFirst}, ` +
+      `removed ${other || '(none)'} ${hidden}, typing ${typing}, emptied ${back}, opened ${opened}`);
+  }
+
   // ---- the floating bar (main/index.js "the floating bar"): over a page
   // that scrolls, room at its end; scrolling down folds it (and the view
   // shrinks to the strip once the page stops), up unfolds it, the strip's
@@ -1122,17 +1289,25 @@ try {
     const seeked = await waitFor(async () => Math.abs((await evalIn(pageC, `document.getElementById('v').currentTime`)) - 6) < 1, 3000);
     const at = await evalIn(pageC, `document.getElementById('v').currentTime.toFixed(1)`);
     await step('video-turned', pageC, barC);
-    await bar(`$('turnbtn').click(); true`);   // 270
-    await bar(`$('turnbtn').click(); true`);   // upright
+    await bar(`$('turnbtn').click(); true`);   // upright again (one turn only, then back)
     const back = await waitFor(async () => !(await bar(`document.body.classList.contains('turned')`)) &&
       (await evalIn(pageC, `getComputedStyle(document.getElementById('ctl')).visibility`)) === 'visible', 3000);
     await bar(`$('turnbtn').click(); true`);   // 90 again, then leave from Myoni's controls
     await waitFor(async () => bar(`document.body.classList.contains('turned')`), 3000);
     await bar(`$('vexit').click(); true`);
     const left = await waitFor(async () => (await evalIn(pageC, `!document.fullscreenElement`)) && !(await bar(`document.body.classList.contains('fs')`)), 3000);
-    check('a turned video: its controls turn (Myoni\'s), play/pause, seek, back upright, leave', turned && pageTurned === '90deg hidden' &&
-      playing0 && paused && laid && seeked && back && left,
-      `turned ${turned}, page ${pageTurned}, playing ${playing0}, paused ${paused}, slider laid out ${laid}, at ${at} s, upright ${back}, left ${left}`);
+    // the button turned off in the settings: fullscreen shows no button
+    await bar(`api.send('do', { a: 'set', key: 'turnButton', value: false }); true`);
+    await pageC.send('Runtime.evaluate', { expression: `document.getElementById('pl').requestFullscreen()`, userGesture: true, awaitPromise: true });
+    await waitFor(async () => bar(`document.body.classList.contains('fs')`), 3000);
+    await sleep(500);
+    const noBtn = !(await bar(`document.body.classList.contains('turnon')`));
+    await pageC.send('Runtime.evaluate', { expression: `document.exitFullscreen()`, awaitPromise: true });
+    await waitFor(async () => !(await bar(`document.body.classList.contains('fs')`)), 3000);
+    await bar(`api.send('do', { a: 'set', key: 'turnButton', value: true }); true`);
+    check('a turned video: its controls turn (Myoni\'s), play/pause, seek, back upright, leave; the button can be turned off', turned && pageTurned === '90deg hidden' &&
+      playing0 && paused && laid && seeked && back && left && noBtn,
+      `turned ${turned}, page ${pageTurned}, playing ${playing0}, paused ${paused}, slider laid out ${laid}, at ${at} s, upright ${back}, left ${left}, no button when off ${noBtn}`);
   } else {
     console.log('skip a turned video (no ffmpeg)');
   }
@@ -1211,6 +1386,70 @@ try {
   check('Back closes the reader view', await waitFor(async () => (await bar('st.active.reader === false')) &&
     !(await targets(run.port)).some((t) => t.url.endsWith('ui/reader.html')), 3000) &&
     (await evalIn(pageC, 'document.title')) === 'Reader test article');
+
+  // ---- translation on the phone (main/translate.js, shared/trdom.js): the
+  // Finnish-English model downloaded from this server (MYONI_TR_ASSETS, the
+  // assets tools/models-mirror.mjs makes for app/main/models.json), unpacked
+  // and checked; skipped without them
+  const trPair = (JSON.parse(readFileSync(join(appDir, 'main', 'models.json'), 'utf8')).pairs || {})['fi>en'];
+  if (trAssets && trPair && Object.values(trPair.files).every((f) => existsSync(join(trAssets, f.asset)))) {
+    await evalIn(pageC, `location.href = '${lbase}/fi'`);
+    await waitFor(async () => /^Uutisia/.test(await evalIn(pageC, 'document.title')));
+    const trRow = `buildMenu(); (() => { const b = [...document.querySelectorAll('#menu button')].find((x) => x.textContent.startsWith('Translate page'));
+      return b ? [b.disabled, b.classList.contains('lit'), b.textContent].join(' ') : 'none'; })()`;
+    const litRow = await waitFor(async () => { const r = await bar(trRow); return /^false true/.test(r) ? r : ''; }, 3000);
+    check('a page in Finnish: Translate page lit in the menu, "From Finnish"; no offer above the toolbar',
+      litRow === 'false true Translate pageFrom Finnish' && !(await bar(`!!document.getElementById('offer')`)), String(litRow));
+    const tStart = Date.now();
+    await bar(`buildMenu(); setMode('menu'); [...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('Translate page')).click(); true`);
+    const q = (js) => evalIn(pageC, js);
+    const trDone = await waitFor(async () => /snow/i.test(await q(`document.getElementById('p1').textContent`)) &&
+      /^(?!Lue)/.test(await q(`document.getElementById('p2').textContent`)), 20000);
+    const trMs = Date.now() - tStart;
+    const shot1 = await q(`['h', 'p1', 'p2', 'p3', 'li', 'keep'].map((id) => document.getElementById(id).textContent).join(' | ')`);
+    const inPlace = await q(`window.t1 === document.getElementById('p1').firstChild && /snow/i.test(window.t1.data)`);
+    const linkOk = await q(`(() => { const l = document.getElementById('l'); return !!l && document.getElementById('p2').contains(l) &&
+      !/linkist/.test(l.textContent) && (l.click(), window.clicked === 1); })()`);
+    const codeOk = await q(`document.getElementById('c').textContent === 'ls -la' && document.getElementById('p3').contains(document.getElementById('c'))`);
+    const keepOk = await q(`document.getElementById('keep').textContent === 'Ei k\u00e4\u00e4nnet\u00e4'`);
+    check('Translate: the page in English in place (the page\'s text nodes kept), its link working, code and translate=no left alone',
+      trDone && inPlace && linkOk && codeOk && keepOk, `${trMs} ms: ${shot1}; in place ${inPlace}, link ${linkOk}, code ${codeOk}, kept ${keepOk}`);
+    const later = await waitFor(async () => {
+      const t = await q(`(document.getElementById('p4') || {}).textContent || ''`);
+      return t && !/kappale/.test(t) ? t : '';
+    }, 8000);
+    check('text the page adds later is translated too', !!later, String(later));
+    const note = await waitFor(async () => bar(`st.active.tr.on && st.active.tr.note === 'Finnish \u2192 English' && st.active.tr.note`), 5000);
+    const title = await q('document.title');
+    check('the menu: Show original, Finnish -> English; the title translated', !!note && !/^Uutisia/.test(title) &&
+      await bar(`buildMenu(); [...document.querySelectorAll('#menu button')].some((b) => b.textContent.startsWith('Show original'))`),
+      `${note}; title ${title}`);
+    await step('translated', pageC, barC);
+    // (the row's note follows its label)
+    await bar(`buildMenu(); setMode('menu'); [...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('Show original')).click(); true`);
+    const back = await waitFor(async () => (await q(`document.getElementById('p1').textContent`)).startsWith('Helsingiss\u00e4'), 3000);
+    const backAll = await q(`[window.t1 === document.getElementById('p1').firstChild, document.getElementById('l').textContent, document.title,
+      (document.getElementById('p4') || {}).textContent].join(' | ')`);
+    check('Show original: the page as it was (the same nodes)', back && backAll === 'true | t\u00e4st\u00e4 linkist\u00e4 | Uutisia t\u00e4n\u00e4\u00e4n | T\u00e4m\u00e4 kappale lis\u00e4ttiin my\u00f6hemmin.' &&
+      await bar(`st.active.tr.on === false`), backAll);
+    const sv = await bar(`api.invoke('get', { what: 'settings' }).then((s) => [s.translateAuto, s.trUsage.pairs, s.languages.length > 40].join(' '))`);
+    check('settings: translations into the system\'s language, the model downloaded once and counted, the languages listed',
+      sv === 'English 1 true' && trHits === Object.keys(trPair.files).length, `${sv}; ${trHits} files fetched`);
+    // a page in English: nothing to translate; one that doesn't say: a list to choose from
+    await evalIn(pageC, `location.href = '${lbase}/en'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'English page');
+    const enRow = await waitFor(async () => { const r = await bar(trRow); return /^true/.test(r) ? r : ''; }, 3000);
+    // back to the article, for Add to App Grid below
+    await evalIn(pageC, `location.href = '${lbase}/article'`);
+    await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Reader test article');
+    await sleep(300);
+    const noLangRow = await bar(trRow);
+    check('Translate page off on a page in English, on (not lit) on a page that doesn\'t say its language',
+      /^true false/.test(String(enRow)) && /^false false/.test(String(noLangRow)), `${enRow}; ${noLangRow}`);
+    await bar(`setMode('bar'); true`);
+  } else {
+    console.log('translation: skipped (no models: MYONI_TR_ASSETS)');
+  }
 
   // ---- Add to App Grid (main/webapps.js): an entry and a 256 px icon
   await menuItem('Add to App Grid');

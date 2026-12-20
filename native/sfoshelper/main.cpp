@@ -8,17 +8,18 @@
 // MYONI_KBD=0 leaves the keyboard out.
 //
 // stdin, one JSON object per line, from Myoni's main process:
-//   {"op":"focus","kind":"text","im":"","fc":1[,"text":"..","cur":3,"anc":3]}
+//   {"op":"focus","kind":"text","im":"","fc":1,"pred":1[,"rs":1][,"text":"..","cur":3,"anc":3]}
 //   {"op":"blur"}
 // stdout, one JSON object per line:
 //   {"ev":"commit","text":"..","rs":0,"rl":0}
-//   {"ev":"preedit","text":".."}
+//   {"ev":"preedit","text":"..","rs":0,"rl":0}
 //   {"ev":"key","qt":16777219,"press":1,"text":""}
 //   {"ev":"closed"}
 //   plus the xfer-* lines in xfer.h.
 // "[kbd]" and "[xfer]" log lines go to stderr. Exits when stdin closes or on SIGTERM/SIGINT,
 // in both cases through kbd::stop(), which hides and resets the keyboard if a
-// field had it. Word prediction follows MYONI_KBD_PREDICT=1.
+// field had it. Word prediction follows each focus's "pred" (Myoni's setting),
+// else MYONI_KBD_PREDICT=1.
 
 #include "kbd.h"
 #include "sfos.h"
@@ -65,6 +66,9 @@ static void handle(const QByteArray& line) {
     kbd::Field f;
     f.kind = o.value("kind").toString().toStdString();
     f.inputMode = o.value("im").toString().toStdString();
+    if (o.contains("pred"))
+      f.predict = o.value("pred").toInt() != 0 ? 1 : 0;
+    f.reset = o.value("rs").toInt() != 0;
     if (o.contains("text")) {
       f.hasText = true;
       f.text = o.value("text").toString().toStdString();
@@ -105,8 +109,8 @@ int main(int argc, char* argv[]) {
   s.commit = [](const std::string& t, int rs, int rl) {
     put(QJsonObject{{"ev", "commit"}, {"text", qs(t)}, {"rs", rs}, {"rl", rl}});
   };
-  s.preedit = [](const std::string& t) {
-    put(QJsonObject{{"ev", "preedit"}, {"text", qs(t)}});
+  s.preedit = [](const std::string& t, int rs, int rl) {
+    put(QJsonObject{{"ev", "preedit"}, {"text", qs(t)}, {"rs", rs}, {"rl", rl}});
   };
   s.key = [](int k, bool press, const std::string& t) {
     put(QJsonObject{{"ev", "key"}, {"qt", k}, {"press", press ? 1 : 0},
@@ -119,6 +123,8 @@ int main(int argc, char* argv[]) {
   sfos::start(put);
 
   QByteArray buf;
+  bool skipping = false;
+  constexpr int kLineMax = 2 * 1024 * 1024;
   QSocketNotifier in(STDIN_FILENO, QSocketNotifier::Read);
   QObject::connect(&in, &QSocketNotifier::activated, [&](int) {
     char tmp[8192];
@@ -131,8 +137,19 @@ int main(int argc, char* argv[]) {
     buf.append(tmp, int(n));
     int i;
     while ((i = buf.indexOf('\n')) >= 0) {
-      handle(buf.left(i));
+      if (skipping)
+        skipping = false;   // the end of a line too long: dropped
+      else
+        handle(buf.left(i));
       buf.remove(0, i + 1);
+    }
+    // A line past kLineMax (the main process sends far less) is dropped
+    // rather than held: memory stays bounded whatever arrives.
+    if (buf.size() > kLineMax) {
+      if (!skipping)
+        fprintf(stderr, "[sfoshelper] an input line over %d bytes: dropped\n", kLineMax);
+      skipping = true;
+      buf.clear();
     }
   });
   const int rc = app.exec();

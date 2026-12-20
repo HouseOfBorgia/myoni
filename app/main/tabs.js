@@ -7,7 +7,9 @@
 // navigating, visited (an address is shown: history), titled, found (find
 // in page), dom-ready, fullscreen, activated, closing, changed, session. Normal tabs use the default
 // (on-disk) session, private tabs an in-memory one. Normal tabs are saved to
-// <userData>/session.json and reopened on the next start.
+// <userData>/session.json and reopened on the next start. Pinned tabs (normal
+// ones only) stay first in the list, in the order they were pinned: the tab
+// view shows them small above the rest, and its Close all leaves them.
 'use strict';
 
 const { WebContentsView, session } = require('electron');
@@ -45,6 +47,7 @@ class Tab {
     this.loading = false;
     this.crashed = false;
     this.desktop = false;
+    this.pinned = false;
     this.theme = null;
     this.thumb = null;
     this.status = 0;
@@ -61,7 +64,10 @@ class Tab {
         nodeIntegrationInSubFrames: true,
         webviewTag: false,
         spellcheck: false,
-        safeDialogs: true,
+        // Electron's alert() boxes are GTK's, which Myoni hasn't got (one
+        // took Myoni down): off here, Myoni's own through the preload
+        // (main/index.js page:dialog).
+        disableDialogs: true,
         navigateOnDragDrop: false,
         zoomFactor: cfg.zoom,
       },
@@ -101,11 +107,19 @@ class Tab {
   wire() {
     const wc = this.wc;
     const changed = () => this.mgr.changed(this);
+    // The user's last tap or key in this tab, from the browser side (a page
+    // can't fake it): links for other apps need one, as Chromium's
+    // transient activation (5 s).
+    this.lastInput = 0;
+    wc.on('input-event', (e, i) => {
+      if (/^(mouseDown|mouseUp|touchStart|touchEnd|gestureTap|keyDown|rawKeyDown|char)$/.test(i.type))
+        this.lastInput = Date.now();
+    });
     wc.setWindowOpenHandler((d) => {
       // window.open and target=_blank: a new tab, at most one per second per
       // tab (Electron has no popup blocker of its own).
       const now = Date.now();
-      if (this.mgr.emitOutside(this, d.url)) {
+      if (this.mgr.emitOutside(this, d.url, true)) {
         /* another app's link (mailto:, tel:, ...) */
       } else if (WEB.test(d.url) && now - (this.lastOpen || 0) > 1000) {
         this.lastOpen = now;
@@ -119,9 +133,30 @@ class Tab {
     wc.on('will-navigate', (e) => {
       if (!WEB.test(e.url)) {
         e.preventDefault();
-        if (!this.mgr.emitOutside(this, e.url))
+        if (!this.mgr.emitOutside(this, e.url, true))
           log(`navigation to a non-web address refused: ${String(e.url).slice(0, 60)}`);
       }
+    });
+    // A page's "leave page?" (beforeunload) stopped an unload. Electron
+    // cancels the step unless told otherwise; Chrome asks. Myoni's own step
+    // (above, just now): asked in Myoni's dialog, Leave takes it again; the
+    // page's own navigation (a tap in it): let through.
+    wc.on('will-prevent-unload', (e) => {
+      const now = Date.now();
+      if (now - (this.leaveOK || 0) < 3000 || !this.lastNav || now - this.lastNav.at > 2000) {
+        this.leaveOK = 0;
+        e.preventDefault();
+        return;
+      }
+      this.mgr.emit('ask-leave', this, this.lastNav.fn);
+    });
+    // A new page shown: the last one's tap and its downloads count are its
+    // own, as Chromium's activation (a download link never shows a page, so
+    // its tap still counts when the download starts).
+    wc.on('did-navigate', () => {
+      this.lastInput = 0;
+      this.autoDownloads = 0;
+      this.reloadWhenShown = false;   // a new page has the settings of now
     });
     wc.on('did-start-navigation', (e) => {
       if (e.isMainFrame && !e.isSameDocument) {
@@ -150,11 +185,14 @@ class Tab {
       }
     });
     wc.on('page-title-updated', (e, title) => {
+      if (this.pdf)
+        return;   // the PDF's title (main/pdf.js), not the blocked page's under it
       this.title = title;
       changed();
       this.mgr.emit('titled', this);
     });
     wc.on('found-in-page', (e, r) => this.mgr.emit('found', this, r));
+    wc.on('page-favicon-updated', (e, urls) => this.mgr.emit('favicons', this, urls));
     wc.on('did-change-theme-color', (e, color) => { this.theme = color || null; changed(); });
     wc.on('dom-ready', () => this.mgr.emit('dom-ready', this));
     wc.on('did-finish-load', () => {
@@ -210,9 +248,18 @@ class Tab {
   }
 
   load(url) {
+    this.lastNav = { fn: () => this.load(url), at: Date.now() };
     this.url = url;
     this.crashed = false;
     this.wc.loadURL(url).catch(() => { /* reported by did-fail-load */ });
+  }
+
+  // Myoni's own steps (address bar, Back, Forward, Reload): remembered for a
+  // moment, so when a page's "leave page?" handler stops one, Myoni can ask
+  // and take the step again (main/index.js askLeave).
+  nav(fn) {
+    this.lastNav = { fn, at: Date.now() };
+    fn();
   }
 
   // What the tab tells sites it is (main/identity.js): "Desktop site", or
@@ -225,7 +272,7 @@ class Tab {
     this.desktop = !!on;
     this.applyIdentity();
     this.ensureZoom();
-    this.wc.reload();
+    this.nav(() => this.wc.reload());
   }
 
   // The top of the page, for the tab grid (and the cover until it has its
@@ -235,7 +282,9 @@ class Tab {
   snapshot() {
     if (this.wc.isDestroyed() || this.url === 'about:blank')
       return Promise.resolve();
-    return this.wc.capturePage().then((img) => {
+    // (what shows: Myoni's PDF view over the tab, main/pdf.js)
+    const src = (this.mgr.shown && this.mgr.shown(this)) || this.wc;
+    return src.capturePage().then((img) => {
       if (img.isEmpty())
         return;
       const { width, height } = img.getSize();
@@ -256,6 +305,7 @@ class Tab {
       url: this.url,
       title: this.title,
       priv: this.priv,
+      pinned: this.pinned,
       thumb: this.thumb,
       active: this.mgr.active === this,
     };
@@ -279,10 +329,16 @@ class TabManager extends EventEmitter {
     return this.identityOf ? this.identityOf() : 'android';
   }
 
-  emitOutside(t, url) {
+  // fromPage: the page asked (window.open, a navigation), so only within 5 s
+  // of the user's tap or key in it; otherwise refused (and still true: handled).
+  emitOutside(t, url, fromPage) {
     if (!this.outsideTest || !this.outsideTest(url))
       return false;
     const now = Date.now();
+    if (fromPage && !(t && now - (t.lastInput || 0) < 5000)) {
+      log(`link for another app refused, no tap: ${String(url).split(':')[0]}:`);
+      return true;
+    }
     if (now - (this.lastOutside || 0) > 1000) {
       this.lastOutside = now;
       this.emit('outside', t, String(url));
@@ -301,13 +357,17 @@ class TabManager extends EventEmitter {
 
   // lazy: keep the address, load it only when the tab is first shown
   // (restored background tabs).
-  create({ url, priv, background, opener, lazy } = {}) {
+  create({ url, priv, background, opener, lazy, pinned } = {}) {
     const t = new Tab(this, { url, priv });
     // Back on a tab a link opened, before its first page, closes it and
     // returns to the page that opened it (as on Android).
     t.opener = opener || null;
-    const at = opener ? this.tabs.indexOf(opener) + 1 : this.tabs.length;
-    this.tabs.splice(at > 0 ? at : this.tabs.length, 0, t);
+    t.pinned = !!pinned && !t.priv;
+    const pins = this.pinnedCount();
+    let at = opener ? this.tabs.indexOf(opener) + 1 : this.tabs.length;
+    if (at <= 0)
+      at = this.tabs.length;
+    this.tabs.splice(t.pinned ? Math.min(at, pins) : Math.max(at, pins), 0, t);
     log(`tab ${t.id} opened${priv ? ' (private)' : ''}${background ? ' in the background' : ''}`);
     if (lazy && url)
       t.pending = url;
@@ -343,6 +403,29 @@ class TabManager extends EventEmitter {
       show();
   }
 
+  pinnedCount() {
+    let n = 0;
+    while (n < this.tabs.length && this.tabs[n].pinned)
+      n++;
+    return n;
+  }
+
+  // Pinned: to the end of the pinned tabs; unpinned: to the first place
+  // after them. Private tabs aren't pinned (they aren't kept).
+  pin(t, on) {
+    on = !!on && !t.priv;
+    const i = this.tabs.indexOf(t);
+    if (i < 0 || t.pinned === on)
+      return;
+    this.tabs.splice(i, 1);
+    const pins = this.pinnedCount();
+    t.pinned = on;
+    this.tabs.splice(pins, 0, t);
+    log(`tab ${t.id} ${on ? 'pinned' : 'unpinned'}`);
+    this.changed(t);
+    this.save();
+  }
+
   // The tab Back returns to from t's first page (see create), or null.
   openerOf(t) {
     const o = t && t.opener;
@@ -374,6 +457,14 @@ class TabManager extends EventEmitter {
         this.create({});
     }
     t.destroy();
+    // The last private tab: its cookies, storage and cache go now, not when
+    // Myoni closes (the in-memory session lives as long as Myoni otherwise).
+    if (t.priv && this.privSession && !this.tabs.some((x) => x.priv)) {
+      const s = this.privSession;
+      Promise.all([s.clearStorageData(), s.clearCache(), s.clearAuthCache()]).catch(() => {});
+      log('last private tab closed: its data cleared');
+      this.emit('private-ended');
+    }
     this.changed(null);
     this.save();
   }
@@ -403,7 +494,7 @@ class TabManager extends EventEmitter {
     this.saveTimer = null;
     const list = this.tabs.filter((t) => !t.priv && (t.pending || t.url) !== 'about:blank');
     const data = {
-      tabs: list.map((t) => ({ url: t.pending || t.url, title: t.title })),
+      tabs: list.map((t) => ({ url: t.pending || t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}) })),
       active: list.indexOf(this.active),
     };
     try {
@@ -427,7 +518,7 @@ class TabManager extends EventEmitter {
       return false;
     const act = Math.min(Math.max(data.active | 0, 0), list.length - 1);
     list.forEach((x, i) => {
-      const t = this.create({ url: x.url, background: i !== act, lazy: i !== act });
+      const t = this.create({ url: x.url, background: i !== act, lazy: i !== act, pinned: x.pinned === true });
       t.title = typeof x.title === 'string' ? x.title : '';
     });
     log(`session restored: ${list.length} tabs`);

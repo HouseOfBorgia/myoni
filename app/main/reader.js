@@ -70,9 +70,14 @@ class Reader {
   async open(t, win, bounds, above) {
     if (this.view)
       this.close();
+    const gen = this.opening = (this.opening || 0) + 1;
     const a = await this.extract(t);
     if (!a)
       return false;
+    // while the article was read: another open, the tab closed or no
+    // longer the shown one: nothing opens over the wrong page
+    if (gen !== this.opening || t.wc.isDestroyed() || (this.opts.shown && !this.opts.shown(t)))
+      return true;
     const view = new WebContentsView({
       webPreferences: {
         partition: 'myoni-reader',   // in memory: nothing of the article kept
@@ -80,6 +85,7 @@ class Reader {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        disableDialogs: true,   // Electron's are GTK's (main/tabs.js)
         javascript: true,             // its own script only (CSP)
         zoomFactor: this.opts.zoom,
         spellcheck: false,

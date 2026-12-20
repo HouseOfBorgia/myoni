@@ -1,0 +1,10 @@
+Mozilla PDF.js 6.5.438 (Apache-2.0, LICENSE here), from the npm package pdfjs-dist
+(tarball sha256 7461aefcd27c4ef0..., npm integrity checked): build/pdf.min.mjs
+(sha256 3a88402882cfa3e7...) and build/pdf.worker.min.mjs (sha256 1e64c8240e54735e...) unchanged,
+with cmaps/ and standard_fonts/ (Foxit and Liberation fonts, their licences
+inside), iccs/, and from wasm/ the JPEG 2000, colour management and JBIG2
+decoders with their licences (not the QuickJS scripting sandbox: PDF scripts
+are never run). Used by Myoni's PDF viewer (app/ui/pdf.html, app/main/pdf.js),
+in a sandboxed view of its own.
+To update: npm pack pdfjs-dist@<version>, check its integrity, copy the same
+files.

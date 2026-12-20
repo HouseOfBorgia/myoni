@@ -33,6 +33,13 @@
 # ~/.cache/harbour-myoni/logs.
 D=$(cd "$(dirname "$0")" && pwd)
 URL="$1"
+# myoni-browser <address>: a link from another app (the package entry's
+# MimeType x-scheme-handler/http(s), Exec ... myoni-browser %u): a new tab
+# in Myoni itself, not a web app. Only http(s); %u unexpanded is nothing.
+OPEN=""
+if [ "$1" = myoni-browser ]; then
+  case "$2" in http://*|https://*) OPEN="$2" ;; esac
+fi
 # %u: started by D-Bus (the package entry's ExecDBus, unexpanded)
 case "$URL" in myoni-browser|%u) URL="" ;; esac
 case "$URL" in
@@ -94,5 +101,8 @@ PRE="$D/libcrashtrace.so $D/libgtkhide.so $D/libswapahead.so"
 
 cd "$D" || exit 1
 [ -f "$L" ] && [ "$(wc -c < "$L")" -gt 4000000 ] && mv -f "$L" "$L.old"
-echo "[run] ${URL:+web app }${URL:-myoni (App Grid)} $(date '+%Y-%m-%d %H:%M:%S') pid $$" >> "$L"
-LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/myoni" $GFX $FLAGS "myoni-entry:/$MARK" < /dev/null >> "$L" 2>&1
+echo "[run] ${URL:+web app }${URL:-myoni (App Grid)}${OPEN:+, a link from another app} $(date '+%Y-%m-%d %H:%M:%S') pid $$" >> "$L"
+# the marker stays the last argument (above); the link goes before it
+set -- "myoni-entry:/$MARK"
+[ -n "$OPEN" ] && set -- "myoni-open:$OPEN" "$@"
+LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/myoni" $GFX $FLAGS "$@" < /dev/null >> "$L" 2>&1

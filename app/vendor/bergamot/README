@@ -1,0 +1,27 @@
+Bergamot translator 0.4.9 (MPL-2.0, LICENSE here), from the npm package
+@browsermt/bergamot-translator (tarball sha256 9011be93222d839d...): the
+translation engine Firefox's translations grew from, compiled to WebAssembly.
+Used by app/main/translate-host.js (a helper process, main/translate.js).
+
+  translator.mjs                         translator.js, renamed: the package says
+                                         "type": "module", Myoni's app folder doesn't
+                                         (its worker below is CommonJS and would not
+                                         load as a module); one change, marked
+                                         "Myoni:" (BatchTranslator.notify: a worker
+                                         started while another took the last batch
+                                         stayed busy for good)
+  worker/translator-worker.js            unchanged
+  worker/bergamot-translator-worker.js   unchanged (Emscripten's glue)
+  worker/bergamot-translator-worker.wasm unchanged
+
+The WebAssembly is built from github.com/browsermt/bergamot-translator
+(v0.4.9) and its submodules: marian-dev (MIT), ssplit-cpp (Apache-2.0),
+sentencepiece (Apache-2.0), intgemm (MIT). The package's build script
+(npm run build) makes it in Emscripten 3.1.8's container.
+
+The language models are not here: Myoni downloads each the first time it is
+needed from Mozilla's model service (Remote Settings, collection
+translations-models), as Firefox does, checks its SHA-256 and keeps it.
+
+To update: npm pack @browsermt/bergamot-translator@<version>, copy the same
+files, translator.js as translator.mjs.

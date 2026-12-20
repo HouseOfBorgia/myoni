@@ -117,15 +117,20 @@ class Files {
   // ---- a pick, from a page (preload page:files)
 
   request(e, opts) {
+    // One at a time: another frame's (another tab's, an iframe's) request
+    // while one is open gets nothing rather than taking the user's answer.
+    const busy = this.pending;
+    if (busy && !e.own && (busy.wc !== e.sender || busy.frame !== e.senderFrame))
+      return Promise.resolve(null);
     this.cancel();
     const id = ++this.seq;
     let host = '';
     try {
-      host = new URL(e.sender.getURL()).hostname;
+      host = new URL((e.senderFrame && e.senderFrame.url) || e.sender.getURL()).hostname;
     } catch (err) { /* about:blank and such */ }
     const o = opts && typeof opts === 'object' ? opts : {};
     return new Promise((resolve) => {
-      this.pending = { id, wc: e.sender, resolve, accept: String(o.accept || '').slice(0, 500), multiple: !!o.multiple };
+      this.pending = { id, wc: e.sender, frame: e.senderFrame, resolve, accept: String(o.accept || '').slice(0, 500), multiple: !!o.multiple };
       log(`file pick ${id} for ${host || '?'}${o.accept ? ` (accept ${String(o.accept).slice(0, 60)})` : ''}${o.multiple ? ', several' : ''}`);
       this.ask({ id, host, accept: this.pending.accept, multiple: this.pending.multiple });
     });

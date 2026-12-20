@@ -18,8 +18,10 @@ const { log } = require('./util');
 const X_CANCELED = 3, X_FINISHED = 4, X_INTERRUPTED = 5;
 
 class Downloads {
-  // opts: store, helper (send(obj), onXfer), toast(text), changed()
+  // opts: store, helper (send(obj), onXfer), toast(text), changed(),
+  // allow(webContents) (false: refused before it starts)
   constructor(opts) {
+    this.allow = opts.allow || (() => true);
     this.store = opts.store;
     this.helper = opts.helper;
     this.toast = opts.toast;
@@ -36,7 +38,13 @@ class Downloads {
   }
 
   attach(s, { priv } = {}) {
-    s.on('will-download', (e, item) => this.started(item, !!priv));
+    s.on('will-download', (e, item, wc) => {
+      if (!this.resuming.has(item.getSavePath()) && !this.allow(wc)) {
+        e.preventDefault();
+        return;
+      }
+      this.started(item, !!priv);
+    });
   }
 
   // ---- a download starts (new, or resumed after a restart)

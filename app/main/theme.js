@@ -58,7 +58,7 @@ const UI_ICONS = [
   'icon-m-clear', 'icon-m-input-clear', 'icon-m-delete', 'icon-m-incognito',
   'icon-m-incognito-selected', 'icon-m-browser-location', 'icon-m-browser-camera',
   'icon-m-browser-microphone', 'icon-m-browser-notifications', 'icon-m-browser-permissions',
-  'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate-right',
+  'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate', 'icon-m-pin',
   'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app',
   'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
 ];

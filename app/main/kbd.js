@@ -14,6 +14,8 @@
 // its xfer-* events go to onXfer.
 'use strict';
 
+const TEXT_MAX = 65536;   // characters of a field's text sent to sfoshelper
+
 const { spawn } = require('child_process');
 const path = require('path');
 const { log, cfg } = require('./util');
@@ -31,11 +33,12 @@ class Kbd {
     this.helper = null;
     this.shown = false;
     this.hideGen = 0;
-    // target: { wc, apply(text, isPreedit, rs, rl), closed() }
+    // target: { wc, apply(text, isPreedit, rs, rl), closed(), key?(name) }
     this.target = null;
     this.counts = { commits: 0, chars: 0, preedits: 0, keys: 0 };
     this.onXfer = null;
-    this.onOther = null;  // the helper's other events (cover, loc, notify)
+    this.onOther = null;  // the helper's other events (cover, loc, notify, open)
+    this.predict = null;  // () => word prediction on (the setting)
   }
 
   start() {
@@ -99,16 +102,28 @@ class Kbd {
       this.helper.stdin.write(JSON.stringify(o) + '\n');
   }
 
-  // A field's report. d: {on:1, kind, im, fc?, text?, cur?, anc?} | {on:0}.
+  // A field's report. d: {on:1, kind, im, fc?, rs?, text?, cur?, anc?} | {on:0}.
   focus(target, d, what) {
     if (!cfg.kbd)
       return;
     if (d.on) {
       const f = { op: 'focus', kind: String(d.kind || ''), im: String(d.im || ''), fc: d.fc ? 1 : 0 };
+      // the word being typed is over (a tap moved the cursor): the keyboard
+      // drops it and takes the text afresh
+      if (d.rs)
+        f.rs = 1;
+      // word prediction: the setting (sfoshelper still keeps it out of
+      // passwords, addresses, emails and numbers)
+      f.pred = (this.predict ? this.predict() : cfg.kbdPredict) ? 1 : 0;
       if (typeof d.text === 'string') {
-        f.text = d.text;
-        f.cur = d.cur | 0;
-        f.anc = d.anc | 0;
+        // the keyboard's surrounding text: at most TEXT_MAX of it, around
+        // the cursor (sfoshelper holds it for prediction)
+        const cur = Math.min(Math.max(d.cur | 0, 0), d.text.length);
+        const anc = Math.min(Math.max(d.anc | 0, 0), d.text.length);
+        const from = d.text.length <= TEXT_MAX ? 0 : Math.max(0, Math.min(Math.min(cur, anc) - TEXT_MAX / 2, d.text.length - TEXT_MAX));
+        f.text = d.text.slice(from, from + TEXT_MAX);
+        f.cur = Math.min(cur - from, f.text.length);
+        f.anc = Math.min(anc - from, f.text.length);
       }
       const changed = !this.target || this.target.wc !== target.wc;
       if (changed)
@@ -193,6 +208,13 @@ class Kbd {
       return;
     if (press)
       this.counts.keys++;
+    // a frame in a process of its own: webContents key events go to the
+    // top page's process only, so the frame's preload acts the key out
+    if (t.key) {
+      if (press)
+        t.key(k);
+      return;
+    }
     t.wc.sendInputEvent({ type: press ? 'keyDown' : 'keyUp', keyCode: k });
     if (press && (k === 'Return' || k === 'Enter'))
       t.wc.sendInputEvent({ type: 'char', keyCode: '\r' });

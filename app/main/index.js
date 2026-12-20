@@ -52,7 +52,11 @@ const { Lipstick } = require('./lipstick');
 const { Geo } = require('./geo');
 const { Notify } = require('./notify');
 const { Reader } = require('./reader');
+const { Pdf, registerScheme: registerPdfScheme } = require('./pdf');
+const { Perf } = require('./perf');
 const { WebApps, keyOf } = require('./webapps');
+const { Dial } = require('./dial');
+const { Translations, normLang, langName } = require('./translate');
 
 // Search engines the settings offer (%s = the words).
 const SEARCH = [
@@ -82,6 +86,27 @@ const ICON = path.join(path.dirname(process.execPath), 'icons', '172x172', 'harb
 // rather than unpacked in ~/myoni: the package brings its App Grid entry.
 const PACKAGED = path.dirname(process.execPath) === '/usr/share/harbour-myoni';
 const store = new Store(app.getPath('userData'));
+const dial = new Dial(store);   // the address editor's speed dial (main/dial.js)
+// Black/white OLED fix: this panel lights pixels slowly from fully off, so
+// white text moving on pure black dims and turns purple until it stops (phone
+// video 2026-12-16; Sailfish Browser too). The EGL shim (native/eglshim)
+// raises every colour channel to at least LIFT_LEVEL/255 before each swap,
+// reading the level from this file on its first swap and every 2 s after (so
+// the setting applies at once). 10 (#0a0a0a) looked best on the phone of the
+// levels tried (3, 6, 10).
+const LIFT_LEVEL = 10;
+const LIFT_FILE = path.join(app.getPath('userData'), 'black-lift');
+process.env.EGLSHIM_LIFT_FILE = LIFT_FILE;
+function writeLift() {
+  const fs = require('fs');
+  try {
+    fs.writeFileSync(LIFT_FILE + '.new', String(store.settings.oledFix ? LIFT_LEVEL : 0));
+    fs.renameSync(LIFT_FILE + '.new', LIFT_FILE);
+  } catch (e) {
+    log(`black lift: ${e.message}`);
+  }
+}
+writeLift();
 const theme = new Theme(cfg.zoom);
 seedDefaultZoom(app.getPath('userData'), cfg.zoom);
 
@@ -198,9 +223,11 @@ if (!store.settings.thirdPartyCookies)
 {
   const en = app.commandLine.getSwitchValue('enable-features');
   const dis = app.commandLine.getSwitchValue('disable-features');
+  const add = [];
   if (process.env.MYONI_SCROLL !== 'chromium' && !/WaitForLateScrollEvents|ResampleScrollEventsForFling/.test(`${en},${dis}`))
-    app.commandLine.appendSwitch('enable-features',
-      [en, 'WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue', 'ResampleScrollEventsForFling'].filter(Boolean).join(','));
+    add.push('WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue', 'ResampleScrollEventsForFling');
+  if (add.length)
+    app.commandLine.appendSwitch('enable-features', [en, ...add].filter(Boolean).join(','));
 }
 app.enableSandbox();  // every renderer, whatever its webPreferences say
 // requests no tab's DevTools agent sees (service workers, downloads): the
@@ -213,8 +240,50 @@ let win = null;
 let bar = null;      // the bar's WebContentsView
 let tabs = null;
 const kbd = new Kbd();
+kbd.predict = () => !!store.settings.kbdPredict;   // read at each field's focus
 const tabOf = (wc) => (tabs ? tabs.byWebContents(wc) : null);
-const privacy = new Privacy({ store, tabOf });
+const translations = new Translations(path.join(app.getPath('userData'), 'translations'));
+// the performance log (Settings, Performance; main/perf.js): page processes
+// named by their sites
+const perf = new Perf({ labels: perfLabels });
+function perfLabels() {
+  const m = new Map();
+  const add = (pid, what) => {
+    if (!pid)
+      return;
+    const l = m.get(pid) || [];
+    if (!l.includes(what) && l.length < 3)
+      l.push(what);
+    m.set(pid, l);
+  };
+  const pidOf = (wc) => {
+    try {
+      return wc && !wc.isDestroyed() ? wc.getOSProcessId() : 0;
+    } catch (e) {
+      return 0;
+    }
+  };
+  for (const t of tabs ? tabs.tabs : []) {
+    if (t.wc.isDestroyed())
+      continue;
+    const main = pidOf(t.wc);
+    add(main, displayHost(t.url || '') || 'page');
+    try {
+      for (const f of t.wc.mainFrame.framesInSubtree)
+        if (f.osProcessId && f.osProcessId !== main)
+          add(f.osProcessId, `frame:${displayHost(f.url || '') || '?'}`);
+    } catch (e) { /* frames went */ }
+  }
+  if (bar)
+    add(pidOf(bar.webContents), 'bar');
+  if (reader.view)
+    add(pidOf(reader.view.webContents), 'reader');
+  if (pdf.view)
+    add(pidOf(pdf.view.webContents), 'pdf');
+  return new Map([...m].map(([pid, l]) => [pid, l.join('+').replace(/[\s=]+/g, '_')]));
+}
+const statsOn = () => cfg.stats || !!store.settings.perfLog;
+const privacy = new Privacy({ store, tabOf, perf, onPdf: (t, url) => pdf.caught(t, url) });
 const consent = new Consent({ on: () => !!store.settings.cookiePopups });
 const files = new Files({
   ask: (q) => uiSend('files', q),
@@ -230,7 +299,22 @@ const perms = new Perms({
   ask: (q) => uiSend('prompt', q),
   cancel: (id) => uiSend('prompt-gone', id),
 });
-const downloads = new Downloads({ store, helper: kbd, toast: (t) => toast(t), changed: () => uiSend('downloads') });
+// Downloads a page starts by itself (no tap in its tab in the last 5 s): the
+// first of each page goes through, the rest are refused, with a toast once
+// (Chrome asks about "multiple files"; a page filled Downloads silently).
+function downloadAllowed(wc) {
+  const t = wc && tabOf(wc);
+  if (!t || Date.now() - (t.lastInput || 0) < 5000)
+    return true;
+  t.autoDownloads = (t.autoDownloads || 0) + 1;
+  if (t.autoDownloads === 1)
+    return true;
+  log(`download refused: no tap (${t.autoDownloads - 1} on this page)`);
+  if (t.autoDownloads === 2)
+    toast(`${displayHost(wc.getURL()) || 'This page'} tried to download more files without a tap`);
+  return false;
+}
+const downloads = new Downloads({ store, helper: kbd, toast: (t) => toast(t), changed: () => uiSend('downloads'), allow: downloadAllowed });
 const geo = new Geo({ helper: kbd, perms, tabOf });
 let lipstick = null;  // with the tabs (createWindow)
 const notify = new Notify({
@@ -238,8 +322,23 @@ const notify = new Notify({
   focus: (t) => { if (tabs && tabs.tabs.includes(t)) tabs.activate(t); },
   raise: () => { if (lipstick) lipstick.raise(); },
 });
+// links from other apps that came before the window (D-Bus starts Myoni
+// for its name, then calls; sfoshelper's "open")
+const linksEarly = [];
 kbd.onOther = (ev) => {
-  if (ev.ev === 'loc' || ev.ev === 'loc-error')
+  if (ev.ev === 'open') {
+    const a = `myoni-open:${String(ev.url || '')}`;
+    if (!ev.url) {
+      log('raised over D-Bus');
+      if (lipstick)
+        lipstick.raise();
+    } else if (!tabs) {
+      if (linksEarly.length < 4)
+        linksEarly.push(a);
+    } else if (openLink([a]) && lipstick) {
+      lipstick.raise();
+    }
+  } else if (ev.ev === 'loc' || ev.ev === 'loc-error')
     geo.event(ev);
   else if (ev.ev === 'notify-click' || ev.ev === 'notify-closed')
     notify.event(ev);
@@ -247,11 +346,40 @@ kbd.onOther = (ev) => {
     lipstick.event(ev);
 };
 
+// Myoni's PDF viewer (main/pdf.js): its scheme before the app is ready
+registerPdfScheme();
+const pdf = new Pdf({
+  zoom: cfg.zoom,
+  look: () => ({ dark: nativeTheme.shouldUseDarkColors, hl: theme.colors.highlightColor }),
+  changed: (what, t) => {
+    if (what === 'show') {
+      if (tabs && t === tabs.active)
+        showPdf(t);
+      return;
+    }
+    if (what === 'info' && t && t.pdf) {
+      t.title = pdf.title(t);   // the tab's title: the document's (main/tabs.js keeps it)
+      if (tabs)
+        tabs.emit('changed');
+    }
+    pushState();
+    layout();
+  },
+  link: (t, url) => { if (!t.wc.isDestroyed()) t.load(url); },
+  shown: (t) => !!tabs && tabs.active === t,
+});
+function showPdf(t) {
+  if (!win || !bar || !t || !t.pdf || t.wc.isDestroyed())
+    return;
+  reader.close();
+  pdf.show(t, win, t.view.getBounds(), [bar]);
+}
 const reader = new Reader({
   zoom: cfg.zoom,
   look: () => ({ dark: nativeTheme.shouldUseDarkColors, hl: theme.colors.highlightColor }),
   changed: () => { pushState(); layout(); },   // the reader view docks the bar
   open: (url) => { if (tabs) tabs.create({ url, priv: !!(reader.tab && reader.tab.priv) }); },
+  shown: (t) => !!tabs && tabs.active === t,
 });
 const webApps = new WebApps({
   render: (spec) => renderCover(spec),
@@ -267,7 +395,7 @@ function setBackground(on) {
     return;
   inBackground = on;
   log(on ? 'pages hidden (Myoni in the background)' : 'pages shown');
-  const views = () => [tabs.active.view, bar, reader.view].filter(Boolean);
+  const views = () => [tabs.active.view, bar, reader.view, pdf.view].filter(Boolean);
   if (on) {
     const t = tabs.active;
     lipstick.shot(t, 480).then((img) => {
@@ -300,7 +428,7 @@ const L = {
   ctx: null,         // the link menu's link and image (page:context), until a choice
   fullscreen: false, // a page is in HTML fullscreen (video)
   placed: '',        // the bar's place last sent to it (placeBar)
-  turn: 0,           // the fullscreen video's picture turned by (0, 90, 270)
+  turn: 0,           // the fullscreen video's picture turned by (0 or 90)
   turnShown: false,  // the turn button (turned: Myoni's video controls) shown
   turnTimer: null,
   vframe: null,      // turned: the frame with the video (page:vstate)
@@ -347,7 +475,7 @@ function sendFloatCfg(t) {
 }
 // The bar floats over this tab's page now (not docked for any reason).
 function floatingNow(t) {
-  return floatSetting() && !L.fullscreen && !!t && !t.dock && !reader.isOpen(t) &&
+  return floatSetting() && !L.fullscreen && !!t && !t.dock && !reader.isOpen(t) && !pdf.isOpen(t) &&
     !(L.barFocus && !L.full) && !pageKeyboard(t);
 }
 function pageKeyboard(t) {
@@ -467,8 +595,8 @@ function sendTurn(t) {
   }
 }
 function showTurn() {
-  if (!L.fullscreen)
-    return;
+  if (!L.fullscreen || (!L.turn && !store.settings.turnButton))
+    return;   // the button turned off in the settings (a turned picture keeps its controls)
   clearTimeout(L.turnTimer);
   if (!L.turnShown) {
     L.turnShown = true;
@@ -529,6 +657,7 @@ function layout() {
   const pageH = L.fullscreen || floating ? H : Math.max(1, H - barH);
   tabs.active.view.setBounds({ x: 0, y: 0, width: W, height: pageH });
   reader.setBounds({ x: 0, y: 0, width: W, height: pageH });
+  pdf.setBounds({ x: 0, y: 0, width: W, height: pageH });
   sendFloat();
   if (L.fullscreen) {
     if (L.turn) {
@@ -588,7 +717,6 @@ function themeForUi() {
   }
   return t;
 }
-
 // Encrypted DNS (the setting dns): Chromium's own resolver asks the
 // provider over https, in secure mode (no plain DNS when it fails: the
 // point of choosing it). Off: the phone's DNS, as before.
@@ -614,8 +742,21 @@ function applyDns() {
 function pageCfg() {
   // ratio: the theme's pixel ratio (device px per Silica unit; on a PC the
   // bar's 0.5 CSS px per unit at the page zoom)
-  return { stats: cfg.stats, hl: theme.colors.highlightColor, hlbg: theme.colors.highlightBackgroundColor,
+  return { stats: statsOn(), autoplay: store.settings.autoplay, hl: theme.colors.highlightColor, hlbg: theme.colors.highlightBackgroundColor,
     ratio: theme.ratioKnown ? theme.ratio : 0.5 * cfg.zoom };
+}
+
+// The pages' settings again, to every frame of every tab (a setting changed).
+function sendPageCfg() {
+  const c = pageCfg();
+  for (const t of tabs ? tabs.tabs : []) {
+    if (t.wc.isDestroyed())
+      continue;
+    try {
+      for (const f of t.wc.mainFrame.framesInSubtree)
+        f.send('page:cfg', c);
+    } catch (e) { /* frames went */ }
+  }
 }
 
 // Back/forward state and the swipe setting, for the page's swipe gesture.
@@ -635,7 +776,7 @@ function goBack(t) {
     return reader.close();  // Back from the reader view: the page
   const h = t.wc.navigationHistory;
   if (h.canGoBack())
-    h.goBack();
+    t.nav(() => h.goBack());
   else if (tabs.openerOf(t))
     tabs.close(t, tabs.openerOf(t));
 }
@@ -661,15 +802,18 @@ function pushState() {
         id: t.id,
         url: t.pending || t.url,
         host: displayHost(t.pending || t.url),
-        title: t.title,
+        title: t.pdf ? pdf.title(t) : t.title,
         secure: /^https:/i.test(t.url),
         loading: t.loading,
         crashed: t.crashed,
         canBack: !!h && canBack(t),
         canFwd: !!(h && h.canGoForward()),
         priv: t.priv,
+        pinned: t.pinned,
         desktop: t.desktop,
         reader: reader.isOpen(t),
+        pdf: !!t.pdf,
+        tr: trView(t),
         theme: t.theme,
         bookmarked: !t.priv && /^https?:/i.test(t.url) && store.bookmarked(t.url),
         blocked: privacy.on() ? privacy.blockedOn(t.wc) : -1,
@@ -727,14 +871,127 @@ function settingsView() {
     adblockAds: st.adblockAds, adblockTrackers: st.adblockTrackers, adblockAnnoyances: st.adblockAnnoyances,
     cookiePopups: st.cookiePopups,
     identity: st.identity, fpNoise: st.fpNoise, httpsUpgrade: st.httpsUpgrade, dns: st.dns,
-    swipeNav: st.swipeNav, floatBar: st.floatBar, barBlur: st.barBlur, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
+    perfLog: st.perfLog, autoplay: st.autoplay, tracing: perf.tracing,
+    swipeNav: st.swipeNav, floatBar: st.floatBar, barBlur: st.barBlur, turnButton: st.turnButton, oledFix: st.oledFix, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
+    translateTo: st.translateTo, translateAuto: langName(trTarget()),
+    languages: translations.languages(), trUsage: translations.usage(),
     searchName: (SEARCH.find((x) => x[1] === st.search) || ['Custom'])[0],
     engines: SEARCH.map(([name, url]) => ({ name, url })),
   };
 }
 
+// ------------------------------------------------------------------ translation
+
+// Pages translated on the phone (main/translate.js, shared/trdom.js in the
+// page preload). Per tab, t.tr: the page's declared language and what is
+// going on: { lang, from, to, state: 'off' | 'on' | 'error', done, total,
+// dl (downloading: per cent) }; t.trKeep: the language the user translated
+// from in this tab, so the next pages in it in that language are translated
+// as they open (until Show original). No offer of its own: the menu's row
+// lights up (operator 2026-12-16).
+// Into: the setting, else the system's language if there are models for it, else English
+function trTarget() {
+  const set = store.settings.translateTo;
+  if (set)
+    return set;
+  const sys = normLang(app.getLocale());
+  return sys && translations.canTranslate('en', sys) ? sys : 'en';
+}
+// The menu's row: on (translated: Show original), can (enabled), lit (the
+// page says it is in another language there are models for: the row in the
+// highlight colour, as the offer to translate), note.
+function trView(t) {
+  const s = t.tr;
+  const to = trTarget();
+  if (!s || s.state === 'off') {
+    const lang = s && s.lang;
+    if (!lang)   // the page doesn't say: a list to choose from
+      return { on: false, can: true, lit: false, note: '' };
+    const can = lang !== to && translations.canTranslate(lang, to);
+    return { on: false, can, lit: can, note: can ? `From ${langName(lang)}` : '' };
+  }
+  if (s.state === 'error')
+    return { on: false, can: true, lit: false, note: 'Failed' };
+  if (s.dl !== null && s.dl !== undefined)
+    return { on: true, can: true, lit: false, note: `Downloading ${s.dl}%` };
+  if (s.total && s.done < s.total)
+    return { on: true, can: true, lit: false, note: `${Math.floor(100 * s.done / s.total)}%` };
+  return { on: true, can: true, lit: false, note: `${langName(s.from)} \u2192 ${langName(s.to)}` };
+}
+
+function trStart(t, from) {
+  const to = trTarget();
+  if (!translations.canTranslate(from, to)) {
+    toast(`No language model from ${langName(from)} to ${langName(to)}`);
+    return;
+  }
+  t.tr = Object.assign(t.tr || { lang: '' }, { from, to, state: 'on', done: 0, total: 0, dl: null, failed: false });
+  t.trKeep = from;
+  log(`translate: ${displayHost(t.url)} ${from}->${to}`);
+  let last = 0;
+  translations.prepare(from, to, ({ got, total }) => {
+    const pct = Math.floor(100 * got / total);
+    if (t.tr && t.tr.state === 'on' && pct !== t.tr.dl && Date.now() - last > 300) {
+      last = Date.now();
+      t.tr.dl = pct;
+      if (t === tabs.active)
+        pushState();
+    }
+  }).then(() => {
+    if (t.tr && t.tr.dl !== null) {
+      t.tr.dl = null;
+      pushState();
+    }
+  }, (err) => trFailed(t, err));
+  if (!t.wc.isDestroyed())
+    t.wc.send('tr:start', { from, to });
+  pushState();
+}
+
+function trStop(t) {
+  t.trKeep = '';
+  if (t.tr)
+    t.tr.state = 'off';
+  if (!t.wc.isDestroyed())
+    t.wc.send('tr:stop');
+  pushState();
+}
+
+function trFailed(t, err) {
+  log(`translate: failed (${err && err.message})`);
+  if (!t.tr || t.tr.state !== 'on' || t.tr.failed)
+    return;
+  t.tr.failed = true;
+  t.tr.state = 'error';
+  if (!t.wc.isDestroyed())
+    t.wc.send('tr:stop');
+  if (t === tabs.active)
+    toast(`Translation failed: ${err && err.message || 'unknown error'}`);
+  pushState();
+}
+
+// The menu's Translate page: from the page's language, or one chosen from a
+// list when the page doesn't say (or says it is in the language translated into).
+function trMenu(t) {
+  if (t.tr && t.tr.state === 'on')
+    return trStop(t);
+  const to = trTarget();
+  const lang = t.tr && t.tr.lang;
+  if (lang && lang !== to && translations.canTranslate(lang, to))
+    return trStart(t, lang);
+  const list = translations.languages().filter((x) => x.code !== to && translations.canTranslate(x.code, to));
+  choices.request({ sender: t.wc, own: true }, { title: 'Translate from', selected: -1,
+                                      options: list.map((x) => ({ label: x.name })) }).then((i) => {
+    if (i >= 0 && tabs.tabs.includes(t))
+      trStart(t, list[i].code);
+  });
+}
+
 // ------------------------------------------------------------------ IPC
+
+// http(s) addresses only (the link menu's actions)
+const isWeb = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 
 function fromBar(e) {
   return bar && e.sender === bar.webContents;
@@ -742,6 +999,89 @@ function fromBar(e) {
 
 function activePage(e) {
   return tabs && tabs.active && e.sender === tabs.active.wc ? tabs.active : null;
+}
+
+// A frame of the tab's own site: its top frame, or a frame with the top
+// page's origin (what the Web Share standard allows without allow="web-share").
+function ownSiteFrame(e) {
+  const f = e.senderFrame;
+  if (!f || f === e.sender.mainFrame)
+    return !!f;
+  try {
+    return new URL(f.url).origin === new URL(e.sender.getURL()).origin;
+  } catch (err) {
+    return false;
+  }
+}
+
+// ---- alert(), confirm() and prompt() (preload/page.js): the toolbar's
+// dialog. Electron draws its own with GTK, which Myoni hasn't got: one
+// alert() took Myoni down (SIGTRAP, PC and phone alike), so the tabs have
+// disableDialogs (main/tabs.js) and the preload sends these instead, a sync
+// message the page waits on as on the real thing. The shown tab's dialogs
+// one at a time; another tab's wait until it's shown; navigating or closing
+// answers Cancel. A page that keeps asking (a 5th in 10 s) gets the quiet
+// answers (nothing, false, null) until it loads again; from its 2nd dialog
+// the user can stop them too, as Chromium offers.
+const dialogs = [];   // { id, tab, e, type, host, message, def, stop, shown }
+let nextDialog = 1;
+const DIALOG_QUIET = { ok: false, text: null };
+function showDialogs() {
+  const t = tabs && tabs.active;
+  for (const q of dialogs)
+    if (q.shown && q.tab !== t) {
+      q.shown = false;
+      uiSend('prompt-gone', q.id);
+    }
+  const q = dialogs.find((x) => x.tab === t);
+  if (q && !q.shown) {
+    q.shown = true;
+    uiSend('prompt', { id: q.id, kind: 'dialog', type: q.type, host: q.host, message: q.message, def: q.def, stop: q.stop,
+                       yes: q.yes || '', no: q.no || '' });
+  }
+}
+function settleDialog(id, ok, text, stop) {
+  const i = dialogs.findIndex((x) => x.id === id);
+  if (i < 0)
+    return;
+  const q = dialogs.splice(i, 1)[0];
+  if (stop && q.tab.dialogs) {
+    q.tab.dialogs.blocked = true;
+    log(`dialogs from tab ${q.tab.id} stopped by the user`);
+  }
+  if (q.done) {
+    q.done(!!ok);
+  } else {
+    try {
+      q.e.returnValue = ok ? { ok: true, text: q.type === 'prompt' ? String(text === undefined || text === null ? '' : text).slice(0, 100000) : null }
+        : DIALOG_QUIET;
+    } catch (err) { /* the page is gone */ }
+  }
+  if (q.shown)
+    uiSend('prompt-gone', q.id);
+  showDialogs();
+}
+// A page's "leave page?" stopped Myoni's step (main/tabs.js): Stay or Leave;
+// Leave takes the step again, the page's handler let through this time.
+function askLeave(t, redo) {
+  if (dialogs.some((x) => x.tab === t && x.type === 'leave'))
+    return;
+  let host = '';
+  try { host = displayHost(t.wc.getURL()); } catch (err) { /* none */ }
+  dialogs.push({ id: `d${nextDialog++}`, tab: t, type: 'leave', host, yes: 'Leave', no: 'Stay', stop: false, shown: false,
+                 message: 'This page asks you to confirm that you want to leave. What you entered may not be saved.',
+                 done: (ok) => {
+                   if (!ok || t.wc.isDestroyed())
+                     return;
+                   t.leaveOK = Date.now();
+                   redo();
+                 } });
+  log(`leave page? asked for ${host || 'a page'}`);
+  showDialogs();
+}
+function dropDialogs(t) {
+  for (const q of dialogs.filter((x) => x.tab === t))
+    settleDialog(q.id, false);
 }
 
 function setupIpc() {
@@ -767,9 +1107,11 @@ function setupIpc() {
   });
   // A file input was tapped: Myoni's picker (main/files.js); the files' bytes,
   // or null.
-  ipcMain.handle('page:files', (e, o) => (tabOf(e.sender) ? files.request(e, o) : null));
+  // the shown tab's pickers only (another tab's would take the user's
+  // answer meant for the one shown); any of its frames (an iframe's file field)
+  ipcMain.handle('page:files', (e, o) => (activePage(e) ? files.request(e, o) : null));
   // A dropdown was tapped: Myoni's list (main/choices.js); the chosen index, or -1.
-  ipcMain.handle('page:choose', (e, o) => (tabOf(e.sender) ? choices.request(e, o) : -1));
+  ipcMain.handle('page:choose', (e, o) => (activePage(e) ? choices.request(e, o) : -1));
   // A theme icon's coverage, for the page's own controls (the rotate button).
   ipcMain.on('page:icon', (e, name) => {
     e.returnValue = typeof name === 'string' ? theme.alpha(name) : null;
@@ -801,6 +1143,27 @@ function setupIpc() {
     setFold(d.dir === 'down' && !d.top && !d.end, true);
     sendFloat();
   });
+  const crossProcess = (wc, frame) => {
+    try {
+      return !!frame && frame !== wc.mainFrame && frame.processId !== wc.mainFrame.processId;
+    } catch (err) {
+      return false;
+    }
+  };
+  // The frame that asked has Chromium's focus, or holds the focused frame
+  // in its own process: a frame the page wrote (no address, so no preload)
+  // is looked after by its parent's (shared/kbdfield.js).
+  const hasFocus = (wc, frame) => {
+    try {
+      for (let f = wc.focusedFrame, i = 0; f && i < 16; f = f.parent, i++) {
+        if (f === frame)
+          return true;
+        if (f.processId !== frame.processId)
+          return false;
+      }
+    } catch (err) { /* frame gone */ }
+    return false;
+  };
   ipcMain.on('page:kbd', (e, d) => {
     const t = activePage(e);
     if (!t || !d || typeof d !== 'object')
@@ -808,6 +1171,13 @@ function setupIpc() {
     if (Array.isArray(d.vp)) {
       if (e.senderFrame === e.sender.mainFrame) {
         log(`page viewport now ${d.vp[0] | 0}x${d.vp[1] | 0} CSS px${kbd.shown ? ' (keyboard up)' : ''}`);
+        // The keyboard took room: a field in a frame is brought into sight
+        // by its frame (the page's own fields by the page): the frame's
+        // window isn't resized, so it wouldn't know (Stripe's checkout,
+        // 2026-12-20: the field stayed under the keyboard).
+        const k = kbd.target;
+        if (kbd.shown && k && k.wc === t.wc && k.reveal)
+          setTimeout(() => { if (kbd.target === k) k.reveal(); }, 60);
         // The page zoom is per site in Chromium: a page that comes up at
         // the wrong zoom (as wide as the screen in pixels) gets it again.
         const W = win.getContentBounds().width;
@@ -819,11 +1189,32 @@ function setupIpc() {
       return;
     }
     const frame = e.senderFrame;
-    kbd.focus({
+    const take = () => kbd.focus({
       wc: t.wc,
       apply: (...a) => { try { frame.send('kbd:apply', ...a); } catch (err) { /* frame gone */ } },
       closed: () => { try { frame.send('kbd:closed'); } catch (err) { /* frame gone */ } },
-    }, d, 'the page');
+      // a cross-site frame (its own process): keys through its preload
+      key: crossProcess(t.wc, frame)
+        ? (name) => { try { frame.send('kbd:key', name); } catch (err) { /* frame gone */ } }
+        : null,
+      reveal: frame && frame !== t.wc.mainFrame
+        ? () => { try { frame.send('kbd:reveal'); } catch (err) { /* frame gone */ } }
+        : null,
+    }, d, crossProcess(t.wc, frame) ? 'a frame of another site' : frame && frame !== t.wc.mainFrame ? 'a frame' : 'the page');
+    // The typing goes to the frame that has focus in Chromium, nothing else
+    // (a cross-origin iframe that asks while the user types in the page
+    // would get the text otherwise). Its focus can reach Electron a moment
+    // after the field's message: asked again then.
+    if (!d.on || !frame || hasFocus(t.wc, frame))
+      return take();
+    setTimeout(() => {
+      if (t.wc.isDestroyed() || tabs.active !== t)
+        return;
+      if (hasFocus(t.wc, frame))
+        take();
+      else
+        log('keyboard: a frame without focus asked for it (ignored)');
+    }, 120);
   });
   // ---- text selected in a page (preload/page.js): copied; the bar shows
   // "Copied to clipboard" and the selection's toolbar
@@ -848,7 +1239,8 @@ function setupIpc() {
       return;
     const url = (v, n) => (typeof v === 'string' && /^[a-z][a-z0-9+.-]*:/i.test(v) && v.length <= n ? v : '');
     const link = url(d.link, 100000);
-    const image = /^(https?|data):/i.test(d.image || '') ? url(d.image, 2000000) : '';
+    // a picture: a web address, or a data: picture (never a data: page)
+    const image = /^(https?:|data:image\/)/i.test(d.image || '') ? url(d.image, 2000000) : '';
     if (!link && !image)
       return;
     const scheme = link ? link.split(':')[0].toLowerCase() : '';
@@ -865,11 +1257,38 @@ function setupIpc() {
       outside: !!link && tabs.outsideTest && tabs.outsideTest(link),
     });
   });
+  // A page's alert(), confirm() or prompt() (see showDialogs above).
+  ipcMain.on('page:dialog', (e, d) => {
+    const t = tabOf(e.sender);
+    if (!t || !d || typeof d !== 'object' || !['alert', 'confirm', 'prompt'].includes(d.type)) {
+      e.returnValue = DIALOG_QUIET;
+      return;
+    }
+    const ds = t.dialogs || (t.dialogs = { times: [], blocked: false, count: 0 });
+    const now = Date.now();
+    ds.times = ds.times.filter((x) => now - x < 10000);
+    ds.times.push(now);
+    if (!ds.blocked && ds.times.length > 4) {
+      ds.blocked = true;
+      log(`dialogs from tab ${t.id} stopped: a 5th in 10 s`);
+    }
+    if (ds.blocked || dialogs.filter((x) => x.tab === t).length >= 3) {
+      e.returnValue = DIALOG_QUIET;
+      return;
+    }
+    ds.count += 1;
+    let host = '';
+    try { host = displayHost(e.senderFrame && e.senderFrame.url ? e.senderFrame.url : e.sender.getURL()); } catch (err) { /* none */ }
+    dialogs.push({ id: `d${nextDialog++}`, tab: t, e, type: d.type, host, message: String(d.message || '').slice(0, 5000),
+                   def: String(d.def || '').slice(0, 5000), stop: ds.count > 1, shown: false });
+    log(`dialog (${d.type}) from ${host || 'a page'}`);
+    showDialogs();
+  });
   // A page's navigator.share (preload/page.js): Sailfish's share sheet. The
-  // shown tab's pages only, one a second at most.
+  // shown tab's top frame or frames of its own site, one a second at most.
   ipcMain.handle('page:share', (e, d) => {
     const t = activePage(e);
-    if (!t || !d || typeof d !== 'object' || L.fullscreen)
+    if (!t || !d || typeof d !== 'object' || L.fullscreen || !ownSiteFrame(e))
       return { ok: false, err: 'NotAllowedError' };
     const now = Date.now();
     if (now - (L.sharedAt || 0) < 1000)
@@ -885,6 +1304,43 @@ function setupIpc() {
       return { ok: false, err: 'NotAllowedError' };
     log(`page shared by the site (${url ? 'a link' : 'text'})`);
     return { ok: true };
+  });
+  // translation (shared/trdom.js): a new page's declared language; the text,
+  // a few paragraphs at a time; how far it has got
+  ipcMain.on('tr:lang', (e, lang) => {
+    const t = tabOf(e.sender);
+    if (!t || e.senderFrame !== e.sender.mainFrame)
+      return;
+    t.tr = { lang: normLang(String(lang || '').slice(0, 40)), state: 'off', done: 0, total: 0, dl: null };
+    if (t.trKeep && t.tr.lang === t.trKeep)
+      trStart(t, t.trKeep);
+    if (t === tabs.active)
+      pushState();
+  });
+  ipcMain.handle('tr:run', async (e, texts) => {
+    const t = tabOf(e.sender);
+    if (!t || e.senderFrame !== e.sender.mainFrame || !t.tr || t.tr.state !== 'on')
+      return null;
+    const { from, to } = t.tr;
+    try {
+      return await translations.translate(from, to, Array.isArray(texts) ? texts : []);
+    } catch (err) {
+      trFailed(t, err);
+      throw err;
+    }
+  });
+  ipcMain.on('tr:progress', (e, r) => {
+    const t = tabOf(e.sender);
+    if (!t || e.senderFrame !== e.sender.mainFrame || !t.tr || t.tr.state !== 'on' || !r || typeof r !== 'object')
+      return;
+    if (r.error) {
+      trFailed(t, new Error(String(r.error).slice(0, 200)));
+      return;
+    }
+    t.tr.done = r.done | 0;
+    t.tr.total = r.total | 0;
+    if (t === tabs.active)
+      pushState();
   });
   ipcMain.on('page:sel-gone', (e) => {
     if (L.sel && L.sel.frame === e.senderFrame)
@@ -912,7 +1368,7 @@ function setupIpc() {
     if (d.go === 'back')
       goBack(t);
     else if (d.go === 'fwd' && h.canGoForward())
-      h.goForward();
+      t.nav(() => h.goForward());
   });
   // a tap on a page's video player (preload/page.js), always logged
   ipcMain.on('page:tap-log', (e, d) => {
@@ -923,11 +1379,25 @@ function setupIpc() {
     log(`tap on player tab=${t.id} ${s(d.player, 30)}: under=${s(d.under, 120)} click=${s(d.click, 40)} ` +
       `before: ${s(d.before, 12)}; 1.5 s: ${s(d.soon, 60)}; 6 s: ${s(d.later, 60)}`);
   });
+  const handlesLog = [];
   ipcMain.on('page:raf', (e, line) => {
-    if (cfg.stats && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe|loaf|drag|fling)\] /.test(line))
+    // frames' handle sizes: always, at most 10 lines a minute
+    if (typeof line === 'string' && line.startsWith('[handles] frame: ') && activePage(e)) {
+      const now = Date.now();
+      while (handlesLog.length && now - handlesLog[0] > 60000)
+        handlesLog.shift();
+      if (handlesLog.length >= 10)
+        return;
+      handlesLog.push(now);
+      process.stderr.write(line.slice(0, 200).replace(/[^\x20-\x7e]/g, '?') + '\n');
+      return;
+    }
+    if (statsOn() && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe|loaf|drag|fling|nav)\] /.test(line))
       // (media lines with the time, @<s> as the log's t=, to set beside
       // fullscreen and turning)
-      process.stderr.write((line.startsWith('[media] ') ? `[media] @${uptime()} ${line.slice(8)}` : line).slice(0, 400) + '\n');
+      process.stderr.write((line.startsWith('[media] ') ? `[media] @${uptime()} ${line.slice(8)}`
+        : line.startsWith('[nav] ') ? `${line} blocked=${privacy.blocked.get(e.sender.id) || 0} adblock=${privacy.on() ? 1 : 0}`
+          : line).slice(0, 400) + '\n');
   });
   // Scroll offsets per history entry (page.src.js): Back reloads the page
   // (Electron has no back-forward cache), and content a script adds after
@@ -961,8 +1431,8 @@ function setupIpc() {
     const h = t.wc.navigationHistory;
     switch (d.a) {
       case 'back': goBack(t); break;
-      case 'forward': if (h.canGoForward()) h.goForward(); break;
-      case 'reload': t.crashed ? t.load(t.url) : t.wc.reload(); break;
+      case 'forward': if (h.canGoForward()) t.nav(() => h.goForward()); break;
+      case 'reload': t.crashed ? t.load(t.url) : t.nav(() => t.wc.reload()); break;
       case 'stop': t.wc.stop(); break;
       case 'go': {
         const url = d.search ? cfg.search.replace('%s', encodeURIComponent(String(d.url || '')))
@@ -981,6 +1451,15 @@ function setupIpc() {
       case 'newPrivate': tabs.create({ priv: true }); openEditor(); break;
       case 'close': tabs.close(d.id ? tabs.byId(d.id) : tabs.active); break;
       case 'activate': tabs.activate(tabs.byId(d.id)); break;
+      case 'pin': {           // the page menu's Pin tab / Unpin tab
+        const t = d.id ? tabs.byId(d.id) : tabs.active;
+        if (t) {
+          tabs.pin(t, !!d.on);
+          toast(t.pinned ? 'Tab pinned' : 'Tab unpinned');
+          pushState();
+        }
+        break;
+      }
       case 'step': {  // swipe along the bar: the next or previous tab of the same kind
         const cur = tabs.active;
         const same = tabs.tabs.filter((x) => x.priv === cur.priv);
@@ -1029,6 +1508,7 @@ function setupIpc() {
       return null;
     switch (d.what) {
       case 'suggest': return store.suggest(String(d.text || '').slice(0, 200), 6);
+      case 'dial': return dial ? dial.list() : [];
       case 'bookmarks': return store.bookmarks();
       case 'history': return store.history(200, Math.max(0, d.offset | 0));
       case 'downloads': return downloads.list();
@@ -1044,6 +1524,10 @@ function setupIpc() {
     if (!fromBar(e) || !d || !t)
       return;
     switch (d.a) {
+      case 'dial':            // the speed dial's menu: pin, unpin, hide
+        if (dial)
+          dial.mark(d.op, d.url, d.title);
+        break;
       case 'open': {          // an address from a list: in this tab
         const url = String(d.url || '');
         if (WEB.test(url))
@@ -1101,13 +1585,15 @@ function setupIpc() {
         const copy = (s) => { clipboard.writeText(s); showNotice(); };
         switch (d.op) {
           case 'outside': tabs.emitOutside(c.t, c.link); break;
-          case 'newtab': if (c.link) tabs.create({ url: c.link, priv: c.t.priv, opener: c.t }); break;
-          case 'share': if (c.link) kbd.send({ op: 'share', url: c.link, title: c.text }); break;
+          // a page's link opens, shares and saves only as a web address
+          // (javascript:, file:, data: and the like stay where they were)
+          case 'newtab': if (isWeb(c.link)) tabs.create({ url: c.link, priv: c.t.priv, opener: c.t }); break;
+          case 'share': if (isWeb(c.link)) kbd.send({ op: 'share', url: c.link, title: c.text }); break;
           case 'copy': if (c.link) copy(c.link); break;
           case 'copytext': if (c.text) copy(c.text); break;
-          case 'savelink': if (c.link) c.t.wc.downloadURL(c.link); break;
+          case 'savelink': if (isWeb(c.link)) { c.t.lastInput = Date.now(); c.t.wc.downloadURL(c.link); } break;
           case 'openimg': if (c.image) tabs.create({ url: c.image, priv: c.t.priv, opener: c.t }); break;
-          case 'saveimg': if (c.image) c.t.wc.downloadURL(c.image); break;
+          case 'saveimg': if (c.image) { c.t.lastInput = Date.now(); c.t.wc.downloadURL(c.image); } break;
           case 'shareimg': if (/^https?:/i.test(c.image)) kbd.send({ op: 'share', url: c.image, title: c.alt || c.t.title || '' }); break;
           case 'copyimg': if (c.image && !c.image.startsWith('data:')) copy(c.image); break;
           case 'lens':        // Google Lens, by the picture's address (sent to Google only on this choice)
@@ -1133,6 +1619,9 @@ function setupIpc() {
       case 'perm':            // answer to a prompt
         perms.settle(d.id | 0, !!d.allow, d.remember !== false);
         break;
+      case 'dialog':          // answer to a page's alert / confirm / prompt
+        settleDialog(String(d.id), !!d.ok, typeof d.text === 'string' ? d.text : '', !!d.stop);
+        break;
       case 'permReset':
         perms.reset(String(d.origin || ''), String(d.perm || ''));
         break;
@@ -1144,8 +1633,15 @@ function setupIpc() {
           break;
         if (key === 'dns' && !(d.value in DOH))
           break;
+        if (key === 'autoplay' && d.value !== 'auto' && d.value !== 'tap')
+          break;
+        if (key === 'translateTo' && d.value !== '' && !translations.languages().some((x) => x.code === d.value))
+          break;
         if (store.set(key, d.value)) {
-          log(`setting ${key} changed`);
+          // (switches and choices with their new value: the performance log's
+          // runs are told apart by them; not the search address)
+          const shown = typeof d.value === 'boolean' || (typeof d.value === 'string' && /^[a-z]{1,12}$/.test(d.value)) ? ` to ${d.value}` : '';
+          log(`setting ${key} changed${shown}`);
           if (key === 'search')
             cfg.search = d.value;
           if (key === 'swipeNav')
@@ -1155,25 +1651,39 @@ function setupIpc() {
             setFold(false);
             layout();
           }
+          if (key === 'turnButton' && !d.value && L.fullscreen && !L.turn && L.turnShown)
+            hideTurn();
+          if (key === 'oledFix')
+            writeLift();
           if (key === 'thirdPartyCookies')
             toast('Fully applied after a restart');
           if (key === 'pageColors')
             applyPageColors();
           if (key === 'darkenAll')
             toast('Applied after a restart');
-          if (key === 'identity') {
-            app.userAgentFallback = identity.UA[d.value];
+          // A page's fingerprint answers are set as it starts (preload
+          // page:fp): the shown tab reloads now, the other loaded tabs when
+          // next shown (all at once would load every tab together).
+          if (key === 'identity' || key === 'fpNoise') {
+            if (key === 'identity')
+              app.userAgentFallback = identity.UA[d.value];
             for (const x of tabs.tabs) {
-              if (!x.wc.isDestroyed()) {
+              if (x.wc.isDestroyed())
+                continue;
+              if (key === 'identity')
                 x.applyIdentity();
-                if (x === tabs.active) x.wc.reload();
-              }
+              if (x === tabs.active)
+                x.wc.reload();
+              else if (!x.pending)
+                x.reloadWhenShown = true;
             }
           }
-          if (key === 'fpNoise')
-            for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
           if (key === 'dns')
             applyDns();
+          if (key === 'perfLog')
+            perf.set(d.value);
+          if (key === 'perfLog' || key === 'autoplay')
+            sendPageCfg();   // pages loaded from now on (and frames: at their next load)
           if (/^adblock(Ads|Trackers|Annoyances)$/.test(key))
             privacy.load();
           if (key.startsWith('adblock') || key === 'cookiePopups')
@@ -1182,6 +1692,21 @@ function setupIpc() {
         }
         break;
       }
+      case 'trace':           // Settings, Performance: 20 s of Chromium's trace beside the log
+        if (!perf.tracing) {
+          toast('Recording a trace for 20 seconds');
+          perf.trace((file) => toast(file ? 'Trace saved beside the log' : 'The trace failed (see the log)'));
+        }
+        break;
+      case 'trClear':         // Settings: the downloaded language models
+        // the tabs translating stop first (their next text would download
+        // the models again)
+        for (const x of tabs.tabs)
+          if (x.tr && x.tr.state === 'on')
+            trStop(x);
+        translations.clear();
+        toast('Language models deleted');
+        break;
       case 'clear':
         if (d.what === 'history') {
           store.clearHistory();
@@ -1190,20 +1715,21 @@ function setupIpc() {
           const s = session.defaultSession;
           Promise.all([s.clearStorageData(), s.clearCache(), s.clearAuthCache()])
             .then(() => toast('Cookies and site data cleared'), () => toast('Clearing failed'));
+          perms.clearSession();
           log('cookies and site data cleared');
         }
         break;
       case 'find': {          // find in page: text, next/previous; stop
         if (d.stop) {
           t.wc.stopFindInPage('clearSelection');
-        } else if (d.text) {
+        } else if (d.text && !t.pdf) {   // (a PDF: the blocked page under it)
           t.wc.findInPage(String(d.text).slice(0, 200), { forward: d.back !== true, findNext: !d.next });
         }
         break;
       }
-      case 'turn':            // the fullscreen video's picture, a quarter on
+      case 'turn':            // the fullscreen video's picture: a quarter clockwise, the next tap back
         if (L.fullscreen) {
-          L.turn = { 0: 90, 90: 270, 270: 0 }[L.turn] || 0;
+          L.turn = L.turn ? 0 : 90;
           log(`video turned to ${L.turn} degrees`);
           if (!L.turn) {
             L.vframe = null;
@@ -1260,6 +1786,9 @@ function setupIpc() {
     const t = tabs.active;
     if (!fromBar(e) || !t || !d)
       return;
+    // a PDF (main/pdf.js): not for the blocked page under its view
+    if (t.pdf && ['desktop', 'translate', 'reader'].includes(d.a))
+      return;
     switch (d.a) {
       case 'copy':
         clipboard.writeText(t.url);
@@ -1272,6 +1801,10 @@ function setupIpc() {
       case 'quit':
         app.quit();
         break;
+      case 'translate':
+        if (/^https?:/.test(t.url))
+          trMenu(t);
+        break;
       case 'reader':
         if (reader.isOpen(t)) {
           reader.close();
@@ -1281,6 +1814,9 @@ function setupIpc() {
               toast('No article found on this page');
           });
         }
+        break;
+      case 'savepdf':
+        pdf.download(t);
         break;
       case 'webapp':
         if (t.priv || !/^https?:/.test(t.url))
@@ -1293,6 +1829,8 @@ function setupIpc() {
     }
   });
   ipcMain.on('reader:link', (e, url) => reader.link(e, url));
+  for (const ch of ['info', 'page', 'link', 'error', 'download'])
+    ipcMain.on(`pdf:${ch}`, (e, d) => pdf.message(e, ch, d));
   ipcMain.on('bar:kbd', (e, d) => {
     if (!fromBar(e) || !d || typeof d !== 'object' || Array.isArray(d.vp))
       return;
@@ -1333,6 +1871,7 @@ function createWindow() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      disableDialogs: true,   // Electron's are GTK's (main/tabs.js)
       spellcheck: false,
       zoomFactor: cfg.zoom,
     },
@@ -1362,6 +1901,8 @@ function createWindow() {
   tabs.outsideTest = (url) => lipstick.outside(url);
   tabs.identityOf = () => store.settings.identity;
   tabs.httpsFailed = (t, url, code) => privacy.upgradeFailed(t.wc.id, url, code);
+  // what a tab shows, for its pictures: Myoni's PDF view when it has one
+  tabs.shown = (t) => (pdf.isOpen(t) && pdf.view && !pdf.view.webContents.isDestroyed() ? pdf.view.webContents : null);
   tabs.httpsDone = (t) => privacy.upgradeDone(t.wc.id);
   lipstick.start();
   tabs.on('outside', (t, url) => {
@@ -1391,9 +1932,11 @@ function createWindow() {
     setBackground(false);
   });
   tabs.on('session', (s) => setupSession(s, { priv: true }));
+  tabs.on('private-ended', () => perms.clearPrivate());
   tabs.on('changed', () => pushState());
   tabs.on('activated', (t, old) => {
     reader.close();
+    pdf.close();
     endSel(true);
     if (old) {
       kbd.forget(old.wc, 'tab switch');
@@ -1407,10 +1950,19 @@ function createWindow() {
     win.contentView.addChildView(bar);  // back on top
     layout();
     t.wc.focus();
+    if (t.reloadWhenShown) {
+      // an identity or fingerprint setting changed while it was hidden
+      t.reloadWhenShown = false;
+      t.wc.reload();
+    }
+    if (t.pdf)
+      showPdf(t);   // the tab's page is its PDF (main/pdf.js)
     perms.tabShown(t);
+    showDialogs();
     lipstick.pageChanged();
   });
   tabs.on('closing', (t) => {
+    pdf.forget(t);
     if (reader.isOpen(t))
       reader.close();
     files.tabGone(t.wc);
@@ -1421,8 +1973,10 @@ function createWindow() {
     lipstick.pageChanged();
     kbd.forget(t.wc, 'tab closed');
     perms.dropTab(t, 'tab closed');
+    dropDialogs(t);
     win.contentView.removeChildView(t.view);
   });
+  tabs.on('ask-leave', (t, redo) => askLeave(t, redo));
   tabs.on('opener-gone', (t) => {
     pageNav(t);
     pushState();
@@ -1442,14 +1996,18 @@ function createWindow() {
     }
     if (reader.isOpen(t))
       reader.close();
+    pdf.forget(t);   // (a PDF again: main/pdf.js caught() shows it)
     if (t === tabs.active)
       endSel(false);
+    t.tr = null;   // the next page says its language (tr:lang); t.trKeep stays
     files.tabGone(t.wc);
     choices.tabGone(t.wc);
     geo.dropWc(t.wc);
     lipstick.tabGone(t);
     kbd.forget(t.wc, 'navigation');
     perms.dropTab(t, 'page left');
+    dropDialogs(t);
+    t.dialogs = null;   // a new page: its own dialog count
   });
   tabs.on('dom-ready', (t) => {
     t.wc.send('page:cfg', pageCfg());
@@ -1459,6 +2017,10 @@ function createWindow() {
     pageNav(t);
     if (!t.priv)
       store.visit(t.url, t.title);
+  });
+  tabs.on('favicons', (t, urls) => {
+    if (!t.priv && dial)
+      dial.favicons(t.url, urls);
   });
   tabs.on('titled', (t) => {
     if (t === tabs.active)
@@ -1495,6 +2057,34 @@ function createWindow() {
   } else if (!tabs.restore()) {
     tabs.create({});
   }
+  openLink(process.argv);
+  for (const a of linksEarly.splice(0))
+    openLink([a]);
+}
+
+// A link another app opened with Myoni (the package entry's MimeType
+// x-scheme-handler/http(s); myoni-app.sh passes it as myoni-open:<address>):
+// a new tab, at start or in the running copy (second-instance). Other apps
+// may ask for http(s) addresses only (THREAT-MODEL.md P5); web apps take none.
+function openLink(argv) {
+  if (cfg.app || !tabs || !Array.isArray(argv))
+    return false;
+  for (const a of argv) {
+    const m = /^myoni-open:(https?:\/\/[^\s]+)$/i.exec(String(a));
+    if (!m || m[1].length > 8192)
+      continue;
+    let u;
+    try { u = new URL(m[1]); } catch (e) { continue; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:')
+      continue;
+    log(`a link from another app (${u.protocol.slice(0, -1)}): a new tab`);
+    tabs.create({ url: u.href, priv: false });
+    // the new page shown, not the tab grid it would hide behind
+    if (bar && !bar.webContents.isDestroyed())
+      bar.webContents.send('ui:open', 'page');
+    return true;
+  }
+  return false;
 }
 
 app.on('web-contents-created', (e, wc) => {
@@ -1513,6 +2103,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   e.preventDefault();
   theme.stop();
+  translations.stop();
   if (lipstick)
     lipstick.stop();
   if (tabs)
@@ -1537,8 +2128,9 @@ app.on('window-all-closed', () => app.quit());
 // before starting anything: the App Grid entries' marker words. M2.5 also
 // called lipstick's WindowModel.launchProcess, but lipstick answers that
 // only for privileged callers and matches whole command lines: a no-op.)
-app.on('second-instance', () => {
+app.on('second-instance', (e, argv) => {
   log('started again: raising Myoni');
+  openLink(argv);
   if (lipstick)
     lipstick.raise();
 });
@@ -1570,7 +2162,8 @@ app.whenReady().then(() => {
   createWindow();
   if (!cfg.app)
     webApps.ensureLauncher(ICON, PACKAGED);
-  if (cfg.stats) {
+  perf.set(!!store.settings.perfLog);
+  if (statsOn()) {
     app.getGPUInfo('complete').then((i) => {
       const a = i.auxAttributes || {};
       log(`gpu: ${a.glRenderer || '?'} / ${a.glVersion || '?'}`);

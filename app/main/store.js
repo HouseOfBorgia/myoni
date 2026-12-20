@@ -27,6 +27,10 @@ create table if not exists downloads (
   modified text not null default '', chain text not null default '[]',
   xfer integer not null default 0);
 create table if not exists settings (key text primary key, value text not null);
+create table if not exists icons (
+  origin text primary key, data text not null, updated integer not null);
+create table if not exists dial (
+  url text primary key, kind text not null, title text not null default '', pos integer not null);
 `;
 
 // Defaults; the settings page changes them.
@@ -40,6 +44,10 @@ const DEFAULTS = {
   swipeNav: true,         // swipe from the middle of the page: back / forward
   floatBar: true,         // the bar floats over the page and folds while scrolling down (index.js)
   barBlur: false,         // ... with the page under it blurred (ui/bar.css; costs a blur each frame)
+  kbdPredict: true,       // the keyboard's word prediction in text fields (main/kbd.js; never in passwords)
+  turnButton: true,       // fullscreen video: the button that turns the picture sideways (index.js)
+  oledFix: true,          // black lifted to 10/255: this panel lights fully black pixels slowly (eglshim, index.js)
+  translateTo: '',        // translations into: a language code; '' the system's (main/translate.js, index.js trTarget)
   tabsSide: 'right',      // the bar's tabs button: 'right' (before the menu) or 'left' (first)
   pageColors: 'ambience', // pages' prefers-color-scheme: 'ambience', 'light' or 'dark'
   darkenAll: false,       // Chromium's auto dark mode for pages with no dark look (next start)
@@ -48,6 +56,9 @@ const DEFAULTS = {
   fpNoise: false,         // canvas, WebGL and audio readouts noised per site (preload/page.js)
   httpsUpgrade: true,     // http addresses tried over https first (main/index.js)
   dns: 'off',             // encrypted DNS: 'off', 'quad9', 'mullvad', 'cloudflare'
+  // Performance (0.4.0 steps 8-16: each change off until a phone A/B wins)
+  perfLog: false,         // the performance log: [perf] lines, pages' frame timing (main/perf.js)
+  autoplay: 'auto',       // videos start: 'auto' (as the page wants) or 'tap' (after a tap; preload/page.js)
 };
 
 const HISTORY_MAX = 20000;
@@ -144,6 +155,36 @@ class Store {
 
   bookmarks() {
     return this.st('select url, title, added from bookmarks order by added desc').all();
+  }
+
+  // ---- site icons (main/dial.js): a PNG data address per origin
+  icon(origin) {
+    const r = this.st('select data, updated from icons where origin = ?').get(origin);
+    return r || null;
+  }
+
+  setIcon(origin, data) {
+    this.st('insert or replace into icons (origin, data, updated) values (?, ?, ?)').run(origin, data, now());
+  }
+
+  // ---- the speed dial (main/dial.js): pinned sites (kind 'pin', in order)
+  // and most-visited ones taken off it (kind 'hide')
+  dialMarks() {
+    return this.st('select url, kind, title, pos from dial order by pos').all();
+  }
+
+  dialMark(url, kind, title) {
+    if (!kind) {
+      this.st('delete from dial where url = ?').run(url);
+      return;
+    }
+    const pos = (this.st('select max(pos) p from dial').get().p | 0) + 1;
+    this.st('insert or replace into dial (url, kind, title, pos) values (?, ?, ?, ?)').run(url, kind, title || '', pos);
+  }
+
+  // the most visited addresses (the dial keeps one a site)
+  topVisited(limit = 300) {
+    return this.st('select url, title, visits from history order by visits desc, last desc limit ?').all(limit);
   }
 
   // ---- suggestions for the address editor: bookmarks first, then history

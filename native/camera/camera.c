@@ -48,6 +48,7 @@
 static int active;                   /* this is the capture service, cameras on */
 static const struct cam_source *src;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t unused = PTHREAD_COND_INITIALIZER;  /* a closing device's last user left */
 /* finding the cameras: its own lock, re-entrant (loading gecko-camera and
  * droidmedia may come back through these hooks on the same thread) */
 static pthread_mutex_t find_mu = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
@@ -79,6 +80,7 @@ struct dev {
   int streaming;
   uint32_t seq;
   unsigned long dropped;
+  int refs, closing;                 /* calls using it now (under mu); close() waits for them */
 };
 static struct dev *devs[MAXDEV];
 
@@ -274,14 +276,30 @@ static void out_size(const struct cam *c, int k, int *w, int *h)
 
 /* ------------------------------------------------------------- devices */
 
-static struct dev *dev_of(int fd)
+/* The device of an fd, held until dev_put: a close() on another thread
+ * waits for it before freeing the device. A closing one is not found. */
+static struct dev *dev_get(int fd)
 {
   if (!active || fd < 0)
     return NULL;
+  struct dev *d = NULL;
+  pthread_mutex_lock(&mu);
   for (int i = 0; i < MAXDEV; i++)
-    if (devs[i] && devs[i]->fd == fd)
-      return devs[i];
-  return NULL;
+    if (devs[i] && devs[i]->fd == fd && !devs[i]->closing) {
+      d = devs[i];
+      d->refs++;
+      break;
+    }
+  pthread_mutex_unlock(&mu);
+  return d;
+}
+
+static void dev_put(struct dev *d)
+{
+  pthread_mutex_lock(&mu);
+  if (--d->refs == 0 && d->closing)
+    pthread_cond_broadcast(&unused);
+  pthread_mutex_unlock(&mu);
 }
 
 static void on_frame(void *ctx, const struct cam_frame *f)
@@ -699,9 +717,14 @@ EXPORT int ioctl(int fd, unsigned long req, ...)
   va_start(ap, req);
   void *arg = va_arg(ap, void *);
   va_end(ap);
-  struct dev *d = dev_of(fd);
-  if (d)
-    return fake_ioctl(d, (unsigned int)req, arg);   /* Chromium passes an int: sign-extended */
+  struct dev *d = dev_get(fd);
+  if (d) {
+    const int r = fake_ioctl(d, (unsigned int)req, arg);   /* Chromium passes an int: sign-extended */
+    const int e = errno;
+    dev_put(d);
+    errno = e;
+    return r;
+  }
   REAL(int, ioctl, (int, unsigned long, ...));
   return real_ioctl(fd, req, arg);
 }
@@ -779,8 +802,15 @@ EXPORT int openat64(int dirfd, const char *path, int flags, ...)
 
 EXPORT int close(int fd)
 {
-  struct dev *d = dev_of(fd);
+  struct dev *d = dev_get(fd);
   if (d) {
+    /* no new users from here; the ones in an ioctl or mmap finish first */
+    pthread_mutex_lock(&mu);
+    d->closing = 1;
+    d->refs--;
+    while (d->refs > 0)
+      pthread_cond_wait(&unused, &mu);
+    pthread_mutex_unlock(&mu);
     stop_stream(d);
     pthread_mutex_lock(&mu);
     for (int i = 0; i < MAXDEV; i++)
@@ -796,7 +826,7 @@ EXPORT int close(int fd)
 
 static void *map_common(int fd, off_t off, int *mine)
 {
-  struct dev *d = dev_of(fd);
+  struct dev *d = dev_get(fd);
   *mine = !!d;
   if (!d)
     return NULL;
@@ -809,9 +839,11 @@ static void *map_common(int fd, off_t off, int *mine)
       r = d->b[i].p;
     }
   }
-  pthread_mutex_unlock(&mu);
   if (r == MAP_FAILED)
     errno = EINVAL;
+  if (--d->refs == 0 && d->closing)
+    pthread_cond_broadcast(&unused);
+  pthread_mutex_unlock(&mu);
   return r;
 }
 EXPORT void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)

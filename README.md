@@ -54,11 +54,14 @@ checks: `node tools/m1test.mjs <x64 electron> app <output dir>`.
 A release: raise the version in `app/package.json` (and
 `app/package-lock.json`), then on main push an annotated tag with the notes,
 `git tag -a v0.2.0 -m 'What is new'`. `.github/workflows/release.yml` runs the
-checks, builds `harbour-myoni-0.2.0-1.aarch64.rpm` and publishes it.
+checks, builds `harbour-myoni-0.2.0-1.aarch64.rpm` and publishes it. Electron's
+security releases need no tag: `electron-watch.yml` opens a pull request for
+one, and merging it tags and releases it (`electron-release.yml`).
 
 ## Licence
 
 GPL-3.0-or-later (`LICENSE`). Parts from others keep their licences:
-Readability (Apache-2.0), autoconsent (MPL-2.0), gecko-camera's header
+Readability (Apache-2.0), PDF.js (Apache-2.0; its decoders and fonts under their
+own, in `app/vendor/pdfjs`), autoconsent (MPL-2.0), gecko-camera's header
 (LGPL-2.1-or-later), Atlantic's private-mode texture (MPL-2.0); see
 `app/vendor/` and `app/ui/ASSETS.md`.

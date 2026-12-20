@@ -33,6 +33,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const { log } = require('./util');
 const identity = require('./identity');
+const { isPdfResponse } = require('./pdf');
 
 let ghostery = null;
 try {
@@ -77,6 +78,10 @@ class Privacy {
     this.httpOnly = new Set();    // hosts whose https failed this session
     this.upgradedAt = new Map();  // host -> recent upgrade times (loops)
     this.tabOf = opts.tabOf;
+    this.onPdf = opts.onPdf || null;   // (tab, url) -> true: shown by main/pdf.js
+    // the performance log (main/perf.js): the hooks' time on the main thread
+    const perf = opts.perf;
+    this.timed = perf ? (name, fn) => perf.wrap(name, fn) : (name, fn) => fn;
     this.blocker = null;
     this.sessions = new Set();
     this.blocked = new Map();  // webContents id -> count on the current page
@@ -216,14 +221,18 @@ class Privacy {
       s.registerPreloadScript({ type: 'frame', filePath: require.resolve('@ghostery/adblocker-electron-preload') });
       if (!this.ipcReady) {
         this.ipcReady = true;
-        ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (e, url, msg) => this.cosmetics(e, url, msg));
-        ipcMain.on('page:scriptlets', (e, url) => { e.returnValue = this.scriptlets(url); });
+        ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', this.timed('cosmetic', (e, url, msg) => this.cosmetics(e, url, msg)));
+        // (each frame's one synchronous call at its start: the scriptlets, and
+        // whether videos wait for a tap, Settings, Performance: preload/page.js)
+        ipcMain.on('page:scriptlets', this.timed('scriptlets', (e, url) => {
+          e.returnValue = { scripts: this.scriptlets(url), autoplay: this.store.settings.autoplay === 'tap' ? 'tap' : 'auto' };
+        }));
         ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', () =>
           this.on() ? this.blocker.config.enableMutationObserver : false);
       }
     }
 
-    s.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (d, cb) => {
+    s.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, this.timed('request', (d, cb) => {
       const up = this.upgrade(d);
       if (up)
         return cb({ redirectURL: up });
@@ -236,9 +245,9 @@ class Privacy {
           this.blocked.set(d.webContentsId, (this.blocked.get(d.webContentsId) || 0) + 1);
         cb(r || {});
       });
-    });
+    }));
 
-    s.webRequest.onBeforeSendHeaders((d, cb) => {
+    s.webRequest.onBeforeSendHeaders(this.timed('send', (d, cb) => {
       const h = d.requestHeaders;
       const t = d.webContents ? this.tabOf(d.webContents) : null;
       // Chrome's three low-entropy client hints, which Electron never sends,
@@ -256,10 +265,13 @@ class Privacy {
             delete h[k];
       }
       cb({ requestHeaders: h });
-    });
+    }));
 
-    s.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (d, cb) => {
+    s.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, this.timed('headers', (d, cb) => {
       const t = d.webContents ? this.tabOf(d.webContents) : null;
+      // a tab's PDF: Myoni's viewer has it (main/pdf.js), Chromium's doesn't
+      if (t && this.onPdf && isPdfResponse(d) && this.onPdf(t, d.url))
+        return cb({ cancel: true });
       const strip = this.thirdParty(d, t);
       const done = (r) => {
         if (!strip)
@@ -278,7 +290,7 @@ class Privacy {
         this.blocker.onHeadersReceived(d, done);
       else
         done({});
-    });
+    }));
   }
 
   // Element hiding for Ghostery's preload: its onInjectCosmeticFilters
@@ -375,7 +387,9 @@ class Privacy {
   // failure was an upgrade's.
   upgradeFailed(wcId, url, code) {
     const was = this.upgrading.get(wcId);
-    if (!was || code === -3)
+    // (-20: stopped here on purpose, a PDF for Myoni's viewer or a blocked
+    // page: not https failing)
+    if (!was || code === -3 || code === -20)
       return null;
     let host = '';
     try { host = new URL(url).hostname; } catch (e) { /* none */ }

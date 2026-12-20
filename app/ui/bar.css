@@ -383,6 +383,70 @@ body.editing .bar { display: none; }
 #addr::placeholder, #findtext::placeholder { color: var(--secondary); }
 #addr::selection, #findtext::selection { background: var(--hlbg); color: var(--primary); }
 
+.dial {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-content: start;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: var(--pad-l) var(--pad-m) var(--pad-m);
+  row-gap: var(--pad-m);
+  border-top: 1px solid var(--edge);
+}
+.dial[hidden] { display: none; }
+.dial .cmenu { grid-column: 1 / -1; }
+.dtile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pad-s);
+  min-width: 0;
+  padding: var(--pad-s) 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  border-radius: var(--pad-m);
+}
+.dtile.pressed, .dtile.menuopen { background: color-mix(in srgb, var(--hlbg) 30%, transparent); color: var(--hl); }
+.dicon {
+  position: relative;
+  width: var(--item-xs);
+  height: var(--item-xs);
+  border-radius: var(--pad-m);
+  background: rgba(255, 255, 255, 0.9);
+  display: grid;
+  place-items: center;
+}
+.dicon img { width: 62%; height: 62%; object-fit: contain; }
+.dicon.letter {
+  background: hsl(var(--dh, 200) 45% 40%);
+  color: #fff;
+  font-size: var(--fs-l);
+}
+.dpin {
+  position: absolute;
+  right: calc(-1 * var(--pad-s));
+  top: calc(-1 * var(--pad-s));
+  width: var(--icon-s);
+  height: var(--icon-s);
+  border-radius: 50%;
+  background: var(--hlbg);
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+}
+.dpin .ic, .dpin svg { width: 80%; height: 80%; }
+.dlabel {
+  max-width: 100%;
+  padding: 0 var(--pad-s);
+  box-sizing: border-box;
+  font-size: var(--fs-tiny);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .suggest {
   position: relative;
   list-style: none;
@@ -448,6 +512,8 @@ body.menuopen .menu { display: flex; }
 .menulist button:active .mnote { color: var(--hl2); }
 .menulist button:active { background: color-mix(in srgb, var(--hlbg) 30%, transparent); color: var(--hl); }
 .menulist button:disabled { opacity: 0.4; }
+/* lit: something for the row to do on this page (Translate page) */
+.menulist button.lit, .menulist button.lit .mnote { color: var(--hl); }
 .menufoot {
   display: flex;
   justify-content: space-around;
@@ -607,6 +673,29 @@ body.housekeeping .tile { transform: scale(0.9); }
 .light .cx::before { background: var(--hlbg); }
 .light .cx.down { color: rgba(0, 0, 0, 0.6); }
 .light .cx.down::before { background: var(--dimmer); }
+/* pinned tabs (bar.js gridLayout): small covers above the rest, a pin at
+   the top right; the page's picture over the top half, the title under it */
+.pins[hidden] { display: none; }
+.pins { margin-bottom: calc(2 * var(--pad-l)); }
+.tile.pinned .card .shot { height: 55%; }
+.tile.pinned .card .ctext { top: 52cqh; }
+.tile.pinned .card.noshot .ctext { top: 12cqh; }
+.tile.pinned .card .ctitle { -webkit-line-clamp: 2; font-size: 11cqw; }
+.tile.pinned .card .csite { display: none; }
+.cpin {
+  position: absolute;
+  right: 4cqw;
+  top: 4cqw;
+  width: 22cqw;
+  height: 22cqw;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+}
+.light .cpin { background: rgba(255, 255, 255, 0.6); }
+.cpin .ic, .cpin svg { width: 80%; height: 80%; }
 .nocards { text-align: center; color: var(--secondary); font-size: var(--fs-l); padding: calc(4 * var(--item-l)) 0 0; }
 
 /* PullDownMenu (Silica PulleyMenuBase): above the content, revealed as it's
@@ -812,7 +901,7 @@ body.panelopen .bar, body.panelopen .backdrop { display: none; }
 .gi.back::after { mask-image: var(--gi-back); }
 .backdot:active .gi, .tswitch:active .gi { --gc: var(--hl); }
 /* a switch that can't be used now (Silica: enabled false) */
-.tswitch.dis { opacity: 0.4; pointer-events: none; }
+.tswitch.dis, .row.dis { opacity: 0.4; pointer-events: none; }
 
 /* TextSwitch: the light in an itemSizeExtraSmall x itemSizeSmall column at
    the left edge, the title centred on it, the description under it */
@@ -1007,6 +1096,22 @@ body.ctxopen .bar, body.ctxopen .backdrop { display: none; }
   overflow-wrap: anywhere;
 }
 .dialogtext b { font-weight: normal; }
+/* a page's own message (alert, confirm, prompt): its line breaks kept */
+.dialogtext.pagemsg { white-space: pre-wrap; max-height: 50vh; overflow-y: auto; }
+/* prompt()'s field: Silica's TextField, a line under the text */
+.dlgfield {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--margin));
+  margin: 0 var(--margin) var(--pad-l);
+  padding: var(--pad-s) 0;
+  border: 0;
+  border-bottom: 1px solid var(--hl);
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  outline: none;
+}
 .dialognote { padding: 0 var(--margin); color: var(--hl); font-size: var(--fs-s); line-height: 1.3; }
 
 /* ---- text selected in the page (preload/page.js copies it): Sailfish

@@ -8,11 +8,15 @@
 # releases like this, and can refuse a package this workflow didn't sign.
 # An annotated tag's message becomes the release notes:
 #   git tag -a v0.2.0 -m 'What is new'
+# electron-release.yml tags a merged Electron update and starts this on the
+# tag (workflow_dispatch: its token's tag push starts nothing); run by hand
+# it too must be on a tag (Use workflow from: the tag).
 name: release
 
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,6 +37,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::run on a version tag, not $GITHUB_REF"
+            exit 1
+          fi
           V=$(python3 -I -c 'import json; print(json.load(open("app/package.json"))["version"])')
           if [ "$GITHUB_REF_NAME" != "v$V" ]; then
             echo "::error::app/package.json has version $V, but the tag is $GITHUB_REF_NAME"

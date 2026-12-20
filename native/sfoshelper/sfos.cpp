@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
 
 namespace sfos {
 namespace {
@@ -72,6 +73,61 @@ class Cover : public QDBusVirtualObject {
   }
 };
 Cover g_cover;
+
+// Links from other apps while Myoni runs: lipstick only raises a running
+// app's window for its entry's Exec line, so the entry names this method
+// instead (X-Maemo-Service/-Object-Path/-Method, packaging/
+// harbour-myoni.desktop), which contentaction calls with the addresses; on
+// the name org.myoni.browser (xfer.cpp claims it; D-Bus starts Myoni for it
+// when nobody has it: org.myoni.browser.service). Anyone on the bus may ask,
+// as anyone may run the entry: http(s) only, one address, checked again in
+// Myoni (main/index.js openLink).
+const QString kOpenPath = QStringLiteral("/browser");
+class Opener : public QDBusVirtualObject {
+ public:
+  QString introspect(const QString&) const override {
+    return QStringLiteral(
+        "<interface name=\"org.myoni.browser\">"
+        "<method name=\"openUrl\"><arg name=\"urls\" type=\"as\" direction=\"in\"/></method>"
+        "</interface>");
+  }
+  bool handleMessage(const QDBusMessage& m, const QDBusConnection& bus) override {
+    if (m.type() != QDBusMessage::MethodCallMessage || m.member() != QLatin1String("openUrl"))
+      return false;
+    QStringList urls;
+    for (const QVariant& a : m.arguments()) {
+      if (a.canConvert<QStringList>())
+        urls << a.toStringList();
+      else if (a.canConvert<QString>())
+        urls << a.toString();
+    }
+    QString url;
+    for (const QString& u : urls) {
+      if (u.size() <= 8192 && (u.startsWith(QLatin1String("http://"), Qt::CaseInsensitive) ||
+                               u.startsWith(QLatin1String("https://"), Qt::CaseInsensitive))) {
+        url = u;
+        break;
+      }
+    }
+    // no address at all (a launch through the name): Myoni comes up
+    if (url.isEmpty() && urls.isEmpty()) {
+      bus.send(m.createReply());
+      if (g_put)
+        g_put(QJsonObject{{"ev", "open"}, {"url", QString()}});
+      return true;
+    }
+    if (url.isEmpty()) {
+      bus.send(m.createErrorReply(QDBusError::InvalidArgs, QStringLiteral("an http(s) address")));
+      return true;
+    }
+    bus.send(m.createReply());
+    fprintf(stderr, "[open] a link from another app\n");
+    if (g_put)
+      g_put(QJsonObject{{"ev", "open"}, {"url", url}});
+    return true;
+  }
+};
+Opener g_opener;
 
 // Chromium's MPRIS name: org.mpris.MediaPlayer2.chromium.instance<n>,
 // owned by Myoni's browser process (our parent).
@@ -211,6 +267,10 @@ void start(Put put) {
   g_service = QString("org.sailfishos.coveraction.org.myoni.pid%1.id1").arg(pid);
   g_path = "/" + QString(g_service).replace('.', '/');
   QDBusConnection bus = QDBusConnection::sessionBus();
+  // Myoni itself only (web apps have MYONI_APP): links open in the browser
+  const char* app = getenv("MYONI_APP");
+  if (!(app && *app) && !bus.registerVirtualObject(kOpenPath, &g_opener))
+    fprintf(stderr, "[open] could not register %s\n", qPrintable(kOpenPath));
   if (bus.registerVirtualObject(g_path, &g_cover) && bus.registerService(g_service)) {
     g_put(QJsonObject{{"ev", "cover-service"}, {"service", g_service}});
   } else {

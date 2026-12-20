@@ -75,6 +75,11 @@
  * passed), which Chromium reports with the vsync flag, so viz's frame clock
  * follows lipstick's cadence instead of free-running.
  *
+ * Black lift (EGLSHIM_LIFT=<level>, or the number in the file
+ * EGLSHIM_LIFT_FILE names, re-read every 2 s): before each swap every colour
+ * channel is raised to at least level/255, so the panel's pixels never sit
+ * fully off (see the "black lift" section).
+ *
  * No hybris library imports libEGL symbols by name (checked on the phone's
  * copies), so hybris-internal exports (ws_*, hybris_egl_*) are not re-exported.
  * Log lines start with "[eglshim]". EGLSHIM_REAL overrides the real path.
@@ -624,7 +629,278 @@ static void count_swap(EGLSurface s, double start, double gpu_done, double end,
   }
 }
 
+/* ------------------------------------------------------------ black lift */
+/* The panel's pixels light slowly from fully off (#000): white text moving on
+ * black lands on off pixels every frame, so it looks dimmer and purple (green
+ * slowest) until it stops (2026-12-16, 240 fps video + smear.html; Sailfish
+ * Browser too). Raising every colour channel to at least <level>/255 keeps
+ * the pixels on. Just before each swap, one full-screen triangle with blend
+ * equation MAX and colour (k, k, k, 0): idempotent, so partial redraws (buffer
+ * age) stay right, and only pixels darker than k change; alpha untouched.
+ * Drawn in the swapping context, the frame's own render pass on a tiled GPU,
+ * with every piece of GL state it touches read first and put back, so ANGLE's
+ * state cache stays true. Level: EGLSHIM_LIFT=<0..32> at start, then the
+ * number in the file EGLSHIM_LIFT_FILE names (Myoni's setting), read on the
+ * first swap and every 2 s. Needs an OpenGL ES 3 context (gl_VertexID, MAX);
+ * otherwise off with a log line. */
+#define L_BLEND 0x0BE2
+#define L_SCISSOR_TEST 0x0C11
+#define L_DEPTH_TEST 0x0B71
+#define L_STENCIL_TEST 0x0B90
+#define L_CULL_FACE 0x0B44
+#define L_RASTERIZER_DISCARD 0x8C89
+#define L_SAMPLE_ALPHA_TO_COVERAGE 0x809E
+#define L_SAMPLE_COVERAGE 0x80A0
+#define L_CURRENT_PROGRAM 0x8B8D
+#define L_VERTEX_ARRAY_BINDING 0x85B5
+#define L_DRAW_FRAMEBUFFER_BINDING 0x8CA6
+#define L_DRAW_FRAMEBUFFER 0x8CA9
+#define L_VIEWPORT 0x0BA2
+#define L_COLOR_WRITEMASK 0x0C23
+#define L_BLEND_EQUATION_RGB 0x8009
+#define L_BLEND_EQUATION_ALPHA 0x883D
+#define L_MAX 0x8008
+#define L_TRIANGLES 0x0004
+#define L_VERTEX_SHADER 0x8B31
+#define L_FRAGMENT_SHADER 0x8B30
+#define L_COMPILE_STATUS 0x8B81
+#define L_LINK_STATUS 0x8B82
+#define L_VERSION 0x1F02
+
+static struct {
+  const unsigned char* (*GetString)(unsigned);
+  void (*GetIntegerv)(unsigned, int*);
+  void (*GetBooleanv)(unsigned, unsigned char*);
+  unsigned char (*IsEnabled)(unsigned);
+  void (*Enable)(unsigned);
+  void (*Disable)(unsigned);
+  void (*BlendEquationSeparate)(unsigned, unsigned);
+  void (*ColorMask)(unsigned char, unsigned char, unsigned char, unsigned char);
+  void (*Viewport)(int, int, int, int);
+  void (*BindFramebuffer)(unsigned, unsigned);
+  void (*UseProgram)(unsigned);
+  void (*BindVertexArray)(unsigned);
+  void (*GenVertexArrays)(int, unsigned*);
+  void (*DrawArrays)(unsigned, int, int);
+  unsigned (*CreateShader)(unsigned);
+  void (*ShaderSource)(unsigned, int, const char* const*, const int*);
+  void (*CompileShader)(unsigned);
+  void (*GetShaderiv)(unsigned, unsigned, int*);
+  unsigned (*CreateProgram)(void);
+  void (*AttachShader)(unsigned, unsigned);
+  void (*LinkProgram)(unsigned);
+  void (*GetProgramiv)(unsigned, unsigned, int*);
+  void (*DeleteShader)(unsigned);
+  int (*GetUniformLocation)(unsigned, const char*);
+  void (*Uniform1f)(int, float);
+} gl;
+static int gl_state;      /* 0 not loaded, 1 loaded, -1 missing pieces */
+static int lift_level;    /* 0 = off */
+static char* lift_file;
+static double lift_next;  /* next time to read lift_file */
+/* per native context: the program and vertex array made in it */
+#define NLIFT 4
+static struct { EGLContext ctx; unsigned prog, vao; int loc, bad; } lifts[NLIFT];
+
+static int lift_load_gl(void) {
+  if (gl_state)
+    return gl_state > 0;
+  gl_state = -1;
+  if (!real_GetProcAddress)
+    return 0;
+#define GL(f)                                                        \
+  if (!(*(void**)&gl.f = (void*)real_GetProcAddress("gl" #f))) {     \
+    LOG("black lift: gl" #f " missing, off");                        \
+    return 0;                                                        \
+  }
+  GL(GetString) GL(GetIntegerv) GL(GetBooleanv) GL(IsEnabled) GL(Enable)
+  GL(Disable) GL(BlendEquationSeparate) GL(ColorMask) GL(Viewport)
+  GL(BindFramebuffer) GL(UseProgram) GL(BindVertexArray) GL(GenVertexArrays)
+  GL(DrawArrays) GL(CreateShader) GL(ShaderSource) GL(CompileShader)
+  GL(GetShaderiv) GL(CreateProgram) GL(AttachShader) GL(LinkProgram)
+  GL(GetProgramiv) GL(DeleteShader) GL(GetUniformLocation) GL(Uniform1f)
+#undef GL
+  gl_state = 1;
+  return 1;
+}
+
+static unsigned lift_shader(unsigned type, const char* src) {
+  unsigned sh = gl.CreateShader(type);
+  int ok = 0;
+  gl.ShaderSource(sh, 1, &src, NULL);
+  gl.CompileShader(sh);
+  gl.GetShaderiv(sh, L_COMPILE_STATUS, &ok);
+  if (!ok) {
+    gl.DeleteShader(sh);
+    return 0;
+  }
+  return sh;
+}
+
+/* The program and vertex array for the current context (made on first use;
+ * the current program and vertex array binding are put back by the caller). */
+static int lift_objects(EGLContext ctx) {
+  int i, free_i = -1;
+  for (i = 0; i < NLIFT; i++) {
+    if (lifts[i].ctx == ctx)
+      return lifts[i].bad ? -1 : i;
+    if (!lifts[i].ctx && free_i < 0)
+      free_i = i;
+  }
+  if (free_i < 0)
+    return -1;  /* more contexts than expected: leave the rest alone */
+  i = free_i;
+  lifts[i].ctx = ctx;
+  lifts[i].bad = 1;
+  const char* ver = (const char*)gl.GetString(L_VERSION);
+  if (!ver || strncmp(ver, "OpenGL ES ", 10) || ver[10] < '3') {
+    LOG("black lift: context %p is %s, needs OpenGL ES 3: off there", ctx,
+        ver ? ver : "unknown");
+    return -1;
+  }
+  static const char* vs =
+      "#version 300 es\n"
+      "void main() {\n"
+      "  gl_Position = vec4(float((gl_VertexID & 1) << 2) - 1.0,\n"
+      "                     float((gl_VertexID & 2) << 1) - 1.0, 0.0, 1.0);\n"
+      "}\n";
+  static const char* fs =
+      "#version 300 es\n"
+      "precision mediump float;\n"
+      "uniform float k;\n"
+      "out vec4 c;\n"
+      "void main() { c = vec4(k, k, k, 0.0); }\n";
+  unsigned v = lift_shader(L_VERTEX_SHADER, vs);
+  unsigned f = v ? lift_shader(L_FRAGMENT_SHADER, fs) : 0;
+  if (!v || !f) {
+    LOG("black lift: shader did not compile: off");
+    if (v)
+      gl.DeleteShader(v);
+    return -1;
+  }
+  unsigned p = gl.CreateProgram();
+  int ok = 0;
+  gl.AttachShader(p, v);
+  gl.AttachShader(p, f);
+  gl.LinkProgram(p);
+  gl.GetProgramiv(p, L_LINK_STATUS, &ok);
+  gl.DeleteShader(v);  /* flagged; freed with the program */
+  gl.DeleteShader(f);
+  if (!ok) {
+    LOG("black lift: program did not link: off");
+    return -1;
+  }
+  lifts[i].prog = p;
+  lifts[i].loc = gl.GetUniformLocation(p, "k");
+  gl.GenVertexArrays(1, &lifts[i].vao);
+  lifts[i].bad = 0;
+  LOG("black lift: ready in context %p (%s)", ctx, ver);
+  return i;
+}
+
+static void lift_read_level(void) {
+  double t = now_ms();
+  if (t < lift_next)
+    return;
+  lift_next = t + 2000;
+  static int env_done;
+  if (!env_done) {  /* Myoni sets these from its main script, before any swap */
+    env_done = 1;
+    const char* e = getenv("EGLSHIM_LIFT");
+    if (e && *e)
+      lift_level = atoi(e);
+    e = getenv("EGLSHIM_LIFT_FILE");
+    if (e && *e)
+      lift_file = strdup(e);
+  }
+  if (lift_file) {
+    char b[16];
+    int fd = open(lift_file, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+      ssize_t n = read(fd, b, sizeof b - 1);
+      close(fd);
+      if (n > 0) {
+        b[n] = 0;
+        lift_level = atoi(b);
+      }
+    }
+  }
+  if (lift_level < 0)
+    lift_level = 0;
+  if (lift_level > 32)
+    lift_level = 32;
+  static int shown = -1;
+  if (lift_level != shown) {
+    shown = lift_level;
+    LOG("black lift: level %d/255%s", lift_level, lift_level ? "" : " (off)");
+  }
+}
+
+static void lift(EGLDisplay dpy, EGLSurface s) {
+  lift_read_level();
+  if (!lift_level || !lift_load_gl())
+    return;
+  EGLContext ctx = ((EGLContext(*)(void))fwd_eglGetCurrentContext)();
+  EGLSurface draw = ((EGLSurface(*)(EGLint))fwd_eglGetCurrentSurface)(EGL_DRAW);
+  if (ctx == EGL_NO_CONTEXT || draw != s)
+    return;
+  EGLint w = 0, h = 0;
+  typedef EGLBoolean (*QuerySurfaceFn)(EGLDisplay, EGLSurface, EGLint, EGLint*);
+  ((QuerySurfaceFn)fwd_eglQuerySurface)(dpy, s, EGL_WIDTH, &w);
+  ((QuerySurfaceFn)fwd_eglQuerySurface)(dpy, s, EGL_HEIGHT, &h);
+  if (w <= 0 || h <= 0)
+    return;
+
+  int prog = 0, vao = 0, fbo = 0, vp[4], eq_rgb = 0, eq_a = 0;
+  unsigned char mask[4];
+  gl.GetIntegerv(L_CURRENT_PROGRAM, &prog);
+  gl.GetIntegerv(L_VERTEX_ARRAY_BINDING, &vao);
+  int i = lift_objects(ctx);  /* first time: compiles and links, binds nothing */
+  if (i < 0)
+    return;
+  gl.GetIntegerv(L_DRAW_FRAMEBUFFER_BINDING, &fbo);
+  gl.GetIntegerv(L_VIEWPORT, vp);
+  gl.GetIntegerv(L_BLEND_EQUATION_RGB, &eq_rgb);
+  gl.GetIntegerv(L_BLEND_EQUATION_ALPHA, &eq_a);
+  gl.GetBooleanv(L_COLOR_WRITEMASK, mask);
+  static const unsigned caps_off[] = {
+      L_SCISSOR_TEST, L_DEPTH_TEST, L_STENCIL_TEST, L_CULL_FACE,
+      L_RASTERIZER_DISCARD, L_SAMPLE_ALPHA_TO_COVERAGE, L_SAMPLE_COVERAGE};
+  enum { NCAPS = sizeof caps_off / sizeof caps_off[0] };
+  unsigned char was_on[NCAPS];
+  unsigned char blend_on = gl.IsEnabled(L_BLEND);
+  for (int c = 0; c < NCAPS; c++)
+    if ((was_on[c] = gl.IsEnabled(caps_off[c])))
+      gl.Disable(caps_off[c]);
+
+  if (fbo)
+    gl.BindFramebuffer(L_DRAW_FRAMEBUFFER, 0);
+  gl.Viewport(0, 0, w, h);
+  gl.ColorMask(1, 1, 1, 0);
+  if (!blend_on)
+    gl.Enable(L_BLEND);
+  gl.BlendEquationSeparate(L_MAX, L_MAX);
+  gl.UseProgram(lifts[i].prog);
+  gl.Uniform1f(lifts[i].loc, lift_level / 255.0f);
+  gl.BindVertexArray(lifts[i].vao);
+  gl.DrawArrays(L_TRIANGLES, 0, 3);
+
+  gl.BindVertexArray((unsigned)vao);
+  gl.UseProgram((unsigned)prog);
+  gl.BlendEquationSeparate((unsigned)eq_rgb, (unsigned)eq_a);
+  if (!blend_on)
+    gl.Disable(L_BLEND);
+  gl.ColorMask(mask[0], mask[1], mask[2], mask[3]);
+  gl.Viewport(vp[0], vp[1], vp[2], vp[3]);
+  if (fbo)
+    gl.BindFramebuffer(L_DRAW_FRAMEBUFFER, (unsigned)fbo);
+  for (int c = 0; c < NCAPS; c++)
+    if (was_on[c])
+      gl.Enable(caps_off[c]);
+}
+
 EGLAPI EGLBoolean EGLAPIENTRY eglSwapBuffers(EGLDisplay dpy, EGLSurface s) {
+  lift(dpy, s);
   EGLSyncKHR fence = real_SwapBuffers ? fence_begin(dpy) : EGL_NO_SYNC_KHR;
   double r0 = 0, q0 = 0;
   int sok = thread_sched(&r0, &q0);
@@ -639,6 +915,7 @@ EGLAPI EGLBoolean EGLAPIENTRY eglSwapBuffers(EGLDisplay dpy, EGLSurface s) {
 
 static EGLBoolean swapDamageKHR(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
+  lift(dpy, s);
   EGLSyncKHR fence = fence_begin(dpy);
   double r0 = 0, q0 = 0;
   int sok = thread_sched(&r0, &q0);
@@ -652,6 +929,7 @@ static EGLBoolean swapDamageKHR(EGLDisplay dpy, EGLSurface s,
 
 static EGLBoolean swapDamageEXT(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
+  lift(dpy, s);
   EGLSyncKHR fence = fence_begin(dpy);
   double r0 = 0, q0 = 0;
   int sok = thread_sched(&r0, &q0);

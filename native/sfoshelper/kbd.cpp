@@ -180,8 +180,8 @@ class Client : public QDBusVirtualObject {
     if (!contextActive_) {
       send("activateContext");
       contextActive_ = true;
-    } else if (changed) {
-      resetKeyboard();  // the previous field lost focus
+    } else if (changed || f.reset) {
+      resetKeyboard();  // the previous field lost focus, or the word is over
     }
     send("updateWidgetInformation",
          QVariantList() << QVariant(state(f)) << QVariant(changed));
@@ -240,8 +240,10 @@ class Client : public QDBusVirtualObject {
       if (forField)
         sink_.commit(a[0].toString().toStdString(), a[1].toInt(), a[2].toInt());
     } else if (name == "updatePreedit" && !a.isEmpty()) {
+      // updatePreedit(text, formatting, replaceStart, replaceLength, cursor)
       if (forField)
-        sink_.preedit(a[0].toString().toStdString());
+        sink_.preedit(a[0].toString().toStdString(), a.size() >= 4 ? a[2].toInt() : 0,
+                      a.size() >= 4 ? a[3].toInt() : 0);
     } else if (name == "keyEvent" && a.size() >= 7) {
       if (a[6].toUInt() != kEventRequestSignalOnly &&
           (a[0].toInt() == QEvent::KeyPress || a[0].toInt() == QEvent::KeyRelease))
@@ -326,7 +328,7 @@ class Client : public QDBusVirtualObject {
       hints |= Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText;
     if (k == "textarea" || k == "editable")
       hints |= Qt::ImhMultiLine;
-    if (!prediction_)
+    if (f.predict == 0 || (f.predict < 0 && !prediction_))
       hints |= Qt::ImhNoPredictiveText;
 
     QVariantMap s;

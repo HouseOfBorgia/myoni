@@ -59,8 +59,9 @@ function closeMenu() {
 }
 
 // A ContextMenu under `anchor`: items [{ text, go, current }]. Tapping the
-// same one again closes it.
-function showMenu(anchor, items) {
+// same one again closes it. `after`: where it goes, if not right after the
+// anchor (the speed dial: after the anchor's row of tiles).
+function showMenu(anchor, items, after = anchor) {
   const again = openMenu && openMenu.row === anchor;
   closeMenu();
   if (again || !items || !items.length)
@@ -76,7 +77,7 @@ function showMenu(anchor, items) {
     m.append(b);
   }
   anchor.classList.add('menuopen');
-  anchor.after(m);
+  after.after(m);
   openMenu = { row: anchor, menu: m };
   requestAnimationFrame(() => m.scrollIntoView({ block: 'nearest' }));
 }
@@ -350,6 +351,10 @@ function fillPanel() {
         s.floatBar, (v) => set('floatBar', v)));
       body.append(textSwitch('Blur behind the toolbar', 'The page under the floating toolbar blurred, as Sailfish OS\'s panels; uses more power while scrolling',
         s.barBlur, (v) => set('barBlur', v)));
+      body.append(textSwitch('Word prediction', 'The keyboard suggests words in text fields; never in password, address, email or number fields',
+        s.kbdPredict, (v) => set('kbdPredict', v)));
+      body.append(textSwitch('Video turn button', 'In fullscreen, a button that turns the video sideways while the phone stays upright',
+        s.turnButton, (v) => set('turnButton', v)));
       body.append(comboBox('Tabs button', [
         { value: 'right', text: 'On the right' },
         { value: 'left', text: 'On the left' },
@@ -361,6 +366,21 @@ function fillPanel() {
       ], s.pageColors, (v) => set('pageColors', v), 'Sites with a dark look of their own use it'));
       body.append(textSwitch('Darken all pages', 'Also pages with no dark look (Chromium\'s automatic dark mode); after a restart',
         s.darkenAll, (v) => set('darkenAll', v)));
+      body.append(textSwitch('Black/white OLED fix', 'Black lifted a touch, so white text on black stays bright and white while scrolling (this screen lights fully black pixels slowly)',
+        s.oledFix, (v) => set('oledFix', v)));
+      // translation on the phone (main/translate.js)
+      body.append(section('Translation'));
+      body.append(comboBox('Translate into', [{ value: '', text: `Automatic (${s.translateAuto})` }]
+        .concat(s.languages.map((x) => ({ value: x.code, text: x.name }))), s.translateTo, (v) => set('translateTo', v),
+      'Pages are translated on the phone, with Mozilla\'s language models (Firefox\'s); nothing you read is sent anywhere. In the menu, Translate page lights up on pages in other languages'));
+      const u = s.trUsage;
+      const modelsRow = row({ title: 'Downloaded language models',
+        sub: u.pairs ? `${u.pairs} (${size(u.bytes)}); a model is downloaded again when needed` : 'None yet: each is downloaded the first time it is needed (about 20 MB)',
+        menu: u.pairs ? [{ text: 'Delete', go: () => remorseItem(modelsRow, 'Deleting', () => {
+          api.send('do', { a: 'trClear' });
+          setTimeout(fillPanel, 300);
+        }) }] : null });
+      body.append(modelsRow);
       const engines = s.engines.map((x) => ({ value: x.url, text: x.name }));
       if (!engines.some((x) => x.value === s.search))
         engines.unshift({ value: s.search, text: s.searchName || 'Custom' });
@@ -377,6 +397,23 @@ function fillPanel() {
           }) }] });
         body.append(r);
       }
+      // measuring before changing anything for speed (main/perf.js): the
+      // log, and the switches whose phone A/B decides their default
+      body.append(section('Performance'));
+      body.append(textSwitch('Performance log', 'Every 2 seconds while pages work, what took the time (processes, threads, CPU clocks, frames) goes into Myoni\'s log. Costs a little itself; for pages loaded from now on',
+        s.perfLog, (v) => set('perfLog', v)));
+      body.append(comboBox('Videos start', [
+        { value: 'auto', text: 'As the page wants' },
+        { value: 'tap', text: 'After a tap' },
+      ], s.autoplay, (v) => set('autoplay', v),
+      'After a tap: videos stay still until you start one, muted ones too (video calls aren\'t held). For pages loaded from now on'));
+      const traceRow = row({ title: s.tracing ? 'Recording a trace' : 'Record a trace',
+        sub: s.perfLog ? 'Chromium\'s own events for 20 seconds, saved beside the log: start it, go back to the page and use it'
+          : 'With the performance log on',
+        onTap: s.perfLog && !s.tracing ? () => { api.send('do', { a: 'trace' }); setTimeout(fillPanel, 300); } : null });
+      if (!s.perfLog)
+        traceRow.classList.add('dis');
+      body.append(traceRow);
       body.append(section('Data'));
       body.append(row({ title: 'Clear history', sub: 'Addresses you have visited',
         onTap: () => remorsePopup('Clearing history', () => api.send('do', { a: 'clear', what: 'history' })) }));
@@ -638,11 +675,48 @@ api.on('choose-gone', (id) => {
 const PERM_TITLE = { location: 'Location', camera: 'Camera', microphone: 'Microphone', cammic: 'Camera and microphone',
                      notifications: 'Notifications' };
 let promptRemember = true;
+let dialogStop = false;     // a page's dialog: "Block more dialogs from this page"
+let dialogField = null;     // its prompt() field
+
+// A page's alert(), confirm() or prompt() (main/index.js page:dialog) in
+// the same Silica Dialog: the site's name as the title, its message, OK
+// (and Cancel for confirm and prompt) in the header, prompt()'s text field.
+function showDialog(q) {
+  dialogStop = false;
+  dialogField = null;
+  $('prompttitle').textContent = q.host || 'This page';
+  const t = $('prompttext');
+  t.textContent = String(q.message || '');
+  t.classList.add('pagemsg');
+  $('promptyes').textContent = q.yes || 'OK';
+  $('promptno').textContent = q.no || 'Cancel';
+  $('promptno').style.visibility = q.type === 'alert' ? 'hidden' : '';
+  const extra = $('promptextra');
+  extra.textContent = '';
+  if (q.type === 'prompt') {
+    dialogField = document.createElement('input');
+    dialogField.className = 'dlgfield';
+    dialogField.value = String(q.def || '');
+    dialogField.addEventListener('keydown', (e) => { if (e.key === 'Enter') answer(true); });
+    extra.append(dialogField);
+  }
+  if (q.stop)
+    extra.append(textSwitch('Block more dialogs from this page', '', false, (v) => { dialogStop = v; }));
+  setMode('prompt');
+  if (dialogField)
+    dialogField.focus();
+}
 
 function showPrompt() {
   const q = prompts[0];
   if (!q || (mode !== 'bar' && mode !== 'prompt'))
     return;
+  if (q.kind === 'dialog')
+    return showDialog(q);
+  $('prompttext').classList.remove('pagemsg');
+  $('promptyes').textContent = 'Allow';
+  $('promptno').textContent = 'Deny';
+  $('promptno').style.visibility = '';
   promptRemember = true;
   $('prompttitle').textContent = PERM_TITLE[q.perm] || '';
   const t = $('prompttext');
@@ -661,7 +735,9 @@ function showPrompt() {
 
 function answer(allow) {
   const q = prompts.shift();
-  if (q)
+  if (q && q.kind === 'dialog')
+    api.send('do', { a: 'dialog', id: q.id, ok: allow, text: dialogField ? dialogField.value : '', stop: dialogStop });
+  else if (q)
     api.send('do', { a: 'perm', id: q.id, allow, remember: q.priv ? true : promptRemember });
   setMode('bar');
   showPrompt();

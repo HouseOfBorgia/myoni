@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
+# electron-release -- merging electron-watch.yml's pull request (a branch
+# electron-<version> it opened: Electron's security release, Myoni's patch
+# version raised) releases it: the merge commit is tagged v<Myoni's version>,
+# an annotated tag whose message is the release notes, and release.yml runs
+# on the tag (checks, build, attestation, the GitHub release Harpoon finds).
+# Only for that pull request: opened by github-actions[bot] from this
+# repository, merged into main, and changing nothing but tools/deps.json,
+# app/package.json and app/package-lock.json (anything else: tag it by hand,
+# as any release). A tag that is there already is left as it is.
+# (A tag pushed with the workflow's token starts no workflow, so release.yml
+# is started here, on the tag, as electron-watch.yml starts ci.yml.)
+name: electron-release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write   # the tag
+  actions: write    # starting release.yml on it
+
+concurrency:
+  group: electron-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: >-
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'electron-') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      - name: Tag the merge and release it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -eu
+          R="repos/$GITHUB_REPOSITORY"
+          # what the pull request changed: electron-watch.yml's three files only
+          other=$(gh api --paginate "$R/pulls/$PR/files" --jq '.[].filename' \
+                    | grep -vxE 'tools/deps\.json|app/package\.json|app/package-lock\.json' || true)
+          if [ -n "$other" ]; then
+            echo "::error::pull request #$PR changes more than Electron's version: $(printf '%s' "$other" | tr '\n' ' '). Not released; tag it by hand."
+            exit 1
+          fi
+          V=$(python3 -I -c 'import json; print(json.load(open("app/package.json"))["version"])')
+          EV=$(python3 -I -c 'import json; print(json.load(open("tools/deps.json"))["electron"]["version"])')
+          case "$V" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::app/package.json's version '$V' is not x.y.z"; exit 1 ;;
+          esac
+          T="v$V"
+          if gh api "$R/git/ref/tags/$T" > /dev/null 2>&1; then
+            echo "$T is there already: not tagged again" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # the merge must still be on main (not reverted by a force push)
+          status=$(gh api "$R/compare/main...$SHA" --jq .status)
+          case "$status" in
+            identical|behind) ;;
+            *) echo "::error::the merge $SHA is not on main ($status)"; exit 1 ;;
+          esac
+          msg="Electron $EV: Chromium's security fixes, backported by Electron to the major version Myoni uses. Nothing else changes.
+
+          Released when pull request #$PR ($BRANCH) was merged."
+          obj=$(gh api "$R/git/tags" -f tag="$T" -f message="$msg" -f object="$SHA" -f type=commit --jq .sha)
+          gh api "$R/git/refs" -f ref="refs/tags/$T" -f sha="$obj" > /dev/null
+          echo "tagged $T at $SHA (Electron $EV)" >> "$GITHUB_STEP_SUMMARY"
+          gh workflow run release.yml --ref "$T"
+          echo "release.yml started on $T" >> "$GITHUB_STEP_SUMMARY"

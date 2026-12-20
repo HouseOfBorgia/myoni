@@ -28,6 +28,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { log, displayHost } = require('./util');
+const { fetchSafe } = require('./safefetch');
 
 const ICON_PX = 256;
 const SCHEME = 'x-myoni-app';             // M4.3's, still understood
@@ -48,6 +49,13 @@ function execArg(s) {
   return '"' + String(s).replace(/[\\"`$]/g, (c) => '\\' + c).replace(/%/g, '%%') + '"';
 }
 
+// The address for Exec with " ` $ \ percent-encoded (the same address to a
+// server): the spec escapes them twice over (key-file string, then Exec
+// quoting), which parsers read differently (GLib refuses a lone \$).
+function execSafe(url) {
+  return String(url).replace(/["`$\\]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
 // Desktop-entry strings stay on one line.
 function oneLine(s) {
   return String(s).replace(/[\r\n\t]+/g, ' ').replace(/\\/g, '\\\\').trim();
@@ -63,7 +71,10 @@ function withoutDefault(s, mime, id) {
 // A web app's App Grid entry (see the top). Name and host as they go in
 // the file (oneLine'd); the address is a URL Chromium gave (one line, no
 // backslashes), so the same in X-Myoni-WebApp and, quoted, in Exec.
-function appEntry({ name, host, icon, url, key, launcher }) {
+function appEntry({ name, host, icon, url: raw, key, launcher }) {
+  // and should one ever hold a control character or a space: encoded, so
+  // the entry's lines stay its own
+  const url = String(raw).replace(/[\x00-\x20\x7f]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0').toUpperCase());
   return [
     '[Desktop Entry]',
     'Type=Link',
@@ -71,7 +82,7 @@ function appEntry({ name, host, icon, url, key, launcher }) {
     `Comment=${host} in Myoni`,
     `Icon=${icon}`,
     `URL=https://${APP_HOST}/${key}`,
-    `Exec=/bin/sh ${execArg(launcher)} ${execArg(url)} myoni-app-${key}`,
+    `Exec=/bin/sh ${execArg(launcher)} ${execArg(execSafe(url))} myoni-app-${key}`,
     'X-Nemo-Application-Type=no-invoker',
     `X-Myoni-WebApp=${url}`,
     '',
@@ -264,16 +275,12 @@ class WebApps {
 
   async fetchData(t, url, wantJson) {
     try {
-      const r = await Promise.race([
-        t.wc.session.fetch(url, { credentials: 'omit' }),
-        new Promise((res, rej) => setTimeout(() => rej(new Error('timeout')), 5000)),
-      ]);
-      if (!r.ok)
+      // public addresses only, at most ICON_MAX read (main/safefetch.js)
+      const r = await fetchSafe(t.wc.session, url, { max: ICON_MAX, timeout: 5000 });
+      if (!r)
         return null;
-      const type = String(r.headers.get('content-type') || '').split(';')[0].trim();
-      const b = Buffer.from(await r.arrayBuffer());
-      if (b.length > ICON_MAX)
-        return null;
+      const type = r.type;
+      const b = r.buf;
       if (wantJson)
         return JSON.parse(b.toString('utf8'));
       const t2 = /^image\//.test(type) ? type : /\.svg(\?|$)/i.test(url) ? 'image/svg+xml' : /\.ico(\?|$)/i.test(url) ? 'image/x-icon' : 'image/png';
@@ -312,7 +319,8 @@ class WebApps {
     for (const i of icons) {
       if (!/^https?:|^data:image\//.test(i.src))
         continue;
-      img = i.src.startsWith('data:') ? i.src : await this.fetchData(t, i.src, false);
+      // a data: icon within ICON_MAX too (base64: 4 characters for 3 bytes)
+      img = i.src.startsWith('data:') ? (i.src.length <= ICON_MAX / 3 * 4 + 200 ? i.src : null) : await this.fetchData(t, i.src, false);
       if (img)
         break;
     }

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     SPDX-FileCopyrightText: 2026 The Myoni authors -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, minimum-scale=1, maximum-scale=6">
+<meta name="referrer" content="no-referrer">
+<title>PDF</title>
+<link rel="stylesheet" href="pdf.css">
+</head>
+<body>
+<div id="bar" class="load"><div id="fill"></div></div>
+<main id="pages"></main>
+<div id="msg" hidden><p id="msgtext"></p><button id="save" type="button">Download PDF</button></div>
+<div id="count" aria-live="polite"></div>
+<script type="module" src="pdf-view.js"></script>
+</body>
+</html>

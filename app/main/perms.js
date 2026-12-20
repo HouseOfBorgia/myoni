@@ -80,11 +80,26 @@ class Perms {
       return a.includes(false) ? false : a.every((x) => x === true) ? true : null;
     }
     const k = origin + ' ' + perm;
-    if (priv && this.memory.has(k))
-      return this.memory.get(k);
-    if (this.session.has(k))
-      return this.session.get(k);
-    return this.store.perm(origin, perm);
+    const normal = this.session.has(k) ? this.session.get(k) : this.store.perm(origin, perm);
+    if (priv) {
+      if (this.memory.has(k))
+        return this.memory.get(k);
+      // a private tab keeps the normal tabs' blocks, never their allows
+      // (a site there is asked again, and the answer stays private)
+      return normal === false ? false : null;
+    }
+    return normal;
+  }
+
+  // Settings: "Clear cookies and site data": the answers kept for this run
+  // go with it (the remembered ones stay: Settings lists those).
+  clearSession() {
+    this.session.clear();
+  }
+
+  // The last private tab closed: its answers go with its data.
+  clearPrivate() {
+    this.memory.clear();
   }
 
   request(wc, perm, cb, d, priv) {
@@ -133,11 +148,12 @@ class Perms {
     const q = this.pending.splice(i, 1)[0];
     clearTimeout(q.timer);
     for (const p of PARTS[q.perm] || [q.perm]) {
-      if (remember) {
-        if (q.priv)
+      if (q.priv) {
+        // private: in memory only, until the last private tab closes
+        if (remember || !why)
           this.memory.set(q.origin + ' ' + p, !!allow);
-        else
-          this.store.setPerm(q.origin, p, !!allow);
+      } else if (remember) {
+        this.store.setPerm(q.origin, p, !!allow);
       } else if (!why) {
         // "Remember for this site" off: this answer until Myoni closes (pages
         // that ask again and again aren't asked each time)

@@ -55,6 +55,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -248,9 +249,14 @@ static void write_file(const char* name, const char* text) {
   char p[320], t[330];
   snprintf(p, sizeof p, "%s/%s", g_dir, name);
   snprintf(t, sizeof t, "%s.tmp", p);
-  FILE* f = fopen(t, "w");
-  if (!f)
+  unlink(t); /* never through a link left in its place */
+  int fd = open(t, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+  FILE* f = fd >= 0 ? fdopen(fd, "w") : NULL;
+  if (!f) {
+    if (fd >= 0)
+      close(fd);
     return;
+  }
   fputs(text, f);
   fclose(f);
   rename(t, p);
@@ -258,11 +264,11 @@ static void write_file(const char* name, const char* text) {
 static char* read_file(const char* name, size_t* len) {
   char p[320];
   snprintf(p, sizeof p, "%s/%s", g_dir, name);
-  int fd = open(p, O_RDONLY | O_CLOEXEC);
+  int fd = open(p, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
   if (fd < 0)
     return NULL;
   struct stat st;
-  if (fstat(fd, &st) || st.st_size > 64 * 1024 * 1024) {
+  if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size > 64 * 1024 * 1024) {
     close(fd);
     return NULL;
   }
@@ -397,14 +403,16 @@ static int memfd(size_t size) {
 /* Draws cover.bin (scaled to the asked size, nearest pixel, if it differs)
  * or a blank cover, attaches and commits. */
 static void draw(void) {
-  int w = C.w > 0 ? C.w : 300, h = C.h > 0 ? C.h : 480;
+  /* a cover is a few hundred pixels a side: sizes past COVER_MAX are refused */
+  enum { COVER_MAX = 4096 };
+  int w = C.w > 0 && C.w <= COVER_MAX ? C.w : 300, h = C.h > 0 && C.h <= COVER_MAX ? C.h : 480;
   size_t len = 0;
   unsigned char* src = (unsigned char*)read_file("cover.bin", &len);
   int sw = 0, sh = 0;
   if (src && len >= 12 && !memcmp(src, "MYCV", 4)) {
     memcpy(&sw, src + 4, 4);
     memcpy(&sh, src + 8, 4);
-    if (sw <= 0 || sh <= 0 || (size_t)sw * sh * 4 + 12 > len)
+    if (sw <= 0 || sh <= 0 || sw > COVER_MAX || sh > COVER_MAX || (size_t)sw * sh * 4 + 12 > len)
       sw = sh = 0;
   }
   if (C.w <= 0 && sw > 0)
@@ -424,9 +432,9 @@ static void draw(void) {
   if (sw > 0) {
     const uint32_t* s = (const uint32_t*)(src + 12);
     for (int y = 0; y < h; y++) {
-      const uint32_t* row = s + (size_t)(y * sh / h) * sw;
+      const uint32_t* row = s + ((size_t)y * sh / h) * sw;
       for (int x = 0; x < w; x++)
-        px[(size_t)y * w + x] = row[x * sw / w];
+        px[(size_t)y * w + x] = row[(size_t)x * sw / w];
     }
   } else {
     memset(px, 0, size); /* transparent: lipstick's cover background */
@@ -567,7 +575,26 @@ static int main_link(void* surface, struct wl_display* d) {
 
 /* An address to lipstick, in pieces as qtwayland sends it (remaining = 1
  * while more follow); the main process gives only ASCII (percent-encoded). */
+/* The schemes Myoni hands to other apps: app/main/lipstick.js OUTSIDE,
+ * kept in step. Anything else written here is not sent. */
+static int outside_scheme(const char* url) {
+  static const char* const ok[] = {
+    "mailto", "tel", "sms", "smsto", "mms", "geo", "maps", "sip", "callto", "xmpp", "matrix", "magnet",
+    "webcal", "market", "spotify", "tg", "whatsapp", "signal", "sgnl", "zoommtg", "msteams", NULL};
+  const char* c = strchr(url, ':');
+  if (!c || c == url || c - url > 16)
+    return 0;
+  for (int i = 0; ok[i]; i++)
+    if ((size_t)(c - url) == strlen(ok[i]) && !strncasecmp(url, ok[i], (size_t)(c - url)))
+      return 1;
+  return 0;
+}
+
 static void open_url(const char* url) {
+  if (!outside_scheme(url)) {
+    LOG("not a scheme for other apps: not sent\n");
+    return;
+  }
   if (!C.wm) {
     LOG("lipstick has no qt_windowmanager: cannot open %.60s\n", url);
     return;
@@ -679,7 +706,14 @@ static void* thread(void* arg) {
     LOG("Myoni's window not seen (libswapahead.so missing?): no cover\n");
     return NULL;
   }
+  /* the folder shared with the main process: a real folder of this user's,
+   * nobody else's to read or write (a link or anything else: no cover) */
   mkdir(g_dir, 0700);
+  struct stat ds;
+  if (lstat(g_dir, &ds) || !S_ISDIR(ds.st_mode) || ds.st_uid != getuid() || (ds.st_mode & 077)) {
+    LOG("%s is not a private folder of ours: no cover\n", g_dir);
+    return NULL;
+  }
   if (!cover_connect())
     return NULL;
   if (!main_link(s, md))

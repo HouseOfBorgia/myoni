@@ -620,8 +620,496 @@ doesn't expose it, so it would need our own Electron build later.
 - **Later:** hardware video decoding and camera, both tried without a rebuild first
   (below). NFC security keys (not needed yet).
 
+## Next release: 0.4.0 (operator 2026-12-16)
+
+Scope 2026-12-20 (operator): no 0.5.0; everything planned for it comes into 0.4.0, built in
+before any release ("we don't have to release 0.4.0"): the Silica caret (below, Keyboard in
+frames), the release flow (merging an Electron update PR publishes a release), Myoni's own
+PDF viewer on PDF.js (Silica-style controls; Chromium's own viewer isn't on in Myoni, a PDF
+was a download, so the fallback is Download PDF for Documents), and the
+performance steps: 8 measure on the phone first (yle.fi, Reddit, hs.fi: ad blocker on/off,
+autoplay off, CPU clocks, a trace of the busy thread), 9 CPU clocks with devel-su
+(measurement only; then uclamp from inside sailjail, or a separate root helper), 10 the
+ad-block request path (privacy.js hooks on the main thread: time them, fast paths, header
+hook for documents only), 11 video (autoplay after a tap by default, site exceptions;
+pause media in background tabs; optional h264ify-style), 12 background tabs really
+hidden, then tab sleeping (never audio, form input, pinned), 13 the browser process's
+~50 commits/s during a scroll, 14 Chromium switches A/B (raster threads, low-end mode,
+tiles, MSAA), 15 preconnect on a suggestion tap, DNS/HTTP cache, 16 later: mobile
+emulation instead of page zoom. Each performance change behind a setting, off until a
+phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
+
+- **Performance, step 8 (measuring)**: on PC 2026-12-20, not on the phone yet. Settings,
+  Performance: "Performance log" (off by default; main/perf.js), "Videos start" (as the
+  page wants / after a tap; step 11's first part, default unchanged), "Record a trace" (20 s
+  of Chromium's trace, gzipped beside the log: /proc/self/fd/1's folder). The log, every
+  2 s with work: [perf] cpu (Myoni's processes, % of one core, pages by site, frames as
+  frame:<site>, helpers util:<name>; busy processes' top threads from /proc/<pid>/task:
+  main, comp, tiles, viz, gpu, io, pool) and [perf] sys (cores' load by cluster, cpufreq
+  mean/highest, the browser main thread's 100 ms timer lag, the request hooks' main-thread
+  time: request/send/headers/cosmetic/scriptlets n/ms/max); the cpus once (max clock,
+  capacity, governor); pages: [nav] once (ttfb, dcl, load, lcp, requests, kB, long tasks;
+  main adds blocked= and adblock=), plus the MYONI_STATS lines ([raf], [loaf], [media],
+  [drag], [fling]) for pages loaded while it's on. Settings changes log their value
+  ("setting adblock changed to false"). tools/perfsum.mjs sums a log per site and setup.
+  Videos after a tap: a play event with no tap in the last 5 s (userActivation) pauses the
+  video, in the page and in every shadow root (attachShadow wrapped in the page's world:
+  Reddit's player); one started by a tap goes on; MediaStreams (calls) never held. Only
+  in pages loaded while the setting says so: the frame's start call (page:scriptlets, now
+  {scripts, autoplay}) tells it, so with the default the page's attachShadow stays
+  native. PC: perf.mjs 17/17 (lines, labels, hooks, nav, held muted + shadow video, call
+  not held, tap plays on, trace 2.1 MB, off stops), scriptlets still run (sl.mjs),
+  m1test 90/90, hostile, caret/keyboard/PDF probes.
+  Phone run (operator): log on; yle.fi, reddit.com, hs.fi each loaded, scrolled ~20 s
+  with flings; again with the ad blocker off; again with videos after a tap; one trace
+  on Reddit while scrolling. Then perfsum, and the trace for steps 13/14.
+- **Release flow**: written 2026-12-20, not run on GitHub yet. Merging electron-watch.yml's
+  pull request (github-actions[bot], branch electron-*, this repository, into main, only
+  tools/deps.json and app/package*.json changed) releases it: electron-release.yml tags
+  the merge commit v<version> (annotated: the notes say which Electron) and starts
+  release.yml on the tag (workflow_dispatch, now also accepted on a tag only: a token's
+  tag push starts no workflow); the release environment's approval still applies. A tag
+  already there is left. Tested locally against a fake gh (three files: tag + run;
+  another file: refused; tag there: nothing).
+- **PDF viewer**: PHONE OK 2026-12-20 (test RPM 0.4.0-0.202612200203, sha256 31e50d06...). A tab's PDF (main frame, GET, 200,
+  application/pdf, not an attachment) is stopped at its headers (privacy.js; -20 isn't an
+  https failure) and shown in a view over the tab (main/pdf.js), drawn by PDF.js 6.5.438
+  (app/vendor/pdfjs, Apache-2.0, npm integrity checked): pages to fit the width, drawn
+  near the screen only (far ones let go), sharper after a pinch zoom (6e6 px a page at
+  most), Silica's page counter pill, links (web: the tab goes; in the document: its
+  page), the page come back to after Back/Forward or a tab switch, the bar's title the
+  document's. The viewer's page comes from myoni-pdf://viewer in a session of its own
+  (in memory, no network: only its files and the document); the document is fetched
+  again with the tab's session (cookies), at most 200 MB; sandboxed, CSP own scripts +
+  wasm. Menu on a PDF: Ad blocker, Download PDF, Share, Pin tab (no reader, translate,
+  find, desktop site: they'd act on the blocked page under it). One it can't show
+  (password, broken): a message and Download PDF (for Documents). Tab pictures and the
+  cover from the view. PC: pdfv.mjs 11/11 (cookie, title, internal and web links,
+  Back/Forward page kept, tab switch, attachment still a download), pdfsec.mjs (pinch
+  sharper; a page can't fetch, frame or open myoni-pdf:), pdfdl.mjs 5/5. LEFT: text
+  layer (select, find), outline, password entry, forms; PDFs in frames stay downloads.
+- **Pinned tabs**: DONE on PC 2026-12-16 (88/88), PHONE OK 2026-12-16 (test RPM 0.4.0-0.202612161308). Page menu "Pin tab" /
+  "Unpin tab" (normal tabs; private ones aren't kept); pinned tabs first in the list
+  (main/tabs.js pin, in pinning order; new tabs go after them), small square covers in a
+  row of three above the rest with a pin mark (ui/bar.js #pins), "pinned" in session.json,
+  Close all leaves them (a cover's own close button still closes one). Tab groups: not done.
+- **Speed dial**: DONE on PC 2026-12-16 (89/89), PHONE OK 2026-12-16. In the address editor
+  (operator's choice: Sailfish Browser's way, the editor still opens), above the field while
+  nothing is typed or the field is empty: tiles four a row, sites pinned to the dial first,
+  then bookmarks (8 at most), then the most visited (one address a site), 16 in all
+  (main/dial.js). Press and hold a tile: Pin to speed dial / Unpin, and Remove from speed
+  dial for most-visited ones (store table dial: pin/hide). Site icons: the page's own
+  (page-favicon-updated, normal tabs), fetched in the default session, 64 px PNG per origin
+  (store table icons, again after a week); ICO/SVG don't decode in nativeImage, so those
+  sites get a letter tile (to improve: decode them in a page, or apple-touch-icon.png).
+  Typing shows the suggestions as before. Note: opening the editor on a page no longer
+  lists suggestions for its own address until you type (the dial shows instead).
+- **Translations: Bergamot** (Firefox's, MPL-2.0, WebAssembly on the phone, a model per
+  language pair; speed on the phone to check first). Options (2026-12-16):
+  - npm `@browsermt/bergamot-translator` 0.4.9 (2022, WASM, ~5 MB): a quick speed test only.
+  - Mozilla's current engine, github.com/mozilla/translations `inference/` (active; Firefox
+    Translations is built from it): no npm package, build it ourselves. In Chromium its
+    WASM does the big matrix products itself (Firefox gives it a native one), so on the
+    phone a native arm64 build in a helper process is likely the fast route.
+  - Models: mozilla/firefox-translations-models archived 2025-12; Firefox fetches them
+    from its Remote Settings now: where Myoni may get them, and their licence, to check.
+  - Language detection (to offer "translate this page"): the operator's LiteRT port,
+    github.com/HouseOfBorgia/harbour-fogelit/tree/main/litert-sailfish-kit (LiteRT 2.3.2,
+    aarch64, CPU/XNNPACK, private 11 MB lib, kit 1.0.0, libLiteRt.so sha256 48473d7a...) with
+    MediaPipe's language detector (.tflite, Apache-2.0, ~300 KB, ~110 languages); the
+    kit's one-input/one-output wrapper fits a classifier. Not for the translation itself
+    (encoder-decoder loop + SentencePiece; or a small LLM via LiteRT-LM, hundreds of MB).
+  - Transformers.js (Opus-MT ONNX): larger, slower on CPU; a fallback.
+  - Speed test 2026-12-16 (scratch berg/: bench.html + server.mjs, results POSTed back;
+    package in scratch/dl-bergamot.*, models in scratch/dl-bergamot-models.*): models from
+    Remote Settings (firefox.settings.services.mozilla.com .../translations-models/records,
+    attachments at firefox-settings-attachments.cdn.mozilla.net, raw files, sha256 OK):
+    fi->en 1.0 (17 MB model + 5 MB lex + 0.8 MB vocab), fi->en 2.0 (31.5 MB model),
+    en->fi 1.0. npm 0.4.9 WASM loads both 1.0 and 2.0. PC, Electron 45 (x64, 12 cores,
+    SIMD), 185-word Finnish news sample: fi->en 1.0 one worker ~1020 words/s (good English),
+    2.0 ~440 words/s (a bit better), en->fi 1.0 ~1550 words/s (rougher Finnish: "lunta
+    lunta"), fi->en 1.0 four workers ~3500 words/s warm; start + model load + first sentence
+    ~0.2 s. PHONE (Myoni, 8 cores, SIMD yes, not cross-origin isolated): fi->en 1.0 one
+    worker 182 words/s (5.6x slower than the PC), 2.0 76 words/s, en->fi 1.0 279 words/s,
+    fi->en 1.0 four workers 460 words/s warm (1.1 s cold, workers starting); start + model
+    load + first sentence 0.85-1.05 s; model download over USB 0.7-1.2 s. So a first screen
+    (~150 words) in about 1 s, a 1000-word article in ~2-5 s with 2-4 workers, visible part
+    first: usable with the 1.0 models and the WASM engine. 2.0 models (2.4x slower) or more
+    speed: a native arm64 build (A78 has the int8 dot product; WASM's fallback gemm doesn't
+    use it) in a helper process, later.
+  - BUILT 2026-12-16 (unbuilt as RPM; PC m1test 96/96 with models, 90/90 without):
+    - engine: vendor/bergamot (npm 0.4.9, translator.js -> translator.mjs; one fix marked
+      "Myoni:" in notify(): a worker started while another took the last batch stayed busy
+      for good) in main/translate-host.js, an Electron utilityProcess with 2 worker threads at
+      nice 10; ended after 60 s idle (~250-290 MB a thread while up; PC: 1 worker +290 MB,
+      2 workers +500 MB). Past 3 models the threads are recycled (9 models in one thread on
+      the PC: "Failed to allocate memory", thread dead); an engine abort ends the process.
+    - page side: shared/trdom.js in the page preload (top frame): runs of inline content per
+      block, sent as Bergamot HTML (<span x=n> for inline elements, <wbr|br x=n> for kept
+      ones: img, code, inputs, translate=no, .notranslate, other-lang); answers applied in
+      place when the shape matches (React keeps its text nodes), else the run's nodes
+      replaced (elements reused); undo log for Show original; visible runs first (3 requests
+      in flight, ~150 words each), MutationObserver for added text; title too.
+    - main/index.js: menu row Translate page / Show original (note: From Finnish, Downloading
+      n%, n%, Finnish -> English); "Translate from Finnish" offer above the toolbar for 6 s
+      (declared lang != target, once per site per session, not for Settings' "Languages
+      you read"); a tab keeps translating pages in the language the user translated from;
+      no declared language: a "Translate from" list (choices panel). Settings: Translation
+      (Translate into: Automatic = system language if there are models, else English;
+      Offer to translate; Languages you read; Downloaded language models + Delete).
+    - MODELS: Mozilla's CDN (firefox-settings-attachments.cdn.mozilla.net) answers any UA
+      with "Chrome/" HTTP 406 (Firefox, generic UAs: 200): a deliberate block on Chromium
+      browsers, so Myoni doesn't use it (operator 2026-12-16: host our own). Mozilla's
+      archived MPL-2.0 repo mozilla/firefox-translations-models has only LFS pointers now
+      (batch API: 410 "Object does not exist"). tools/models-mirror.mjs (run once on the PC,
+      UA "myoni-models-mirror"): repo metadata.json model hashes matched to Remote Settings
+      records (135 of 137 matched) -> tiny where there is one, else base-memory; files
+      fetched, sha256-checked, gzipped -> 93 pairs (84 tiny, 9 base-memory: ar ja ko zh-Hans
+      and en->is), 1478 MB, app/main/models.json (sha256 of each file, unpacked and gzipped).
+      Release planned: HouseOfBorgia/myoni-models, tag models-1 (staged in
+      scratch/myoni-models-repo.*, assets in scratch/dl-models-mirror.46taaO/assets);
+      main/translate.js downloads RELEASE + asset (MYONI_TR_RELEASE overrides: m1test serves
+      them), gunzips, checks size + sha256, keeps in <userData>/translations/models.
+      All 13 sampled models translate in the 0.4.9 engine (ja/zh/ko/ar base-memory 280-420
+      ms a sentence on the PC; tiny ~210 ms).
+    - PHONE OK 2026-12-16 (test RPM 0.4.0-0.202612161445, sha256 22cd06d1...; first try
+      failed only because release models-1 was still a draft: 404). Release
+      HouseOfBorgia/myoni-models models-1 published (283 assets, checked against
+      models.json). Operator: no offer above the toolbar: the menu's Translate page lights
+      up (highlight colour, "From Finnish") on pages in another language with models, is
+      off where there is nothing to translate (the page in the language translated into, no
+      models), on but not lit where the page doesn't say (the "Translate from" list).
+      Removed: the offer, its settings (Offer to translate, Languages you read). m1test 97/97.
+    - Open: CI could fetch the fi-en assets from the release for the m1test translation checks.
+- **Pentest, own part (2026-12-18)**: THREAT-MODEL.md (draft for the operator and the
+  Cloudflare security-audit skill, run separately in OpenCode). Electron checklist: every
+  renderer sandboxed, context isolation, no Node, no webSecurity/insecure-content/blink
+  switches, webviews refused, toolbar and reader can't navigate or open windows, fuses off
+  (Node mode, NODE_OPTIONS, --inspect, file:// extras). tools/hostile.mjs (PC, a hostile
+  site + an IPC fuzz from the main process's side as a hijacked renderer) found and the
+  fixes pass (19/19; m1test 97/97):
+  - CRASH: one alert() took Myoni down (SIGTRAP: Electron's dialogs are GTK's). Tabs,
+    reader and toolbar: disableDialogs; the preload routes alert/confirm/prompt to the
+    toolbar's Silica Dialog (sync IPC page:dialog, the page waits); a 5th in 10 s or the
+    user's "Block more dialogs from this page" (from the 2nd) gives the quiet answers;
+    frames without the preload get them too.
+  - navigator.share's tap check ran in the page's world (fakeable by a getter): now in the
+    preload's world, and the main side takes the top frame or same-origin frames only.
+  - window.open('whatsapp:...') opened another app with no tap: links for other apps from
+    a page need a tap in its tab within 5 s (wc 'input-event', browser side), the tap
+    forgotten when a new page shows (did-navigate).
+  - a "leave page?" handler trapped the tab (every later navigation silently cancelled,
+    the address bar showing the new address): will-prevent-unload asks Leave/Stay in the
+    same dialog for Myoni's own steps (address bar, Back, Forward, Reload; Tab.nav keeps
+    the step to take again), lets the page's own navigations through.
+  - a page saved 5 of 6 downloads with no tap: without a tap, the first download of a page
+    goes, the rest are refused with a toast.
+  - App Grid Exec: the address's " ` $ \ percent-encoded (the spec's double escaping is
+    read differently by parsers; not exploitable: no shell sees it).
+  Held: markup in titles, lang, options, tab view, speed dial, suggestions stays text;
+  popups 1/s; download names cleaned by Chromium, all in Downloads; App Grid name
+  injection collapses to one line; 46 IPC channels x 25 junk x 3 senders: no exception,
+  no setting changed, no prototype pollution.
+  Not done here (left to the audit or later): closing a tab skips "leave page?" (Electron's
+  close(); Chrome asks).
+- **Compositor issues left**: the browser's ui compositor committing ~50/s while a page
+  scrolls: EXPLAINED 2026-12-16 (PC probe tools/uicommits.mjs): only flings commit. 6 drags
+  with flings: 101-125 commits (15-18/s over the run), each after SetNeedsAnimate +
+  TickAnimations; the same drags stopped still before the lift (no fling): 3 (0.4/s, as
+  idle); the floating bar off: no change. Chromium flings touch scrolls in the browser
+  (FlingController, ticked by the ui compositor's frames through an animation observer), so
+  each fling frame is an empty ui commit + composite. Chromium's design, in the prebuilt
+  Electron: not removable without a fling of Myoni's own. Cost on the phone ~0.5 s of
+  browser main in 12 s of scrolling. Whatever else turns up on more sites (cefview parked).
+- **Fullscreen video turn button**: DONE on PC 2026-12-16 (87/87), PHONE OK 2026-12-16.
+  - one turn only: a tap turns the picture a quarter clockwise, the next tap turns it back
+    (main/index.js `case 'turn'`: 0 <-> 90; was 0 -> 90 -> 270 -> 0, upside down on the
+    second tap). No animation either way, as before.
+  - the glyph: Silica's icon-m-rotate (was icon-m-rotate-right).
+  - setting "Video turn button" (Browsing, store turnButton, default on): off, fullscreen
+    shows no button (for a landscape mode of Myoni's own, some day). m1test checks it.
+- (Not needed now: YouTube's own controls worked again on the phone, 2026-12-16; probably
+  a glitch. Reopen if seen again.)
+- **Audit fixes** (OpenCode audit finished 2026-12-19; report private, outside the repo):
+  DONE on PC 2026-12-19 (m1test 90/90, hostile, notchtest 25/25), unbuilt.
+  - main/safefetch.js: favicons, web app manifest and icons, cover artwork fetched only from
+    public addresses (each redirect re-checked, resolved first), at most their cap read.
+    MYONI_TEST_LOCAL=1 (m1test) lets loopback through.
+  - pickers and dropdowns: the shown tab only, one request at a time (another frame's gets
+    nothing instead of taking the answer).
+  - keyboard: typing goes only to the frame Chromium says has focus (webContents.focusedFrame).
+    PHONE: check text fields inside iframes still get the keyboard.
+  - permissions: private tabs keep normal tabs' blocks, never their allows; their answers go
+    when the last private tab closes, with the private session's data (cleared then, not at
+    quit); "Clear cookies and site data" also clears this run's answers.
+  - cover folder: a private folder of ours or no cover, files never read or written through
+    links; cover.c: scaling index in size_t, sizes capped, only the other-apps schemes sent.
+  - camera.c: devices reference-counted, close waits for ioctl/mmap in flight (the UAF).
+  - sfoshelper: input lines capped at 2 MB; keyboard text sent as at most 64 K chars around
+    the cursor. Link menu: open/share/save only http(s) links; data: pictures only.
+    Model downloads stop past their pinned size. Reader: a stale open is dropped.
+  - Left open: alert() in frames sandboxed without allow-modals (no way to see the flag);
+    the share sheet from same-site frames (Web Share allows it).
+- **Audit round 2** (opencode, report 2026-12-20; it read 935029fd, before round 1's
+  fixes): 29 findings: 25 already fixed by round 1 (the cover folder: ours and private; a
+  process of the user's own outside sailjail could still write there, as it could do much
+  more); #4's share part fixed, its copy/link-menu part refuted by its own second check;
+  the 3 round 1 left open, fixed now: identity / fingerprint noise: hidden loaded tabs reload
+  when next shown (once; lazy tabs load fresh anyway); Settings' Delete of the language
+  models stops translating tabs, aborts downloads in flight and writes nothing after
+  (generation count); model downloads also stop past the gzipped size (+64 K); CODEOWNERS
+  covers gen-preload.py, electron-watch.py, myoni(-app).sh, app/package(-lock).json.
+  Owner facts: main has no branch protection (CODEOWNERS advice only; the owner merges);
+  at-spi2-core 2.60.8 is the 2.60 line's last, later fixes are in atk-bridge / libatspi /
+  X11 (we ship only libatk), no advisories; third-party cookies and service workers: PC
+  test (two HTTPS sites, a worker's own fetch and a page fetch it passes on) sends no
+  cookie with the setting off (Chromium's blocking), and does with it on. PC: m1test
+  97/97 with the models, hostile, trdel.mjs 6/6, fpr.mjs 7/7, swc.mjs.
+- **Bing camera search** (operator 2026-12-19: result page bounced to Images): Bing's bot
+  check (BotD) took Myoni for headless: Chrome, no plugins (emptied for the Android
+  identity) and not Android by its test (needs 2 of window.orientation, onorientationchange,
+  no SharedWorker) -> SRCHHPGUSR B=Q, and the result page 302s to /images. Fixed in
+  preload/page.src.js: window.orientation + onorientationchange from screen.orientation
+  (Android identity). PC: upload and Take photo reach the results. PHONE: to check.
+- **Myoni in the "open with" chooser** (operator 2026-12-19): the package entry gets
+  MimeType=x-scheme-handler/http;https, Exec ... myoni-browser %u; myoni-app.sh passes the
+  address as myoni-open:<address> (only http(s)); main opens it in a new tab at start or in
+  the running copy (second-instance). %post runs update-desktop-database. PHONE: chooser
+  and cold start OK; a running Myoni only came up (log: no [run] line: lipstick raises a
+  running app for its Exec line and drops the address). Then: the entry names
+  X-Maemo-Service org.myoni.browser /browser org.myoni.browser.openUrl (as), which
+  sfoshelper answers (sfos.cpp Opener: http(s) only; an empty call just raises); the
+  package's org.myoni.browser.service starts Myoni through sailjail when nobody has the
+  name. Web apps no longer take org.myoni.browser. PHONE: to check (contentaction's call
+  format is from memory of its source: if links stop opening at all, this is why).
+- **Keyboard in frames** (operator 2026-12-19, after the audit's focusedFrame check):
+  w3schools' Try it (a frame the page writes: Electron runs no preload there, nor in
+  TinyMCE/CKEditor classic frames) got no keyboard; Stripe/MDN (cross-site frames, their
+  own process) got text but no Backspace (webContents key events reach the top page's
+  process only). Now the parent's kbdfield follows the focus into written frames (and
+  main accepts a frame holding the focused frame in its process), keys for cross-process
+  frames go through the frame's preload (kbd:key: untrusted key events, then execCommand
+  or the caret moved), and the preload's window/document listeners come back after a
+  document.open(). PC: all four kinds pass (scratch kbd probe). Also: word prediction
+  setting (default on; per focus "pred"), password values never sent to the keyboard,
+  frames get the theme ratio for handles. LEFT: Stripe's frame drew Myoni's handles ~4x
+  too big on the phone (not reproduced on the PC; vv.scale left out in frames and a
+  [handles] frame: log line added); Chromium's own tiny handles and Cut/Copy/Paste menu
+  in ordinary fields too (phone, old build: double/triple tap always; long press always in
+  email/password, sometimes in text fields; taps after Myoni's selection). Blink (source
+  read 2026-12-19): a field's selectstart stays in its UA shadow tree, so Myoni can't
+  cancel it; any touch-made selection or caret in an editable gets is_handle_visible, and
+  Chromium's quick menu comes with the handles (Electron takes every context-menu request,
+  Myoni ignores them); a selection set from script has no handles, and setting the same
+  one again clears them. Now: double/triple tap's mousedown cancelled in fields; and while
+  a finger is down or 800 ms after, every selectionchange in a field sets the selection
+  again (text: same range; password: caret at the end; email/number: collapseToEnd;
+  editable: same anchor/focus). PC: the extra selectionchange shows the flag cleared after
+  taps, taps on the caret, email taps, password long press. PC has no Chromium long press
+  (CDP touches): the phone must show the long-press case. Email/number fields: no Myoni
+  selection there (caret only).
+  PHONE (build 202612192258, operator 2026-12-19): odeon.co.uk's email field took no text
+  (PC: reproduced; collapseToEnd put the caret outside the field), the caret could no
+  longer be dragged (that was CHROMIUM's insertion handle with its magnifier, which the
+  cleanup hid), two taps on the caret still gave Chromium's menu (INSERTION_HANDLE_TAPPED:
+  browser side, never reaches the page), backspace after a finished word typed it twice on
+  MDN/w3schools and Stripe's address fields crawled (prediction on: sfoshelper dropped
+  updatePreedit's replaceStart/Length, and the preedit was redone with one delete per
+  character: n+1 input events a key), frame handles bigger still, a link opened from
+  another app hid behind an open tab grid. Fixed on the PC: the cleanup only resets
+  touch-made RANGES in text fields/textareas (password: caret), never carets, never
+  email/number; preedit replacements passed through and applied as one select-and-type
+  edit (PC: "hellohell" before, "hell" now; 5 input events for 5 keys, 15 before); a
+  trusted keydown resets the preedit count; vv back in the frame handle size (numbers
+  from the phone's [handles] lines next); the grid/menu/editor/panel close for a link
+  from another app (ui:open 'page'). Phone log 23:52: Stripe's frame ASKED for the right
+  size (dpr=2.5 vv=1 ratio=1.5 size=28.8 css px) yet drew ~94; the PC draws a 28.8 px box
+  there at 28.8 (no zoom/transform): handles now measure themselves once drawn, put
+  themselves right if 20 % off, and log "[handles] frame: drawn R css px for S asked".
+  The D-Bus link route works on the phone ([open] lines).
+  PHONE (build 202612192359, 2026-12-20): tab grid, odeon email, backspace, Stripe speed,
+  long press OK; handles still enormous in Stripe ("drawn 28.8 for 28.8 asked": the BOX
+  was right): Stripe's CSP (style-src, no 'unsafe-inline') blocks Myoni's shadow-root
+  <style>, so the theme picture (canvas) drew at its own pixel size and the handles
+  lost position/opacity/pointer-events (inherited none from the host: not grabbable,
+  so no drag and no 2x zoom there). Now constructed sheets (adoptedStyleSheets: no CSP
+  applies; PC strict-CSP page: 200 px canvas -> 20 px) for the handles and the swipe
+  arrow, the canvas sized by its style property too. odeon/MDN/w3schools/Wikipedia
+  have no such CSP. A second tap inside a field's selection gave Chromium's handles and
+  menu (Blink HandleTapInsideSelection: SetShouldShowHandle + menu): that mousedown is
+  cancelled and the caret put at the tap from the preload (input, textarea,
+  contenteditable; PC: [6,11] -> [9,9]; the phone build kept the selection). Found on
+  the PC: with prediction, a tap elsewhere in the field mid-word made the keyboard go on
+  with its word there, deleting the text before the tap ("abc xyz" + "he", tap after
+  "abc", "l" -> "ahel xyzhe"): a trusted pointerup with a word being typed now sends
+  rs:1 (sfoshelper resets the keyboard, the page's count goes to 0; PC "abchel xyzhe"
+  with the stand-in keyboard, which doesn't drop its word). Chromium's magnifier is
+  TouchTextEditingRedesign only (ChromeOS), so the "zoom effect" is Myoni's 2x handle
+  drag. w3schools Try it (preload-less written frame): Chromium's long press only;
+  Myoni's selection would have to run from the parent (later). Operator: cursor drag
+  works on odeon/MDN but with no magnifier, hard to place: Chromium's
+  TouchTextEditingRedesign is built into Linux too, only off by default (ui_base_features:
+  enabled on ChromeOS); MYONI_MAGNIFIER=1 (terminal) turns it on for a phone test (its
+  magnifier on handle drags; also long-press drag and swipe-to-move-cursor, which may
+  meet Myoni's swipe arrow). If good: on by default, else Myoni's own caret handle with
+  the 2x zoom. PHONE (build 202612200042, 2026-12-20): Stripe handles, second tap, mid-word
+  tap, odeon/backspace all OK; MYONI_MAGNIFIER=1: NO magnifier (switch removed again), no
+  swipe clash; Chromium's caret handle drags, but taps on a word sometimes put the caret
+  back at the end, sometimes did nothing, sometimes gave Chromium's menu (its handle's
+  tap area). Silica (silica-ref TextBase.qml/Cursor.qml): no caret handle at all, a 2dp
+  blinking line; press within itemSizeExtraSmall of the caret and move past paddingMedium
+  -> the window scales 2x (same origin maths as the selection handles) and the caret
+  follows the finger (touchOffset); a tap beside the caret steps one character, a tap on
+  the space after a word goes to the word's end; Qt.inputMethod.commit() on tap/drag.
+  Next: that, with Chromium's caret handle taken away (caret set again from script) where
+  Myoni can set the caret (not email/number). Operator 2026-12-20: no 0.5.0, the cursor
+  goes in 0.4.0. DONE (PC): plainSelection sets touch-made carets again (text, search,
+  url, tel, password, textarea; contenteditable via collapse to the same place), so no
+  Chromium caret handle; a transparent touch area (.g in the handles' root, touch-action
+  none, its own non-passive listeners: the page's scrolling elsewhere untouched) over
+  the caret, itemSizeExtraSmall wide, from the caret's top at least as tall, clipped to
+  the field; moved past paddingMedium -> sh.drag {caret} with the selection handles' 2x
+  zoom and grabMove/grabEnd; a tap -> Silica's onReleased (a character back/on within
+  itemSizeSmall/2 on the caret's line, else the tap, the space after a word -> its end),
+  or the click of a page element over the field (a password "eye"); a hold -> holdBegin,
+  selects as anywhere. Passwords measured as dots (fieldBox never reads the text). PC
+  (gr.mjs): input, textarea, contenteditable, password: caret 3 -> 7 by drag with
+  scale(2), tap beside 7 -> 8, hold -> [6,11], eye click 1; all earlier probes, 90/90,
+  hostile OK. LEFT: Chromium's menu when its caret handle is tapped
+  (keeps the magnifier drag); Chromium's touch UI is tiny because Myoni zooms pages (2.5)
+  at device scale 1: a device scale factor instead would size it (big change, later).
+  Phone, build 202612200120 (2026-12-20): 1 no Chromium caret handle OK; 2 drag with the
+  2x zoom works, but "the cursor is very thin and hard to grab"; 3 taps beside OK; 4
+  repeated taps OK, but a tap on selected page text (not a field) brought Chromium's
+  handles and at times its menu; 5 hold OK; 6 password OK; 7 typing/prediction OK; 8 on
+  Stripe the focused field stayed under the keyboard. Causes and fixes (PC):
+  2: at the page zoom (2.5, device scale 1) Chromium's caret is 1 device px (PC measure,
+  cw.mjs: 3 px at a device scale of 2.5, 1 px at page zoom 2.5). Myoni now draws
+  Silica's own (Cursor.qml: floor(Theme.dp(2)) px, 3 on the phone; 800 ms blink, reset
+  on a move or text change) in the field's caret colour (its text colour for auto) and
+  makes Chromium's transparent in that field (inline !important, put back with the style
+  attribute as it was when focus leaves); not where the page hid the caret itself (an
+  editor drawing its own) or the field can't be seen (opacity 0: editors' hidden
+  textareas); Chromium's back where there is no place for it (an empty editable line).
+  The touch area: centred on the caret's line (as high as itemSizeExtraSmall), not from
+  its top down. ct.mjs 11/11 (position, colour, follows typing, transparent field,
+  style put back, own-caret editor and see-through field left alone).
+  4: Blink's tap inside a selection again, for page text: the tap's mousedown is
+  cancelled when on the selection, and the selection let go of (as a tap beside it; the
+  click still goes to a link). tn.mjs: before "world" kept and contextmenu sent, now ""
+  and none.
+  8: Stripe's demo checkout has its fields in a cross-site frame (js.stripe.com, log
+  "a frame of another site"); the frame's window doesn't resize with the keyboard, so
+  its scrollIntoViewIfNeeded never ran. Main now asks the focused frame (kbd:reveal) when
+  the page's viewport shrinks with the keyboard up; scrolling into view goes up through
+  the frames. rv.mjs: frame field at 804 on a 481 px screen before, in sight now.
+  PHONE OK 2026-12-20 (test RPM 0.4.0-0.202612200203): caret, tap on a selection, Stripe,
+  typing, passwords, the PDF viewer ("everything seems to hold up and work").
+
 ## Backlog (keep an eye on)
 
+- **Translate in the text selection toolbar** (operator 2026-12-16): a Translate button for
+  the selected words, as the page menu's. Needs the selection's language, which a page's
+  lang attribute doesn't give (a quote, a comment in another language): language detection
+  first, the operator's LiteRT kit with MediaPipe's language detector (see the Bergamot
+  entry in 0.4.0), then the words through main/translate.js and the answer in a notice or
+  a small panel.
+- **Rendering around the notch** (operator 2026-12-18: in 0.5.0; 2026-12-19: out of 0.5.0,
+  far down the backlog, Jolla to be asked for a fix). Known since
+  2026-12-09: lipstick-jolla-home's XdgWindowWrapper.qml (Jolla, closed) sizes every
+  xdg-shell window to the screen minus topAvoidance = max(corner/2, cutout) and
+  bottomAvoidance = corner/2 (plus the keyboard), at y = topAvoidance over a black
+  Rectangle. Measured from the M4.1 screenshot: 66 px black at the top, 20 px at the bottom
+  (1032x2272 screen; Myoni gets 2186), about 26 + 8 CSS px at zoom 2.5. Silica apps (wl_shell
+  + qt_extended_surface, WindowWrapper.qml) get the whole screen and pad their headers by
+  Screen.topCutout (dconf /desktop/sailfish/silica/cutouts, rounded_corners).
+  Investigated again 2026-12-18 in lipstick's source (github sailfishos/lipstick, Dec 2026)
+  and Sailfish's qtwayland (mer-5.6):
+  - nothing a client sends gets past it: xdg_toplevel set_fullscreen/set_maximized are not
+    implemented (also why fullscreen video keeps the band), set_window_geometry uses the
+    size only, wl_surface.attach offsets go nowhere (y is a QML binding), a bigger buffer
+    only hangs off the bottom;
+  - subsurfaces (a coloured strip above the window, on Myoni's own connection as cover.c
+    does): qtwayland makes them child items, but SubSurface never maps its surface and
+    QWaylandSurfaceItem draws only mapped surfaces: never drawn;
+  - a second role on Chromium's surface: lipstick reads "xdgSurface" when it makes the
+    window; the xdg wrapper is chosen for good;
+  - alien_manager (Android windows) is open to any client: spoofing Android, no.
+  Routes left:
+  1. Jolla: honour xdg_toplevel.set_fullscreen (lipstick C++, open source, PR possible)
+     and/or a window property in XdgWindowWrapper.qml (QML only, Jolla's). Helps every
+     xdg app (Firefox, Flatpak) and fullscreen video. Forum post + PR, timing theirs.
+  2. Patchmanager patch (root, opt-in, community route): XdgWindowWrapper.qml drops the
+     cutout/corner avoidance for windows carrying a window property Myoni sets on its
+     main surface (cover.c already sets SAILFISH_COVER_WINDOW there and lipstick reads
+     it). Patchmanager's last release 3.2.12 (2025-03): check it runs on the phone's OS.
+  3. Myoni side, needed by 1 and 2: when the window comes back full height, read the
+     cutout and corners from dconf, start the page below the cutout with the band in the
+     page's theme-color (else its top colour), Myoni's own panels under it with headers
+     padded as Silica's PageHeader, the bottom bar padded for the corners. Testable on
+     the PC with a faked window size.
+  Built 2026-12-19 (uncommitted, for 0.5.0; operator: 2 and 3 now, 1 later; the 0.4.0 tree
+  before it saved in scratch/040-before-notch): extras/patchmanager/xdg-cutout-fullscreen
+  (patch made against the phone's own XdgWindowWrapper.qml with diff; WindowProperty for
+  CUTOUT_MODE, so it takes effect after the window maps; patch.json "compatible" waits for
+  the phone's release number); cover.c sets CUTOUT_MODE = "FullScreen" (MYONI_NOTCH=0: not);
+  index.js notchDip (latched the first time the window is taller than screen - notch),
+  pages/reader/fullscreen video at y = notch, the bar at the bottom as before, panels over
+  the whole window with --cutout-top headers; the band = window background (setBand): the
+  page's top colour from the preload (elementFromPoint at the top edge, walking up; the
+  canvas by CSS propagation; theme-color behind a picture; resampled when a scroll settles;
+  only while pcfg.band), the reader's background, black in fullscreen; "darken all pages"
+  darkens a light colour. tools/notchtest.mjs 15/15 (MYONI_THEME_CUTOUTS, new theme.js
+  override), m1test 97/97, hostile 19/19 unchanged.
+  Phone, 2026-12-19 (RPM 0.4.0-0.202612191212, patched file copied in by hand, no
+  Patchmanager; dconf cutouts [[310,0,414,66]], rounded_corners 35 top / 40 bottom):
+  failed both ways. Stock: a deeper strip, because lipstick's XdgToplevel first configures
+  every new window to the whole compositor (1032x2272) before the wrapper's requestSize
+  (2186), and the latch took that moment. Patched: the window went to 2272 only after the
+  keyboard's next show/hide (log t=10.73); until then 2186 with the false band, which
+  looked like stock. So: notchDip decided at each size, never latched (short by <= notch/2:
+  under; <= 2 x notch: lipstick's room, not under; more: the keyboard, as before), band back
+  to black when not under, "band #rrggbb" log lines (first 20); the patch also sends the
+  size itself when CUTOUT_MODE arrives (onCutoutFullScreenChanged -> 0 ms Timer ->
+  requestSize(maxSize)), since onMaxSizeChanged sent nothing then; QML parsed with Qt 6.10
+  qmlformat (from a Flatpak's PySide6). notchtest now replays the phone's sizes with a faked
+  screen: 22/22. Not yet seen on the phone: whether the band shows the page's colour (the
+  test reads the window's background colour, not painted pixels).
+  Phone, 2026-12-19 second run (RPM 0.4.0-0.202612191242, patched file v2): the patch works
+  (whole screen at t=1.24, right after the cover link; screenshots lit to row 2271, stock
+  stops at 2251), pages below the notch, tab view under it with its grain, keyboard fine.
+  But the band stayed black (0,0,0) while the log had the page's colour (The Guardian
+  #041f4a = the pixels at row 70): BaseWindow.setBackgroundColor never reaches the screen
+  on the phone (the PC paints it: headless --ozone-dump-file frames, software and
+  SwiftShader alike), while web content shows there (the tab view's grain under the
+  notch). So the band is now web content: a popup of the bar (window.open('about:blank',
+  'myoni-band') from the bar, allowed only then, adopted by a WebContentsView under the
+  others: in the bar's process, no renderer of its own), opened the first time the window
+  is under the notch (stock phones never open it), coloured by executeJavaScript,
+  reopened after a bar crash (3 tries). notchtest checks the view's painted colour, place,
+  process and stacking: 25/25.
+  Phone, third run (RPM 0.4.0-0.202612191306): the band takes each page's colour exactly
+  (The Guardian #041f4a, Google's dark grey, black in fullscreen video). Not what the
+  operator wants: content should go on under the notch as it scrolls (iOS, Silica's
+  flickables), not stop at a band. Not possible as it should be with Electron's prebuilt
+  Chromium: iOS keeps fixed and sticky headers below the notch while the scrolled content
+  shows above them (WebKit's obscured insets); Chromium has that only on Android (its
+  browser controls, display cutout safe areas), nothing a Linux build or Electron can set.
+  Putting the page under the notch and padding it instead would leave every top:0 header
+  (and centred logos) half behind the camera. Possible later: a Chromium/Electron of our own
+  with obscured insets, or CDP Emulation.setSafeAreaInsetsOverride for the few sites that
+  use env(safe-area-inset-top) (not checked in Electron 45). The code (routes 2 and 3) stays
+  out of main: operator 2026-12-19, it goes on a branch of its own (`notch`) once commits are
+  allowed, out of 0.4.0 and 0.5.0 (the tree before it is in scratch/040-before-notch). The
+  phone's hand-copied file goes back to Jolla's (/home/defaultuser/XdgWindowWrapper.qml.orig).
+  Jolla report drafted for the operator to post (forum-bug-xdg-notch.md, outside the repo):
+  it asks only for the window part, an opt-in for xdg windows to get the whole screen.
+  4. Last resort: a Wayland proxy thread in the browser process that turns Chromium's
+     xdg_toplevel into wl_shell (+ qt_extended_surface for visibility/close), so lipstick
+     gives the plain wrapper. No root; but every message (frames, touches) takes one more
+     hop, popups and configure need emulating, the keyboard no longer shrinks the window
+     (Myoni would resize from kbd.cpp's updateInputMethodArea). Days of work and a risk to
+     the smoothness.
 - **Web apps from the App Grid** (M4.4 route: Link + x-url-handler opener): the operator
   will look at them again once the app is nearly done (2026-12-13).
 
@@ -691,6 +1179,79 @@ doesn't expose it, so it would need our own Electron build later.
   third-party client needs its own OAuth client ID from Mozilla.
 
 ### To investigate or debug (operator 2026-12-15)
+- **Frame drops and text ghosting** (operator 2026-12-16: occasional drops, first load jerky;
+  white text on black (outland.no) "loses antialiasing" and trails a slight ghost while
+  scrolling, "like 60 Hz or lower"; not on a 60 Hz or a 120 Hz Android). Phone traces through
+  MYONI_DEBUG_PORT (tools/phonetrace.mjs, 20 s first load in a private tab + 20 s loaded):
+  display 80-84 swaps/s; while scrolling viz drew 97-98% of 90 Hz frames (skipped 2.8% / 1.7%,
+  nearly all "Swap throttled": the swap blocks in hybris until lipstick's frame callback; draw
+  start -> swap done p50 8.3-8.9 ms of 11.1). eglswap log agrees: 1.6% gaps > 17.5 ms (79
+  ours, 47 lipstick's, 0 GPU). 99.3-99.7% of displayed frames carry a new page frame, none
+  dropped; fling ticks, touch forwarding and page scroll updates on time (< 1% late).
+  Chromium's ScrollJankV4 says 16-19% janky, but from presentation times the shim's frame
+  lock makes up (first grid point after the swap): an artefact. First load: GPU thread busy
+  67% (raster + compositing on one thread, in-process GPU), raster tasks of 18-30 ms there,
+  page scripts up to 430 ms. Not causes: the bar's fold animations (late 2.2% with, 2.0%
+  without), outland's per-frame JS/commits (no link to janky frames), the bar blur.
+  Text in Chromium's output (tools/phonesharp.mjs on the phone): scroll offsets snap to whole
+  device pixels at rest, sharpness the same at every offset (0.1%) and the same moving as
+  still at the same place (screencast of 459 frames while scrolling). So Chromium hands
+  lipstick sharp frames, a new step each ~90 Hz frame; the ghosting happens after that
+  (lipstick's presentation or the panel). Next: slow-motion video of the screen.
+  Slow-motion video (operator, Pixel 9a 240 fps, outland.no, 15 s; block matching per
+  capture frame, sub-pixel steps between clean frames, phone motion taken out through the
+  sticky header): the panel changes picture on a steady 90 Hz rhythm (2-3-3 capture frames);
+  4 repeated refreshes in ~11 s of motion (~0.4%, the occasional hitch, as in the trace);
+  each picture is clean, no trailing copy (dark levels x5) and no softer text than when
+  still; doubled text only in capture frames that straddle a switch (camera, any screen); no
+  flicker banding. After lift (fling) steps are even (within ~5% measuring noise). With the
+  finger down steps are uneven, e.g. 13.7, 8.0, 15.3 video px: 8-19% of refreshes > 25% off
+  their neighbours = the likely "ghost, like 60 Hz" (eye follows the text, uneven steps
+  double its edges). Trace agrees: Chromium's steps are rougher than the finger's own
+  (original deltas median 7-11%, p90 24-28% -> provided median 14-15%, p90 37-38%). Cause:
+  LinearResampling samples the finger at frame_time - 5 ms and extrapolates past the newest
+  touch, capped at min(8 ms, dt/2); touches ~85 Hz against 90 Hz frames, reaching the
+  renderer with ~3 ms jitter (12% of drag frames get no touch, 4% two), so the cap bites:
+  short step, then a long one. Chromium 156 feature ResampleScrollEventsLatency
+  (mode/fixed_ms/value/<ms>, default -5; overrides the experimental prediction latency).
+  Simulation of the phone's timing (scratch rsim.py): -5 ms -> p90 45%, 19% > 25% off;
+  -12 ms -> 0.3%; -14 -> 0%; cost ~7 ms more lag behind the finger. Test without a build:
+  tools/myoni-try.sh <ms> (copy of the installed launcher + the switch + MYONI_STATS=1,
+  [drag] lines): 12 vs 5. Open: does the ghost also show while coasting (then: panel; try
+  max vs low brightness, and black lifted to ~#060606).
+  Phone 12 vs 5 (operator: "very minor difference"; [drag] page-side jitter median 34% vs
+  46%, stalls 11.0/9.9%, doubles 16.9/17.5%): not what the operator sees. Their words: moving
+  text loses brightness and turns purple ("halation"), full again when scrolling stops.
+  Second video (closer, 240 fps, 4955 frames; scratch vcolor.mjs): the camera sees it. Lit
+  text while moving vs still within 1 s: brightest pixels -7% in clean hold frames (-12% in
+  switch frames), green against red/blue -4% / -6% (G/avg(R,B) 0.948 still -> 0.893 in fast
+  scrolling); it comes back gradually over ~6 refreshes as a fling slows (steps shrinking
+  below the stroke width). Camera exposure can't shift hue that fast: the light itself
+  changes. Fits OLED pixels starting from fully off (#000) being slow to light, green
+  slowest: text moving more than its stroke width each frame lands on black pixels every
+  frame. Test: tools/smear.html (left #000, right lifted, tap to step #030303..#1c1c1c),
+  served from the PC at http://192.168.2.6:8000/smear.html (USB network), in Myoni and in
+  Sailfish Browser. If the left dims in both and the lifted side doesn't: the panel (driver
+  without pre-charge/overdrive); Myoni could lift black a few levels (e.g. the eglshim
+  blending one full-screen quad before each swap) and Jolla should hear of it.
+  Operator: left dims in Myoni AND Sailfish Browser (and, less, in Brave): the panel.
+  Black lift CODED (unbuilt, PC 90/90): eglshim draws one full-screen triangle before each
+  swap, blend equation MAX with (k, k, k, 0), so every channel >= k/255 (idempotent: buffer
+  age / partial redraws stay right; alpha untouched; mid-tones unchanged), in the swapping
+  ES3 context with all touched GL state read and put back (program, VAO, draw FBO, viewport,
+  colour mask, blend enable/equations, scissor/depth/stencil/cull/discard/coverage);
+  compiled clean in the SDK (-Wall -Wextra). Level from EGLSHIM_LIFT or the file
+  EGLSHIM_LIFT_FILE (re-read every 2 s); index.js sets the env to <userData>/black-lift and
+  writes the setting there (atomic rename). Test RPM 0.4.0-0.202612161308 (levels 0/3/6/10
+  to choose from): operator "best with lifted more", the others unnecessary -> one switch
+  "Black/white OLED fix" (Browsing, store oledFix, default on) = level 10 (#0a0a0a), off = 0
+  (PC 90/90, unbuilt). Forum bug report drafted (baltic/forum-bug-oled-smear.md). Still to
+  see on the phone: near-black mura. GPU cost (phone log, 0.4.0 test RPM, busy 2-s windows):
+  [swapahead] GPU wait per frame 0.47-0.56 ms without the lift (this run off + two 0.3.0
+  runs, ~11k swaps) -> 1.31-1.56 ms with it (level 6/10, ~8k swaps): ~+0.9 ms of 11.1, likely
+  the full-screen pass reloading the frame from memory (Chromium flushes before the swap).
+  Gaps > 17.5 ms 2.2% off / 2.8-2.9% on (small sample, noise level). Acceptable; a lead if
+  power matters (draw only where needed would need Chromium's redraw region).
 - Performance, phone trace of cefview.github.io/QCefView/ (Doxygen, operator 2026-12-15, 12 s
   of scrolling through MYONI_DEBUG_PORT): 73.6 draws/s of 90; scrolling all on the compositor.
   (1) FIXED: autoconsent's leftover detection passes (detectRetries 20, each waiting for a DOM
@@ -734,8 +1295,8 @@ doesn't expose it, so it would need our own Electron build later.
   patches and stubs (GTK, EGL shim, preload libraries) apply unchanged.
 - **Landscape video**: problems with videos in landscape (turned fullscreen) to debug on
   the phone; collect what goes wrong (sizing, controls, rotation back).
-- **YouTube's own player controls**: some don't work right in Myoni; to debug on the
-  phone (which controls, fullscreen or not).
+- **YouTube's own player controls**: some didn't work right; fine again on the phone
+  2026-12-16 (probably a glitch). Reopen if seen again.
 
 ## Ad blocking, cookies, banners
 

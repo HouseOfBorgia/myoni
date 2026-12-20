@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- smear.html: white text scrolling on pure black (left) against black
+     lifted a few levels (right). OLED pixels that start from fully off can be
+     slow to light: moving text then looks dimmer and purple, and full again
+     when it stops. Tap the bar to change the right side's black. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smear test</title>
+<style>
+  html, body { margin: 0; background: #000; color: #fff; }
+  body { font: 500 15px/1.7 sans-serif; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; z-index: 1; display: flex;
+         font-weight: 700; font-size: 14px; border-bottom: 1px solid #444; }
+  #bar div { flex: 1; padding: 10px 8px; text-align: center; }
+  #l { background: #000; }
+  #r { background: var(--lift); }
+  main { display: flex; padding-top: 48px; }
+  section { flex: 1; padding: 0 8px; overflow: hidden; white-space: nowrap; }
+  section:first-child { background: #000; }
+  section:last-child { background: var(--lift); }
+  a { color: #fff; }
+  h2 { font-size: 18px; margin: 18px 0 6px; }
+</style>
+</head>
+<body>
+<div id="bar"><div id="l">left: #000000</div><div id="r"></div></div>
+<main><section></section><section></section></main>
+<script>
+  const LEVELS = ['#000000', '#030303', '#060606', '#0a0a0a', '#121212', '#1c1c1c'];
+  let i = 2;
+  function show() {
+    document.documentElement.style.setProperty('--lift', LEVELS[i]);
+    document.getElementById('r').textContent = 'right: ' + LEVELS[i];
+  }
+  document.getElementById('bar').addEventListener('click', () => { i = (i + 1) % LEVELS.length; show(); });
+  const words = ['Brettspill', 'Bøker', 'Godteri, mat & drikke', 'Hobby & fritid', 'Klær',
+    'Kortspill & samlekort', 'KPOP & musikk', 'LEGO', 'Manga', 'Merchandise & effekter',
+    'Miniatyrspill', 'Puslespill', 'Rollespill', 'Tegne- og maleutstyr', 'Tegneserier',
+    'Univers & merkevarer'];
+  let html = '';
+  for (let k = 0; k < 24; k++) {
+    html += `<h2>Kategorier ${k + 1}</h2>`;
+    for (const w of words) html += `<a href="#">${w}</a><br>`;
+  }
+  for (const s of document.querySelectorAll('section')) s.innerHTML = html;
+  show();
+</script>
+</body>
+</html>

@@ -6,8 +6,8 @@
 #   with tools/deps.json updated (sha256 from SHASUMS256.txt, checked against
 #   GitHub's asset digests) and Myoni's patch version bumped, a pull request,
 #   and ci.yml started on it (a pull request opened with the workflow's token
-#   starts no workflow by itself). Merging it and tagging v<version> releases
-#   it through release.yml to Harpoon.
+#   starts no workflow by itself). Merging it releases it: electron-release.yml
+#   tags v<Myoni's version> and runs release.yml (Harpoon finds it).
 # - The calendar: an issue when a newer major is stable, and when the pinned
 #   major's end of life is 60 and 14 days away; the dates in the run's summary.
 # Pull requests from workflows need the repository setting "Allow GitHub
@@ -65,7 +65,7 @@ jobs:
           git push -q origin "$b"
           body="Electron [$EV](https://github.com/electron/electron/releases/tag/v$EV) is out: security fixes backported from Chromium. This changes tools/deps.json (the version and the sha256 of both zips, which Electron's SHASUMS256.txt and GitHub's asset digests agree on) and makes Myoni $MV.
 
-          Before merging: CI is green (the PC checks on the new x64 Electron, and the phone build). After merging: tag v$MV to release it to Harpoon. An older electron-* pull request still open can be closed: this one replaces it."
+          Before merging: CI is green (the PC checks on the new x64 Electron, and the phone build). Merging releases it: electron-release.yml tags v$MV and runs release.yml, which publishes it for Harpoon (the release environment's approval, if set, still applies). An older electron-* pull request still open can be closed: this one replaces it."
           if url=$(gh pr create --base main --head "$b" --title "Electron $EV (security fixes)" --body "$body"); then
             echo "opened $url" >> "$GITHUB_STEP_SUMMARY"
           else

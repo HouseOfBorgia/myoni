@@ -3,7 +3,11 @@ Type=Application
 Name=Myoni
 Comment=Web browser
 Icon=harbour-myoni
-Exec=/usr/bin/harbour-myoni myoni-browser
+Exec=/usr/bin/harbour-myoni myoni-browser %u
+MimeType=x-scheme-handler/http;x-scheme-handler/https;
+X-Maemo-Service=org.myoni.browser
+X-Maemo-Object-Path=/browser
+X-Maemo-Method=org.myoni.browser.openUrl
 X-Nemo-Application-Type=no-invoker
 
 [X-Sailjail]

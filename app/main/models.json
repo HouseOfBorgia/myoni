@@ -1,0 +1,2822 @@
+{
+ "_": "Translation models Myoni downloads (main/translate.js): Mozilla's, published under MPL-2.0 in github.com/mozilla/firefox-translations-models, copied by tools/models-mirror.mjs. Each file gzipped on the release; size and sha256 of the file unpacked.",
+ "source": "https://github.com/mozilla/firefox-translations-models/tree/e7957fc407441a5e3e35bbcbf9d60d9b35764618/models",
+ "license": "MPL-2.0",
+ "release": "https://github.com/HouseOfBorgia/myoni-models/releases/download/models-1/",
+ "pairs": {
+  "ar>en": {
+   "arch": "base-memory",
+   "version": "2.2",
+   "files": {
+    "vocab": {
+     "asset": "ar-en-base-memory-vocab.aren.spm.gz",
+     "name": "vocab.aren.spm",
+     "gzSize": 436262,
+     "gzSha256": "6a7c5efd958fddcd82707fe61df9855e1ffee338788c1060e0e7da1a6c67c04a",
+     "size": 860035,
+     "sha256": "51b4ee3f828d10015464523d0b4f5a6c086b0b2a9bde716a581001cf6c260366"
+    },
+    "model": {
+     "asset": "ar-en-base-memory-model.aren.intgemm.alphas.bin.gz",
+     "name": "model.aren.intgemm.alphas.bin",
+     "gzSize": 22749321,
+     "gzSha256": "039337be903108b4fb369a910c1d55cfd066e8800b14c33798075b77525a6f6f",
+     "size": 31561787,
+     "sha256": "7b7af0282dc5f4d8805b9a298c2fa828967e3f09ca10f1942ebeea0b2cfc12fa"
+    },
+    "lex": {
+     "asset": "ar-en-base-memory-lex.50.50.aren.s2t.bin.gz",
+     "name": "lex.50.50.aren.s2t.bin",
+     "gzSize": 2170793,
+     "gzSha256": "8297848205e789019c807471c799ea96e83f2e275d870181c5a87a2b8b6a0aae",
+     "size": 4627200,
+     "sha256": "4b45f14dbea40d368093a13563fc1ca48457ee70c1291c82b206f3baff210081"
+    }
+   }
+  },
+  "az>en": {
+   "arch": "tiny",
+   "version": "2.0a1",
+   "files": {
+    "vocab": {
+     "asset": "az-en-tiny-vocab.azen.spm.gz",
+     "name": "vocab.azen.spm",
+     "gzSize": 439822,
+     "gzSha256": "407f9379b556476517b961c0c87ab49401d0a4a20ddb23f08190d04379f4623d",
+     "size": 835773,
+     "sha256": "9ae0beed517ad39a95b4e1ae95be4ddfdeba8b004139886d40a3a50874e16aa6"
+    },
+    "model": {
+     "asset": "az-en-tiny-model.azen.intgemm.alphas.bin.gz",
+     "name": "model.azen.intgemm.alphas.bin",
+     "gzSize": 12499469,
+     "gzSha256": "ef9f0bb142151194bdeba91d50d06fe1bc9363c446be6baae906161126c3a91e",
+     "size": 17141051,
+     "sha256": "fff0b00229e42e3df56be33ec903013aea80dbdd8fc0c3673f6249ab6102490f"
+    },
+    "lex": {
+     "asset": "az-en-tiny-lex.50.50.azen.s2t.bin.gz",
+     "name": "lex.50.50.azen.s2t.bin",
+     "gzSize": 2164583,
+     "gzSha256": "8626c22cf7071a537fadd5594c1ed9297e9883881f1f99355fd1292013c2f308",
+     "size": 4820648,
+     "sha256": "d534a8a29537e2539cac09d23360f27291765a030d424e108b9b0cabaa593672"
+    }
+   }
+  },
+  "be>en": {
+   "arch": "tiny",
+   "version": "2.0a1",
+   "files": {
+    "vocab": {
+     "asset": "be-en-tiny-vocab.been.spm.gz",
+     "name": "vocab.been.spm",
+     "gzSize": 454889,
+     "gzSha256": "41c32fc101d424108528e9272e2367da1321a9867a56c2e21dc9bfe07d8d1aac",
+     "size": 931896,
+     "sha256": "dc235e4bfc4cdc25e0e1b36e07e29435b140861b4b94b8197bc715ddc7be912f"
+    },
+    "lex": {
+     "asset": "be-en-tiny-lex.50.50.been.s2t.bin.gz",
+     "name": "lex.50.50.been.s2t.bin",
+     "gzSize": 2106745,
+     "gzSha256": "053515b2dcc2c17281fdaaf18695959c18b0ebe2b6fd97f0e445ab5de79542ab",
+     "size": 4565784,
+     "sha256": "eec822f871f570f99ac70b13fe480fc6f612d37c69c047834676f1c9919d4aca"
+    },
+    "model": {
+     "asset": "be-en-tiny-model.been.intgemm.alphas.bin.gz",
+     "name": "model.been.intgemm.alphas.bin",
+     "gzSize": 12106313,
+     "gzSha256": "5242e5ee310afe5e8a6c02ef3433d42224d808fea316fdbc883cfb21f3e02079",
+     "size": 17141051,
+     "sha256": "3fcff7ef3102b082aeb165a6fc3e332ead2affcf7a6c91c43bb36da5add2dbb7"
+    }
+   }
+  },
+  "bg>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "bg-en-tiny-model.bgen.intgemm.alphas.bin.gz",
+     "name": "model.bgen.intgemm.alphas.bin",
+     "gzSize": 13011305,
+     "gzSha256": "2e3f8ec101526e8c1b51224e6cd103a284dc584f9f329b2d046779f2077bf5be",
+     "size": 17140899,
+     "sha256": "71900847a98cf66bd1d05eaafc23a794c8c1285fb3f0e2ecd2849e6f81c79d53"
+    },
+    "lex": {
+     "asset": "bg-en-tiny-lex.50.50.bgen.s2t.bin.gz",
+     "name": "lex.50.50.bgen.s2t.bin",
+     "gzSize": 3134519,
+     "gzSha256": "4876176bfa06571da6af34c1cc161cfa06ceba741b3f345ddfc84cae6a62e435",
+     "size": 6182512,
+     "sha256": "71e8d040a2f63705bec232cd186f32e9f9a78e7968216516c4535589f6a828f9"
+    },
+    "vocab": {
+     "asset": "bg-en-tiny-vocab.bgen.spm.gz",
+     "name": "vocab.bgen.spm",
+     "gzSize": 455424,
+     "gzSha256": "478b38c31692da5228de5abc93b4285409b40aa29014673f533aa3e39436bc01",
+     "size": 920621,
+     "sha256": "24ce87ba39216714f222ca6a105f30b1863a7ef8b58c9fafdc7a66184e9813a5"
+    }
+   }
+  },
+  "bn>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "bn-en-tiny-model.bnen.intgemm.alphas.bin.gz",
+     "name": "model.bnen.intgemm.alphas.bin",
+     "gzSize": 12405586,
+     "gzSha256": "ac4882631f56cfad176274cf43213c5cf76d97405c66e7969fda0f645f06e4a3",
+     "size": 17141051,
+     "sha256": "14c1d9e92918e8d04cb0ed351ae386c3b5d5c62a6dc601d9515f4c7e6c2a3a56"
+    },
+    "lex": {
+     "asset": "bn-en-tiny-lex.50.50.bnen.s2t.bin.gz",
+     "name": "lex.50.50.bnen.s2t.bin",
+     "gzSize": 2167600,
+     "gzSha256": "9c1fe93d6f9e47cdbb0cb9b7d186b00a4aa6f6502719139d5e9b7a86398fe977",
+     "size": 4793596,
+     "sha256": "aea901a6bd8722962551c0349b8570af684444028b62bbff465be9931e6e9800"
+    },
+    "vocab": {
+     "asset": "bn-en-tiny-vocab.bnen.spm.gz",
+     "name": "vocab.bnen.spm",
+     "gzSize": 454839,
+     "gzSha256": "14f01711d2724e9019ba43cc1dc14318f93759811ab5d5f9e0ef175d08488d27",
+     "size": 981300,
+     "sha256": "8a6a4de992ccd47bae4227ec6420866374137d6cc88ed6e8b2f16b36322a9d37"
+    }
+   }
+  },
+  "bs>en": {
+   "arch": "tiny",
+   "version": "1.0a1",
+   "files": {
+    "lex": {
+     "asset": "bs-en-tiny-lex.50.50.bsen.s2t.bin.gz",
+     "name": "lex.50.50.bsen.s2t.bin",
+     "gzSize": 1370314,
+     "gzSha256": "afea4b817039477cc2242b14b22052f010c8d324ad53abf7e68b004b8ed91b39",
+     "size": 2830904,
+     "sha256": "f19947ad4c95c8f2ded27052af2007dc9facbaba5dfac6e84c5ea2c0a0899c09"
+    },
+    "model": {
+     "asset": "bs-en-tiny-model.bsen.intgemm.alphas.bin.gz",
+     "name": "model.bsen.intgemm.alphas.bin",
+     "gzSize": 13292026,
+     "gzSha256": "906d623a73e7ae8419eea4b35a4650d5fd76450f84098f36badf8316c4639d71",
+     "size": 17141051,
+     "sha256": "47cf33ca3ebadf7e541e19b7cb5ff82d5be8c793fbdcd6133f68cb53333ac0cb"
+    },
+    "vocab": {
+     "asset": "bs-en-tiny-vocab.bsen.spm.gz",
+     "name": "vocab.bsen.spm",
+     "gzSize": 416286,
+     "gzSha256": "c891420a9d611828ffe9ff37398636b287039ea57d4dbb55829c5716ad81d978",
+     "size": 796425,
+     "sha256": "712cf46266895164bf58903654b5d5f9d02c927c34a3b9f2784f082f356f3434"
+    }
+   }
+  },
+  "ca>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "ca-en-tiny-vocab.caen.spm.gz",
+     "name": "vocab.caen.spm",
+     "gzSize": 430883,
+     "gzSha256": "50a86fae80e7718f7d3b11fc5fd1bd9302080e65d8946e37065b4c080f471c56",
+     "size": 811443,
+     "sha256": "10a1f25e5640f596b547190082f87ba4994f8714693904c82a35d965b9cc7470"
+    },
+    "lex": {
+     "asset": "ca-en-tiny-lex.50.50.caen.s2t.bin.gz",
+     "name": "lex.50.50.caen.s2t.bin",
+     "gzSize": 2606041,
+     "gzSha256": "ebe7ae48dc0d365c1bd140e829e9f9ed3ab20d3b26d09d98be1fcc67fe5a4ddc",
+     "size": 5244644,
+     "sha256": "a648be17d6f008feee687b455d00dbfaedba2ead8bee32658783c4325a8d3ece"
+    },
+    "model": {
+     "asset": "ca-en-tiny-model.caen.intgemm.alphas.bin.gz",
+     "name": "model.caen.intgemm.alphas.bin",
+     "gzSize": 12618181,
+     "gzSha256": "e18878e9b04ac8a78d92cc3af59cc8660323c9a81c1df47dc09acaa643e6b2a4",
+     "size": 17140899,
+     "sha256": "3a315266490d87f72adf9e5387ee567b2fb76a30018e51586b882b1d87bf5aed"
+    }
+   }
+  },
+  "cs>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "cs-en-tiny-model.csen.intgemm.alphas.bin.gz",
+     "name": "model.csen.intgemm.alphas.bin",
+     "gzSize": 12336944,
+     "gzSha256": "67588af0fc617363d7d9f232e748e22b8498847c17e747ec1a3c35df602cc40e",
+     "size": 17141051,
+     "sha256": "4ee5b7906f90ad2407232c077581a247b41ac3886d785be82c5d3657433106ae"
+    },
+    "vocab": {
+     "asset": "cs-en-tiny-vocab.csen.spm.gz",
+     "name": "vocab.csen.spm",
+     "gzSize": 422607,
+     "gzSha256": "3dac980e37a9c64daa1c00cd7a81bba8e3878d68dc3c551e2f508f6c3cf3a876",
+     "size": 799978,
+     "sha256": "89c4f6f5cadbc72b25b30079fabf655b897a1bbeaf3eb8adf95d469e10ece265"
+    },
+    "lex": {
+     "asset": "cs-en-tiny-lex.50.50.csen.s2t.bin.gz",
+     "name": "lex.50.50.csen.s2t.bin",
+     "gzSize": 2060358,
+     "gzSha256": "7d1d2744f6e61a945789fe347c2a6c62616a5e8f4ffe5cc5ac990ade15e38b8e",
+     "size": 4839160,
+     "sha256": "4c302fa188e65ddc55d8191a632e08f66dde7a060cc93df55ef83f0629548385"
+    }
+   }
+  },
+  "da>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "da-en-tiny-vocab.daen.spm.gz",
+     "name": "vocab.daen.spm",
+     "gzSize": 419648,
+     "gzSha256": "f809640bdb72518e78d1edea829356118fb39eadb0992fc69c825323bd0c6467",
+     "size": 796018,
+     "sha256": "b9392fcd9c53b802628d33a160f6eb52ca3d25a07ec9e015ab93b6bd5c7e8033"
+    },
+    "model": {
+     "asset": "da-en-tiny-model.daen.intgemm.alphas.bin.gz",
+     "name": "model.daen.intgemm.alphas.bin",
+     "gzSize": 12260265,
+     "gzSha256": "4ec464a9b143da5d3cf9995c09acf672d901900d6ca10c0fc4094519355246a3",
+     "size": 17141051,
+     "sha256": "2c1ace24220c905404bbb1de14bfeda8a391ef8d6c56f3b193a9d3e340d99b12"
+    },
+    "lex": {
+     "asset": "da-en-tiny-lex.50.50.daen.s2t.bin.gz",
+     "name": "lex.50.50.daen.s2t.bin",
+     "gzSize": 2085444,
+     "gzSha256": "fc6f0ca65de225bcf38f30c307444356b78a85fc1871f5ad457129b40fb1dc3a",
+     "size": 4489412,
+     "sha256": "e5f50fba646e0d3cedf2957575aa84c3bdca6798ce32ccd63c956fc043d774a3"
+    }
+   }
+  },
+  "de>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "de-en-tiny-model.deen.intgemm.alphas.bin.gz",
+     "name": "model.deen.intgemm.alphas.bin",
+     "gzSize": 12815089,
+     "gzSha256": "666c6cf7222f8c1994e62280bc77cf74e529d126f78c7bfdf3e5cc3dc6738639",
+     "size": 17140837,
+     "sha256": "1980225d00dc5645491777accff5b3c9d20b92eff67a25135f1cf8fe2ed8fb8f"
+    },
+    "lex": {
+     "asset": "de-en-tiny-lex.50.50.deen.s2t.bin.gz",
+     "name": "lex.50.50.deen.s2t.bin",
+     "gzSize": 2522665,
+     "gzSha256": "67e6aa6c41a58fc941016815084b8125d50f4a4b538e7b50b7d12918215b2301",
+     "size": 5047568,
+     "sha256": "2f7c0f7bbce97ae5b52454074a892ba7b7610fb98e3c5d341e4ca79f0850c4de"
+    },
+    "vocab": {
+     "asset": "de-en-tiny-vocab.deen.spm.gz",
+     "name": "vocab.deen.spm",
+     "gzSize": 430801,
+     "gzSha256": "9bb428ce84b809ac7b2ff846bee1d6af7c5f871164a0b161b08232b3770ce1b1",
+     "size": 784269,
+     "sha256": "417668f2ed297970febafb5b079a9d5ebc4ed0b3550ac8386d67a90473a09bd7"
+    }
+   }
+  },
+  "el>en": {
+   "arch": "tiny",
+   "version": "1.1",
+   "files": {
+    "lex": {
+     "asset": "el-en-tiny-lex.50.50.elen.s2t.bin.gz",
+     "name": "lex.50.50.elen.s2t.bin",
+     "gzSize": 1788553,
+     "gzSha256": "20fcf05c83ce0f66069e6c4958afbf0bdbfd73436563a4ff2207b3d09fc2855c",
+     "size": 4295860,
+     "sha256": "2c969b069b3d230feddd17db2d74eb658a9b33b960d2d40adbca5496c9784e85"
+    },
+    "model": {
+     "asset": "el-en-tiny-model.elen.intgemm.alphas.bin.gz",
+     "name": "model.elen.intgemm.alphas.bin",
+     "gzSize": 12460957,
+     "gzSha256": "e568d557b196ec81b6d68ef17d499066332047805a797d7af112ce9f3115a48e",
+     "size": 17141051,
+     "sha256": "0a43c3716156061494d995d0c88113e789f8d919e0c88a15bc1ad360e0482a8c"
+    },
+    "vocab": {
+     "asset": "el-en-tiny-vocab.elen.spm.gz",
+     "name": "vocab.elen.spm",
+     "gzSize": 439413,
+     "gzSha256": "a70bb3acee124ccff3593911a764d37e2144930db265943179b2f69395ee79cb",
+     "size": 894960,
+     "sha256": "e1a1298cc2cf3968f3d7cc3b36bc463a4e1bf154272e8fb2f15142b54edc4349"
+    }
+   }
+  },
+  "en>ar": {
+   "arch": "base-memory",
+   "version": "2.2",
+   "files": {
+    "vocab": {
+     "asset": "en-ar-base-memory-vocab.enar.spm.gz",
+     "name": "vocab.enar.spm",
+     "gzSize": 437527,
+     "gzSha256": "704549be497e15a488686630d5569332324adcde5b7b3c63db1fec1898bbfa74",
+     "size": 863591,
+     "sha256": "8d93c54aa5e2044c416ec680b5ff9af0227bd698521666e8b1a1ea1b041fbae8"
+    },
+    "lex": {
+     "asset": "en-ar-base-memory-lex.50.50.enar.s2t.bin.gz",
+     "name": "lex.50.50.enar.s2t.bin",
+     "gzSize": 1584155,
+     "gzSha256": "75e8cf0acbf498912837f5583a123e350a40c6b15decff09d420673c274600d2",
+     "size": 3139692,
+     "sha256": "2b7194817c5dd9225ca90c0d908cc92e1d6d1f45625781a5feb037ac568d6a61"
+    },
+    "model": {
+     "asset": "en-ar-base-memory-model.enar.intgemm.alphas.bin.gz",
+     "name": "model.enar.intgemm.alphas.bin",
+     "gzSize": 22300602,
+     "gzSha256": "d6967f28871a65e034905b7107bdb038ca5a463baafe26db95db09e68ecf35f0",
+     "size": 31561787,
+     "sha256": "ae659d7045fc2e5d6ba50583586a5d94ee4358d92c019847e37b57a0e627faa8"
+    }
+   }
+  },
+  "en>az": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-az-tiny-model.enaz.intgemm.alphas.bin.gz",
+     "name": "model.enaz.intgemm.alphas.bin",
+     "gzSize": 13085979,
+     "gzSha256": "103dc5ba5b8ef0e28abba9862f46ef61c11f7e38cf845450d1540a32458e7787",
+     "size": 17141051,
+     "sha256": "9c87aa09ff4f81c320993fe412624ca3584fe9ccf5371247d64f1117dffcf168"
+    },
+    "lex": {
+     "asset": "en-az-tiny-lex.50.50.enaz.s2t.bin.gz",
+     "name": "lex.50.50.enaz.s2t.bin",
+     "gzSize": 1647621,
+     "gzSha256": "71b0f9a37f8fe9c7dd131974db471d95768ac88c7abb003cd225f5d56d989d54",
+     "size": 3332384,
+     "sha256": "f87f5de2674cf48562df60843a658e0000bedfd75aa8ffa5e251e2cb1321f255"
+    },
+    "vocab": {
+     "asset": "en-az-tiny-vocab.enaz.spm.gz",
+     "name": "vocab.enaz.spm",
+     "gzSize": 439903,
+     "gzSha256": "b5ec8c76c85846ecb5d57f3e8b2cd416efa4a7927eb9c9608ad6b77962c2df79",
+     "size": 835729,
+     "sha256": "afc1f4d7d20cd04addd3bc605acfdb83afbf62fb76d1a6bbc94cf42bf0286108"
+    }
+   }
+  },
+  "en>bg": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-bg-tiny-vocab.enbg.spm.gz",
+     "name": "vocab.enbg.spm",
+     "gzSize": 455389,
+     "gzSha256": "eee514d186484c9443d3be67718d9015368a5d9060cb27517faa8ef0360c6459",
+     "size": 919745,
+     "sha256": "b14e44beb653db924c826e1696bcfab23ca9fd3e479baf8bea67d0be77432192"
+    },
+    "lex": {
+     "asset": "en-bg-tiny-lex.50.50.enbg.s2t.bin.gz",
+     "name": "lex.50.50.enbg.s2t.bin",
+     "gzSize": 2845390,
+     "gzSha256": "26fa2a9135e7ac6e228a31049bab036997487e4116ca6ec9f237d7154156f6b0",
+     "size": 5607608,
+     "sha256": "0f9b794b6f8a9c4b5b781fde49391852b398184b730f89a09428cf562e8bede6"
+    },
+    "model": {
+     "asset": "en-bg-tiny-model.enbg.intgemm.alphas.bin.gz",
+     "name": "model.enbg.intgemm.alphas.bin",
+     "gzSize": 13166578,
+     "gzSha256": "c43ccb2d10bd524ad875bcdde13c9a73ea13c5a8a0ac64005f4cea42d99eaf8c",
+     "size": 17140899,
+     "sha256": "02715a7a81a610a37439d4f788a6f3efcc1ecb39618bc4184442a39378907dfe"
+    }
+   }
+  },
+  "en>bn": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-bn-tiny-model.enbn.intgemm.alphas.bin.gz",
+     "name": "model.enbn.intgemm.alphas.bin",
+     "gzSize": 12600810,
+     "gzSha256": "e124f82f55e6a5d2138bcb1ec449c9a2d19accd68b6868f3b4b61edc8313a4cb",
+     "size": 17141051,
+     "sha256": "b63c8d5f8fdc1fcb8bbb2d20c751faab94af67ee1822427665119c93a11f6596"
+    },
+    "vocab": {
+     "asset": "en-bn-tiny-vocab.enbn.spm.gz",
+     "name": "vocab.enbn.spm",
+     "gzSize": 454605,
+     "gzSha256": "b990eed327788c9cebc1bc5043594d95552559444e0fe8e4ce23810c17962f8f",
+     "size": 981226,
+     "sha256": "8895bebb290adc2a5ef46710d81be13d341883a8c6c233e0c060f968df0deef4"
+    },
+    "lex": {
+     "asset": "en-bn-tiny-lex.50.50.enbn.s2t.bin.gz",
+     "name": "lex.50.50.enbn.s2t.bin",
+     "gzSize": 1546423,
+     "gzSha256": "1b4c827db275bd245731757c0b0c6150a39e6f7e38a1b012cec27a8282f49230",
+     "size": 3207488,
+     "sha256": "74ad4234a0a9cf57b21d99b34fefc14f7c731d7e76da7940eb0155c13a234b5e"
+    }
+   }
+  },
+  "en>ca": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "en-ca-tiny-lex.50.50.enca.s2t.bin.gz",
+     "name": "lex.50.50.enca.s2t.bin",
+     "gzSize": 1761778,
+     "gzSha256": "4652a21646f6fdf2a24e8fd6df85602311d6018f0428e2db39d084a4f17f0107",
+     "size": 3576936,
+     "sha256": "88c3229e6fc203545b5ec8131e31c589a79dc0ba21c5b19b786c9ec8f6bb2733"
+    },
+    "vocab": {
+     "asset": "en-ca-tiny-vocab.enca.spm.gz",
+     "name": "vocab.enca.spm",
+     "gzSize": 413274,
+     "gzSha256": "285498171fc5143ea69b74cc425f61a3c44faf9dfc57c35e470d090058b9ed5c",
+     "size": 791579,
+     "sha256": "4fbb317b58e31b330f642a8ecc4c4cb719e328b6ef412624f24e9705898cf72a"
+    },
+    "model": {
+     "asset": "en-ca-tiny-model.enca.intgemm.alphas.bin.gz",
+     "name": "model.enca.intgemm.alphas.bin",
+     "gzSize": 12769354,
+     "gzSha256": "c4e817cc4e926399b03a9faba471f9006c1daa3e6b78226fe59d84bcb43fc4d2",
+     "size": 17140898,
+     "sha256": "3fff1f35345b69c8507993d1c75bef9bb7a46effcb18118dff9873c6cdc9c2e1"
+    }
+   }
+  },
+  "en>cs": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "en-cs-tiny-lex.50.50.encs.s2t.bin.gz",
+     "name": "lex.50.50.encs.s2t.bin",
+     "gzSize": 1714247,
+     "gzSha256": "0bd562f9b501dc52a3f3b4e1407e0a2d1222107896d7676641e8b0fc53d76870",
+     "size": 3547520,
+     "sha256": "f34042e1446f1b892b2846eff4e96ef2554067d9f8af495036254a1f64a7c058"
+    },
+    "vocab": {
+     "asset": "en-cs-tiny-vocab.encs.spm.gz",
+     "name": "vocab.encs.spm",
+     "gzSize": 422088,
+     "gzSha256": "418933bbe4ad2a604a84d3cb6ce8e314c24ecbf36c47bfcbfc307624afde1b45",
+     "size": 800256,
+     "sha256": "3c894bbd9e75de0966ab9fe5a427178817216d1d07aa7fe27b9cb7dbb666d5ef"
+    },
+    "model": {
+     "asset": "en-cs-tiny-model.encs.intgemm.alphas.bin.gz",
+     "name": "model.encs.intgemm.alphas.bin",
+     "gzSize": 12177363,
+     "gzSha256": "3cc8ad73dbc710b6df3a2c13c50f661112af63eca1f4a68caa98252c0d4fb11c",
+     "size": 17141051,
+     "sha256": "12ad256d589abf3ec351957c1749d7915c06a28debab0370b7a47a6b4bb19633"
+    }
+   }
+  },
+  "en>da": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "en-da-tiny-lex.50.50.enda.s2t.bin.gz",
+     "name": "lex.50.50.enda.s2t.bin",
+     "gzSize": 1524170,
+     "gzSha256": "b58d4468092420b958aa5158bb8056f3c5d1580731ff2e362f46a45411f306cd",
+     "size": 3864788,
+     "sha256": "d183786cae59a5df06d5b00c58e3ec2a5791d302240a65540fc6a1da2b66eada"
+    },
+    "model": {
+     "asset": "en-da-tiny-model.enda.intgemm.alphas.bin.gz",
+     "name": "model.enda.intgemm.alphas.bin",
+     "gzSize": 12489509,
+     "gzSha256": "c62b9158d300be394df231af639b057d5e8685892c38fb963fda3c46842e948b",
+     "size": 17141051,
+     "sha256": "0157ed1162dd5a7a0fc6a3cc86014ec21cb47a8febf77164df24d8921270bb29"
+    },
+    "vocab": {
+     "asset": "en-da-tiny-vocab.enda.spm.gz",
+     "name": "vocab.enda.spm",
+     "gzSize": 419199,
+     "gzSha256": "87db0d6253475ebb3b221d8157141bc59d7df504c7dce64d0a163b84dcb11a20",
+     "size": 795349,
+     "sha256": "b06349522bf053e4a6f01efc4d1450e4fe35717a938a82831988c087229c9619"
+    }
+   }
+  },
+  "en>de": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-de-tiny-vocab.ende.spm.gz",
+     "name": "vocab.ende.spm",
+     "gzSize": 430801,
+     "gzSha256": "9bb428ce84b809ac7b2ff846bee1d6af7c5f871164a0b161b08232b3770ce1b1",
+     "size": 784269,
+     "sha256": "417668f2ed297970febafb5b079a9d5ebc4ed0b3550ac8386d67a90473a09bd7"
+    },
+    "model": {
+     "asset": "en-de-tiny-model.ende.intgemm.alphas.bin.gz",
+     "name": "model.ende.intgemm.alphas.bin",
+     "gzSize": 12529433,
+     "gzSha256": "ba09b7280336a799767f093dfed899a288f05e7826382bd076cc1aff6ea31126",
+     "size": 17140835,
+     "sha256": "b3e980d6602ab0bdfe8d9315cb5fc282a16bb1c8dccf38e70945c584551c4318"
+    },
+    "lex": {
+     "asset": "en-de-tiny-lex.50.50.ende.s2t.bin.gz",
+     "name": "lex.50.50.ende.s2t.bin",
+     "gzSize": 2093964,
+     "gzSha256": "a1737d1e1afbb6bfbe344b5bd9140de7f1c975435baff7cacb7fe9a2ea164df6",
+     "size": 3943644,
+     "sha256": "f03eb8245042feb7a5800815b8d0dc215d7a60691632405b65c461d250cedbe6"
+    }
+   }
+  },
+  "en>el": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "en-el-tiny-lex.50.50.enel.s2t.bin.gz",
+     "name": "lex.50.50.enel.s2t.bin",
+     "gzSize": 1303952,
+     "gzSha256": "04915a726760084ff62a09eeb704ba8e210463ecec4f068d72aaf5fd0eb05c39",
+     "size": 2856724,
+     "sha256": "c2acd9241eb8a1e5b13a43efa5723628839d6e3b3dc7b93e2f20990a6ab81e24"
+    },
+    "model": {
+     "asset": "en-el-tiny-model.enel.intgemm.alphas.bin.gz",
+     "name": "model.enel.intgemm.alphas.bin",
+     "gzSize": 12579540,
+     "gzSha256": "a73587a53dfa348a6cccd6a127b10a06007e94b9f8c2ea453d58d2b48571e97d",
+     "size": 17141051,
+     "sha256": "724b358d399c6b23444de36d76e9e2630c7024c29d9e617323b820a11631535a"
+    },
+    "vocab": {
+     "asset": "en-el-tiny-vocab.enel.spm.gz",
+     "name": "vocab.enel.spm",
+     "gzSize": 439458,
+     "gzSha256": "b5cea6d6269b3c2c4105e85fed4ade05598fc519d40c925350c082c6566cd4f2",
+     "size": 896168,
+     "sha256": "0ffc5569d7f400f03539c5fc3e28ff35f1d0381eba0ec866c44aef0c26f3ce5e"
+    }
+   }
+  },
+  "en>es": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-es-tiny-model.enes.intgemm.alphas.bin.gz",
+     "name": "model.enes.intgemm.alphas.bin",
+     "gzSize": 12343773,
+     "gzSha256": "17d956747f30c2f9314b8aa424125a0d635d29ad2aef1b3481d0a79b53ad7052",
+     "size": 17140755,
+     "sha256": "fa7460037a3163e03fe1d23602f964bff2331da6ee813637e092ddf37156ef53"
+    },
+    "lex": {
+     "asset": "en-es-tiny-lex.50.50.enes.s2t.bin.gz",
+     "name": "lex.50.50.enes.s2t.bin",
+     "gzSize": 1701229,
+     "gzSha256": "a8dd9b24faa3d1bc01d135392b9ac32a1f51f2ddbe97eb9eee5a8c98f7b1d5e9",
+     "size": 3347104,
+     "sha256": "3a113d713dec3cf1d12bba5b138ae616e28bba4bbc7fe7fd39ba145e26b86d7f"
+    },
+    "vocab": {
+     "asset": "en-es-tiny-vocab.enes.spm.gz",
+     "name": "vocab.enes.spm",
+     "gzSize": 434843,
+     "gzSha256": "04fa808e4893d2f7e5158db80c0258dd2127be365fab17dc8ce61af7b4599faa",
+     "size": 825463,
+     "sha256": "909b1eea1face0d7f90a474fe29a8c0fef8d104b6e41e65616f864c964ba8845"
+    }
+   }
+  },
+  "en>et": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-et-tiny-vocab.enet.spm.gz",
+     "name": "vocab.enet.spm",
+     "gzSize": 437426,
+     "gzSha256": "9a74e00f3e20d042fd8d03b01075d0c2758d04be8ee763f3bf8ab7bb06a0784a",
+     "size": 828426,
+     "sha256": "e3b66bc141f6123cd40746e2fb9b8ee4f89cbf324ab27d6bbf3782e52f15fa2d"
+    },
+    "model": {
+     "asset": "en-et-tiny-model.enet.intgemm.alphas.bin.gz",
+     "name": "model.enet.intgemm.alphas.bin",
+     "gzSize": 12260426,
+     "gzSha256": "4f12b5884bbea00b6db5dc505f3288d4030c8d2d3368d884e94ee32e22843185",
+     "size": 17140754,
+     "sha256": "a28874a8b702a519a14dc71bcee726a5cb4b539eeaada2d06492f751469a1fd6"
+    },
+    "lex": {
+     "asset": "en-et-tiny-lex.50.50.enet.s2t.bin.gz",
+     "name": "lex.50.50.enet.s2t.bin",
+     "gzSize": 1328684,
+     "gzSha256": "c8b1b25bd03fde76be5596086c2601d791d0db8f9e69273916f1cd425ab2c62f",
+     "size": 2700780,
+     "sha256": "3d1b40ff43ebef82cf98d416a88a1ea19eb325a85785eef102f59878a63a829d"
+    }
+   }
+  },
+  "en>fa": {
+   "arch": "tiny",
+   "version": "1.1",
+   "files": {
+    "model": {
+     "asset": "en-fa-tiny-model.enfa.intgemm.alphas.bin.gz",
+     "name": "model.enfa.intgemm.alphas.bin",
+     "gzSize": 12882489,
+     "gzSha256": "3b530690c86644092d098959cbfffe3e0abc2dc7023d7a08d8cd822ae0a0e3d3",
+     "size": 17141051,
+     "sha256": "456ad3952bcc59d208c76baba4dcef340ee4239416bd760d6fec27f9a16228f8"
+    },
+    "lex": {
+     "asset": "en-fa-tiny-lex.50.50.enfa.s2t.bin.gz",
+     "name": "lex.50.50.enfa.s2t.bin",
+     "gzSize": 1660214,
+     "gzSha256": "eea225254d471168124a42c7046ed10b990c498feee9c98ffc24d91a5b2c1b62",
+     "size": 3631332,
+     "sha256": "8542e7fb2bfa3a11b89f8392b8adb0dbbf863cd34569488b7c4535a91c3ae6b4"
+    },
+    "vocab": {
+     "asset": "en-fa-tiny-vocab.enfa.spm.gz",
+     "name": "vocab.enfa.spm",
+     "gzSize": 436107,
+     "gzSha256": "49416616e766d652957e51b292b17849908c01243390f154d684f0f971c83c36",
+     "size": 843133,
+     "sha256": "6435d3d9d766159fe192ab90892540b438ad7adb7ab4ea4049f68d0b4cdea3bd"
+    }
+   }
+  },
+  "en>fi": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-fi-tiny-model.enfi.intgemm.alphas.bin.gz",
+     "name": "model.enfi.intgemm.alphas.bin",
+     "gzSize": 11955437,
+     "gzSha256": "9cd5c83e52dc4089b5fd2ea58c70a4a3e01a223acfd2c4be7cbdc0bfce5bb0d0",
+     "size": 17141051,
+     "sha256": "3d8250c4c2e57efcf9a8e42fafdbd83ea98cea36fe8e4dafcf99f4d4bfc1dacf"
+    },
+    "lex": {
+     "asset": "en-fi-tiny-lex.50.50.enfi.s2t.bin.gz",
+     "name": "lex.50.50.enfi.s2t.bin",
+     "gzSize": 1627757,
+     "gzSha256": "a97f6994d65d4d8413ce83719ce09daa7c68be84bfc0b94fb90c30e853669f3f",
+     "size": 3384772,
+     "sha256": "4c2b197d3225140a6496f400013d83af98c87f0f984185c907e0ac468e37b3a5"
+    },
+    "vocab": {
+     "asset": "en-fi-tiny-vocab.enfi.spm.gz",
+     "name": "vocab.enfi.spm",
+     "gzSize": 419386,
+     "gzSha256": "cd890db5980f4d4b1d7883341104a1b5b5a35b5bf7f1ca26281eb253a23e7ef9",
+     "size": 796433,
+     "sha256": "57d9f92c28b75f9595df5ce3df68e0216be16522c7a883b9e5ea42c0166f9221"
+    }
+   }
+  },
+  "en>fr": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-fr-tiny-vocab.enfr.spm.gz",
+     "name": "vocab.enfr.spm",
+     "gzSize": 440889,
+     "gzSha256": "c06ce357835aa5f8e4a21085b550c8ce04faceefa2d355069fa01e3ea43ad9e9",
+     "size": 831382,
+     "sha256": "4c84b95b62c930f0791466d73eb996841eef474c96d0c2f0e6c6d80640f2005a"
+    },
+    "lex": {
+     "asset": "en-fr-tiny-lex.50.50.enfr.s2t.bin.gz",
+     "name": "lex.50.50.enfr.s2t.bin",
+     "gzSize": 4020724,
+     "gzSha256": "a3f51879205c9dc98de34c96748c48cd3a3a2614b4c6f8f20bcd8e4f3806499b",
+     "size": 7886500,
+     "sha256": "38fb44bad1fd5f1e6bfdcf15cc8baa09d61aad2a4f9c587914e24e7b5c25c32c"
+    },
+    "model": {
+     "asset": "en-fr-tiny-model.enfr.intgemm.alphas.bin.gz",
+     "name": "model.enfr.intgemm.alphas.bin",
+     "gzSize": 11973455,
+     "gzSha256": "09adc574d5e67d59b038d03d8c7ee2fd9aad1f0699611812b4c5f61bdc961caf",
+     "size": 17140961,
+     "sha256": "0678019c4d74c8c81d2de17e3e58d3aba5f5eb48f5595d9240c17f69d30461de"
+    }
+   }
+  },
+  "en>gu": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-gu-tiny-vocab.engu.spm.gz",
+     "name": "vocab.engu.spm",
+     "gzSize": 454186,
+     "gzSha256": "19896a22010c37df11c36c815b22f48aa8bc53987d2d1f99aa8d8498746d6f98",
+     "size": 965095,
+     "sha256": "74ce11b041bfc527eedded78594498419c781c81a3fcb3384a3485af70cc2325"
+    },
+    "lex": {
+     "asset": "en-gu-tiny-lex.50.50.engu.s2t.bin.gz",
+     "name": "lex.50.50.engu.s2t.bin",
+     "gzSize": 1469943,
+     "gzSha256": "b27255037bd2a87b617c632221fd9b1a8aa040826cfe7729b348df19bdb7b2da",
+     "size": 3179500,
+     "sha256": "5699d5f0f6265766c57e8e860596091d16a7ea68e9e181a3310b8b52d79f8b5e"
+    },
+    "model": {
+     "asset": "en-gu-tiny-model.engu.intgemm.alphas.bin.gz",
+     "name": "model.engu.intgemm.alphas.bin",
+     "gzSize": 12403593,
+     "gzSha256": "7a0e6113aee098ee1abbeefb26a30b3f50e1106a837be5c545a36966b4de988a",
+     "size": 17141051,
+     "sha256": "0f2c8bc7f13ecb9b89459e8fd9af6d8736e0f6b1c8f8a80f747fcdc030d0a588"
+    }
+   }
+  },
+  "en>he": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-he-tiny-vocab.enhe.spm.gz",
+     "name": "vocab.enhe.spm",
+     "gzSize": 431150,
+     "gzSha256": "c597da24db3a5bcabfefcb8659e6c1749ceb8fe82de16c16de4cf254f74e7dbc",
+     "size": 845017,
+     "sha256": "672b334afa84011200fdaee02c2fc7810910c35ae9ea7619be073c851703ce9e"
+    },
+    "model": {
+     "asset": "en-he-tiny-model.enhe.intgemm.alphas.bin.gz",
+     "name": "model.enhe.intgemm.alphas.bin",
+     "gzSize": 12790195,
+     "gzSha256": "4cf01a10ccc2a6353c5093cf0d824b4db5c0c19241a4e3626216a34e11b2b38f",
+     "size": 17141051,
+     "sha256": "e37ac6e6f131704c85deb94a657aa20afbb44db2879f44aec9c33a34f4467587"
+    },
+    "lex": {
+     "asset": "en-he-tiny-lex.50.50.enhe.s2t.bin.gz",
+     "name": "lex.50.50.enhe.s2t.bin",
+     "gzSize": 1513805,
+     "gzSha256": "3a5bb1f32185102bc2daffe5607a823bb743b3ea8802d69df17b8a599f1d24ac",
+     "size": 3066048,
+     "sha256": "8795f4c5e19b4a196c9ed394c275a28a09e5ddbbf47ae16faa4446bf2b8bc7d9"
+    }
+   }
+  },
+  "en>hi": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-hi-tiny-model.enhi.intgemm.alphas.bin.gz",
+     "name": "model.enhi.intgemm.alphas.bin",
+     "gzSize": 12498088,
+     "gzSha256": "e75d03b515cdec2252b5d896a7f7aa461006d6bba7b16d6bcf1cc595ce1dd439",
+     "size": 17141051,
+     "sha256": "18682fa6aa1c1b2f78a6fcbcb354755094d623e65436ef7821720c5213e11a49"
+    },
+    "lex": {
+     "asset": "en-hi-tiny-lex.50.50.enhi.s2t.bin.gz",
+     "name": "lex.50.50.enhi.s2t.bin",
+     "gzSize": 1623844,
+     "gzSha256": "5088bd92857dca0f7297e98d0849b2ab1176d930e7480a172475944e837f8775",
+     "size": 3504820,
+     "sha256": "b473f6fe41cdb7c1dbeeb714fc50314feab77b0af2b2da6f7830ee14492dd847"
+    },
+    "vocab": {
+     "asset": "en-hi-tiny-vocab.enhi.spm.gz",
+     "name": "vocab.enhi.spm",
+     "gzSize": 449249,
+     "gzSha256": "e68da05f89f63094b6a37a568aaa5e7bbe5a1f0910a5f7558fb6e9d56cd4cb68",
+     "size": 925360,
+     "sha256": "8017cbf812bae400794c424699b89de90db06ac7a4ca67a420013a9f68b270c1"
+    }
+   }
+  },
+  "en>hr": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-hr-tiny-model.enhr.intgemm.alphas.bin.gz",
+     "name": "model.enhr.intgemm.alphas.bin",
+     "gzSize": 12557448,
+     "gzSha256": "63683c3632bacd07ba0bf6fe03b4186108a86d049341e5415e5a3d5e6acd80ca",
+     "size": 17141051,
+     "sha256": "29ba32235778da3e38cfeb0d7f36eaf8dc37c961ff8651d86f7cae7e29e97d88"
+    },
+    "vocab": {
+     "asset": "en-hr-tiny-vocab.enhr.spm.gz",
+     "name": "vocab.enhr.spm",
+     "gzSize": 415076,
+     "gzSha256": "87112d7cd2607f7d9095811b5bef27451f11a80f0156ff22fe3608cb5bbf4465",
+     "size": 796935,
+     "sha256": "7b75fe5ee12743c787a393489d8810adc3ca6cefe0142e8993227dd125d224b3"
+    },
+    "lex": {
+     "asset": "en-hr-tiny-lex.50.50.enhr.s2t.bin.gz",
+     "name": "lex.50.50.enhr.s2t.bin",
+     "gzSize": 1401596,
+     "gzSha256": "1db2e91b60703d0220dc15f02ffc9915d623f5097c860204e59c3c2c57c1dde6",
+     "size": 3319896,
+     "sha256": "b811d67aca11e12e6bd956c1b4a1e74c6162d71e9ac259bfff415fbb90c3f666"
+    }
+   }
+  },
+  "en>hu": {
+   "arch": "tiny",
+   "version": "1.0a2",
+   "files": {
+    "model": {
+     "asset": "en-hu-tiny-model.enhu.intgemm.alphas.bin.gz",
+     "name": "model.enhu.intgemm.alphas.bin",
+     "gzSize": 12242393,
+     "gzSha256": "4b95b171ffc9d1bc64a75dc5524faf1624cb3dd07e6d11cf49caca402dea019d",
+     "size": 17141051,
+     "sha256": "b1415cd46ba3c45b46570af2fcce243452267b39dfc7116cfd04fd999a8ea73f"
+    },
+    "vocab": {
+     "asset": "en-hu-tiny-vocab.enhu.spm.gz",
+     "name": "vocab.enhu.spm",
+     "gzSize": 426548,
+     "gzSha256": "4385d00a90b2edbd70a99c4b55172a6fc0f608721c2eeef884c598efb487d043",
+     "size": 806121,
+     "sha256": "2eee837cfdcc45c091d025f585d3fcdb293db7794e316b38a0aeff8c47a659e0"
+    },
+    "lex": {
+     "asset": "en-hu-tiny-lex.50.50.enhu.s2t.bin.gz",
+     "name": "lex.50.50.enhu.s2t.bin",
+     "gzSize": 1493466,
+     "gzSha256": "0d6a632dc21b195171b8f282cffe639afd539773d83e22ad81a4f837269821f3",
+     "size": 3224912,
+     "sha256": "f4c1f6bf21528abe99a24081b61dc726a8ba7c6e6105efe09397a0b8df0499d1"
+    }
+   }
+  },
+  "en>id": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-id-tiny-model.enid.intgemm.alphas.bin.gz",
+     "name": "model.enid.intgemm.alphas.bin",
+     "gzSize": 12228693,
+     "gzSha256": "a618c5cc4b2d6dba33c22a179afe3b213e040320eabbb1c40d4dd620026cfe3d",
+     "size": 17141051,
+     "sha256": "f81f13eef703a4e0650ffc3138a0f4bab7b6c8bfd173ef1b7bda68d16b8bc7e8"
+    },
+    "lex": {
+     "asset": "en-id-tiny-lex.50.50.enid.s2t.bin.gz",
+     "name": "lex.50.50.enid.s2t.bin",
+     "gzSize": 1671387,
+     "gzSha256": "a8898a6b87626f67c10247469559e58de6ba2b29274f8c51b62e917a33248129",
+     "size": 3515428,
+     "sha256": "d37f72bcab6e7bc52fd223350f95521b5810bb2486a97275f86077988fced3f4"
+    },
+    "vocab": {
+     "asset": "en-id-tiny-vocab.enid.spm.gz",
+     "name": "vocab.enid.spm",
+     "gzSize": 397695,
+     "gzSha256": "9ed5bec137b2cee4f74520b716f6ee54ed8fa65df20a80121db8ac448b297c9e",
+     "size": 773211,
+     "sha256": "61bc7db24d3b6de638a02a280580a273fe0c942ecbe8a8204b2f81978211db22"
+    }
+   }
+  },
+  "en>is": {
+   "arch": "base-memory",
+   "version": "2.0",
+   "files": {
+    "model": {
+     "asset": "en-is-base-memory-model.enis.intgemm.alphas.bin.gz",
+     "name": "model.enis.intgemm.alphas.bin",
+     "gzSize": 21975722,
+     "gzSha256": "d56081b52a626128468581613ea8714c528eaa462d6e6a4ade9dc222ca74db1f",
+     "size": 31561787,
+     "sha256": "459626236a49158aa555facd23e5f594e2f8416f4ebad32e0548af94c5b1ae0c"
+    },
+    "lex": {
+     "asset": "en-is-base-memory-lex.50.50.enis.s2t.bin.gz",
+     "name": "lex.50.50.enis.s2t.bin",
+     "gzSize": 1907507,
+     "gzSha256": "32af2df2f93b76bcbdd382a8f8c5c26a70fc10b74cbaed3c6debda16dcbd0ad1",
+     "size": 3837564,
+     "sha256": "4927d2bed702141b4ddd8a5e7034b27fb17312fdb7e3cc5f455ccf2e2f6670e0"
+    },
+    "vocab": {
+     "asset": "en-is-base-memory-vocab.enis.spm.gz",
+     "name": "vocab.enis.spm",
+     "gzSize": 434223,
+     "gzSha256": "eef670a7154b9f53e027f4cf47c96c724adc38272faabf9ace1c5d7c82609f08",
+     "size": 809991,
+     "sha256": "61b2ea10edbe4cc61e36c833cacc2f55778ed9ca860cd382729060634d4b0adb"
+    }
+   }
+  },
+  "en>it": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "en-it-tiny-lex.50.50.enit.s2t.bin.gz",
+     "name": "lex.50.50.enit.s2t.bin",
+     "gzSize": 2341648,
+     "gzSha256": "3b4365959c54524965caffcfaab0e3e81e20f8fb8eca54d13557c4def2901fcb",
+     "size": 4495004,
+     "sha256": "351ea80fb9f366f07533c7c4836248e72d9d4aa4eb7a05b5d74891a7abb4208c"
+    },
+    "model": {
+     "asset": "en-it-tiny-model.enit.intgemm.alphas.bin.gz",
+     "name": "model.enit.intgemm.alphas.bin",
+     "gzSize": 13122099,
+     "gzSha256": "541d8be0c12edd2cfded74c5f6f058714190b76f2b7a73f9502b7028d59cc03f",
+     "size": 17140899,
+     "sha256": "3d7bbc4d7977e10b35f53faa79f5d5de8211f4f04baed9e7cd9dee1dcceda917"
+    },
+    "vocab": {
+     "asset": "en-it-tiny-vocab.enit.spm.gz",
+     "name": "vocab.enit.spm",
+     "gzSize": 427332,
+     "gzSha256": "bd2c43fefc33e65167482e6e81e9e22a03354bf499f34277a8da04ec6ace84fd",
+     "size": 812781,
+     "sha256": "603f3349657c3deb9736a0c567452d102a5a03c377dfdf1d32c428608f2cff1b"
+    }
+   }
+  },
+  "en>ja": {
+   "arch": "base-memory",
+   "version": "2.3",
+   "files": {
+    "srcvocab": {
+     "asset": "en-ja-base-memory-srcvocab.enja.spm.gz",
+     "name": "srcvocab.enja.spm",
+     "gzSize": 424359,
+     "gzSha256": "33360ac981fa9ff65cfc58d3c53c74d5873494ae261d5947fba9fa8f4ed91e8f",
+     "size": 796275,
+     "sha256": "970c98d174fc01e0339fbabbf45af36a4be3f26f819ec1a5ea1189f71e091889"
+    },
+    "model": {
+     "asset": "en-ja-base-memory-model.enja.intgemm.alphas.bin.gz",
+     "name": "model.enja.intgemm.alphas.bin",
+     "gzSize": 32467796,
+     "gzSha256": "2d4e2ca12280a3fb2bb2bcf8a56d04c9a72259086c44e31a6affddd01b22f9e9",
+     "size": 43849787,
+     "sha256": "59ae659f9bb63e4f81f474fe3c03d3f4499434b5f9e779fab7c12a45f31fd562"
+    },
+    "trgvocab": {
+     "asset": "en-ja-base-memory-trgvocab.enja.spm.gz",
+     "name": "trgvocab.enja.spm",
+     "gzSize": 451069,
+     "gzSha256": "95dc6b209125b3ac6311abe56f3fcb09f5ab91f758b6ed2b8ad136565a5210a0",
+     "size": 827144,
+     "sha256": "3b3d9f8f3a034d98d0a476f1794fa79c01e4e98a967ceb6777a66ba2d03ec1e1"
+    },
+    "lex": {
+     "asset": "en-ja-base-memory-lex.50.50.enja.s2t.bin.gz",
+     "name": "lex.50.50.enja.s2t.bin",
+     "gzSize": 2271808,
+     "gzSha256": "97280f18dfd1c7931ca77552ed59504019daaa38a8c2c5e0a794cf4b6a9e9d4b",
+     "size": 4128360,
+     "sha256": "edfb7eb47b98a2689b804ab3614c31b24f1257aa54b1154da3d85e1ae8152d9f"
+    }
+   }
+  },
+  "en>kn": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-kn-tiny-vocab.enkn.spm.gz",
+     "name": "vocab.enkn.spm",
+     "gzSize": 466934,
+     "gzSha256": "cfe5faf4ad2f2c280bbaf153bc8d8e837388279815281ff1c7687f1b3043e9d4",
+     "size": 1065180,
+     "sha256": "1d41f1f6b67a8c29fa3aabbc7758b766bdd9acdbeec7d1277ab60c8e492c8b7a"
+    },
+    "model": {
+     "asset": "en-kn-tiny-model.enkn.intgemm.alphas.bin.gz",
+     "name": "model.enkn.intgemm.alphas.bin",
+     "gzSize": 12822995,
+     "gzSha256": "e7e1be19bdcf8f9a66bc5a52a3c1ff55ec9c56200c7b574802cff91f74e4638a",
+     "size": 17141051,
+     "sha256": "17a5ddc86e24f62c04aa15272930275812b5c1674bec50a877528680d5834d2d"
+    },
+    "lex": {
+     "asset": "en-kn-tiny-lex.50.50.enkn.s2t.bin.gz",
+     "name": "lex.50.50.enkn.s2t.bin",
+     "gzSize": 1366227,
+     "gzSha256": "42105127714c15c79420d543c4db3801f584fc317c39b92ede0e474a3f6fe7b3",
+     "size": 2808304,
+     "sha256": "94b660f37c9c29a904b48498a7202846faaeef16f30668f356336c29cefc0f63"
+    }
+   }
+  },
+  "en>ko": {
+   "arch": "base-memory",
+   "version": "2.1",
+   "files": {
+    "trgvocab": {
+     "asset": "en-ko-base-memory-trgvocab.enko.spm.gz",
+     "name": "trgvocab.enko.spm",
+     "gzSize": 433113,
+     "gzSha256": "fa1268f0836fc74c7d9745457543c8577316930a6e0602661e2a1a92a6a13e4d",
+     "size": 815353,
+     "sha256": "2ece21b28dd7022d36127d17423a74dabf544787dfc1cf614f7b565f93a4a1d3"
+    },
+    "lex": {
+     "asset": "en-ko-base-memory-lex.50.50.enko.s2t.bin.gz",
+     "name": "lex.50.50.enko.s2t.bin",
+     "gzSize": 3328383,
+     "gzSha256": "050143917b837690119f3b96e0d228a5223892b03f2e5d992d3be513dd899547",
+     "size": 6449612,
+     "sha256": "96efba97d4bb93ab362e5569bea0f115184d2f68d63b67305ee663c18e32fbeb"
+    },
+    "srcvocab": {
+     "asset": "en-ko-base-memory-srcvocab.enko.spm.gz",
+     "name": "srcvocab.enko.spm",
+     "gzSize": 421683,
+     "gzSha256": "bf9c92881d70d46a9110dd995b6d9cda7f93aa30832519704b9cb115f982b5a2",
+     "size": 791280,
+     "sha256": "8d4e3141868efd410eb86c2b60d41aa6bc6b46e4c4b2c0b85e3792493c69d802"
+    },
+    "model": {
+     "asset": "en-ko-base-memory-model.enko.intgemm.alphas.bin.gz",
+     "name": "model.enko.intgemm.alphas.bin",
+     "gzSize": 33299215,
+     "gzSha256": "784241b56e4217aaa4f7fe5dbf214e879d30b27174494df00bf422758614aed5",
+     "size": 43849787,
+     "sha256": "ffe5ef2ce3f2e944055e35310bab186f6a70d533a0ee4394adf716a0e383afbb"
+    }
+   }
+  },
+  "en>lt": {
+   "arch": "tiny",
+   "version": "1.0a1",
+   "files": {
+    "vocab": {
+     "asset": "en-lt-tiny-vocab.enlt.spm.gz",
+     "name": "vocab.enlt.spm",
+     "gzSize": 422774,
+     "gzSha256": "82b12281c44d3e71c8b1881d63249b2e09f61664a3b3ae23e78a51f49525c718",
+     "size": 806827,
+     "sha256": "5d38fe70ff4a50368af756b715b69519c9ee064c27cbceeabc90d4e1a10f25a8"
+    },
+    "lex": {
+     "asset": "en-lt-tiny-lex.50.50.enlt.s2t.bin.gz",
+     "name": "lex.50.50.enlt.s2t.bin",
+     "gzSize": 1567446,
+     "gzSha256": "b5326d60b9ece92a7c4e2ea382c44b47f2a96f8aa1143ab5aa790da61200e032",
+     "size": 3325316,
+     "sha256": "8ad0fcebfbd1fac0ffebb897792a20901d160482849ba6f44ce319ad0335864c"
+    },
+    "model": {
+     "asset": "en-lt-tiny-model.enlt.intgemm.alphas.bin.gz",
+     "name": "model.enlt.intgemm.alphas.bin",
+     "gzSize": 12553696,
+     "gzSha256": "4ef714b42cf928c4fa5b27c2e4e654352854f148f5e92caffad62a3e8fffea16",
+     "size": 17141051,
+     "sha256": "1d5dcfa9a52450e37b8248bb8092f533c0cbf0d947a2dbfd9a07e361702b939c"
+    }
+   }
+  },
+  "en>lv": {
+   "arch": "tiny",
+   "version": "1.0a1",
+   "files": {
+    "vocab": {
+     "asset": "en-lv-tiny-vocab.enlv.spm.gz",
+     "name": "vocab.enlv.spm",
+     "gzSize": 427697,
+     "gzSha256": "9a38b046bb354d3dfcd4ce372dec846355c41bedbe4b949b8a65cb70e21ea3c2",
+     "size": 816287,
+     "sha256": "63146b49ce46ba1283b6956e38efdd4899d1a409cad9d2b6a06cbd4e32ca0808"
+    },
+    "lex": {
+     "asset": "en-lv-tiny-lex.50.50.enlv.s2t.bin.gz",
+     "name": "lex.50.50.enlv.s2t.bin",
+     "gzSize": 1526082,
+     "gzSha256": "b69f7d8a13a2661bec744174cd88bd2882e312ee6c1d2d63b84fde9ff68f653e",
+     "size": 3254780,
+     "sha256": "db4187d71d6b99e0104f8636902ea90e847158e2a566cdb4f31014131b3d9ed7"
+    },
+    "model": {
+     "asset": "en-lv-tiny-model.enlv.intgemm.alphas.bin.gz",
+     "name": "model.enlv.intgemm.alphas.bin",
+     "gzSize": 11926809,
+     "gzSha256": "5f7e14a2875194f04b4da52666e1a58eeee3a4be62683a8f0ab3ae4f224b3eb0",
+     "size": 17141051,
+     "sha256": "d09e251e0aafe2e96edf9508a75e81148f15681f80eab8948a0410844109af93"
+    }
+   }
+  },
+  "en>ml": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-ml-tiny-model.enml.intgemm.alphas.bin.gz",
+     "name": "model.enml.intgemm.alphas.bin",
+     "gzSize": 12287861,
+     "gzSha256": "cb0dbac6fbf9e63486022ad59e16c7cbef1841e0954c83723283b2cd273ab68c",
+     "size": 17141051,
+     "sha256": "c461749c8315f6417104cf4df32e5063e86cb101203f9629512294c1c8ab5337"
+    },
+    "vocab": {
+     "asset": "en-ml-tiny-vocab.enml.spm.gz",
+     "name": "vocab.enml.spm",
+     "gzSize": 470321,
+     "gzSha256": "b2bd7b77cda64154d0731a340578d59f92993d52d185c11f3c849116782c2df6",
+     "size": 1109000,
+     "sha256": "8282614894087e4ffab325cbdb3aeeba35677f770ef8f253c189b392fe1f4d52"
+    },
+    "lex": {
+     "asset": "en-ml-tiny-lex.50.50.enml.s2t.bin.gz",
+     "name": "lex.50.50.enml.s2t.bin",
+     "gzSize": 1231224,
+     "gzSha256": "057d8fa9c9d274bb6951fae410814d2c8f10033393243d51ba7f9c549ade1ff9",
+     "size": 2532960,
+     "sha256": "4a37286742244a130548b79823c9707bc0e56f373361e2cb56402f82e862c2b0"
+    }
+   }
+  },
+  "en>ms": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-ms-tiny-model.enms.intgemm.alphas.bin.gz",
+     "name": "model.enms.intgemm.alphas.bin",
+     "gzSize": 12861246,
+     "gzSha256": "86938b0d7d9bff01ca23bab0a025d060843aa6844f186351cce3afb5dc4c9bee",
+     "size": 17141051,
+     "sha256": "3d6961462ffa711413d513624d7e6399b3560c2b0994daa73b0a45699e657af8"
+    },
+    "lex": {
+     "asset": "en-ms-tiny-lex.50.50.enms.s2t.bin.gz",
+     "name": "lex.50.50.enms.s2t.bin",
+     "gzSize": 1964432,
+     "gzSha256": "75e4f46300e2cf9039c3961f721e0ea738fbd25618a9a3f21d6a72ab3b43e9d6",
+     "size": 3936428,
+     "sha256": "be8fec4866c9ed2cf669adaea2e259c4c22f34838032eb0ee117c10fcb968c4c"
+    },
+    "vocab": {
+     "asset": "en-ms-tiny-vocab.enms.spm.gz",
+     "name": "vocab.enms.spm",
+     "gzSize": 422534,
+     "gzSha256": "fff5e3fb854e3d71ce379aff86ad8cfcd553b65d57626cd0289021552080c19e",
+     "size": 802440,
+     "sha256": "c1f182330fb8c80778da36dd6e5bde59464db2390f623ea62817081cc759695a"
+    }
+   }
+  },
+  "en>nl": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-nl-tiny-vocab.ennl.spm.gz",
+     "name": "vocab.ennl.spm",
+     "gzSize": 431934,
+     "gzSha256": "4f4ca6c201a77041158ce77206a4541be6df35bf5eb525df38f58d66f5d8b718",
+     "size": 807541,
+     "sha256": "43ba3922c3bba2b76ca2e2124837c96518b0e31300b7d6d5ccce55ee10d86393"
+    },
+    "lex": {
+     "asset": "en-nl-tiny-lex.50.50.ennl.s2t.bin.gz",
+     "name": "lex.50.50.ennl.s2t.bin",
+     "gzSize": 2357424,
+     "gzSha256": "d0f8d6fd5853b6c4434bd647542a358b93a0f64cf5ea0d48faa587d6f574cd76",
+     "size": 4494892,
+     "sha256": "f780a6d74af4b141f551dcc0da56bab44a05a90ef53d63381269710f35eaa41b"
+    },
+    "model": {
+     "asset": "en-nl-tiny-model.ennl.intgemm.alphas.bin.gz",
+     "name": "model.ennl.intgemm.alphas.bin",
+     "gzSize": 12907110,
+     "gzSha256": "e9d3d6fad865f5ff28bc111250dda2912657e6f286242757c28b0d09088819ec",
+     "size": 17140899,
+     "sha256": "906690a58a0d72aff28bd4b941cbd0984d1e0a62958c0b21aebae378a656d822"
+    }
+   }
+  },
+  "en>pl": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "en-pl-tiny-lex.50.50.enpl.s2t.bin.gz",
+     "name": "lex.50.50.enpl.s2t.bin",
+     "gzSize": 1867380,
+     "gzSha256": "837b501774f6b173e0ee63ae16c6f304a71c272e483d9cceadca4488309750d6",
+     "size": 3642112,
+     "sha256": "409fbf5856cec372dffe0a3aa3c89462e2efbd783557272af84800a67195c38c"
+    },
+    "model": {
+     "asset": "en-pl-tiny-model.enpl.intgemm.alphas.bin.gz",
+     "name": "model.enpl.intgemm.alphas.bin",
+     "gzSize": 12573761,
+     "gzSha256": "711036d847db157db58aeb20b0d6fd013316e9bb246e35622237a450910b0ae6",
+     "size": 17140899,
+     "sha256": "60d45f43a5ac869a80f899751d2d1f0f456da9815d26db70e4d2e0fd18ed4a8f"
+    },
+    "vocab": {
+     "asset": "en-pl-tiny-vocab.enpl.spm.gz",
+     "name": "vocab.enpl.spm",
+     "gzSize": 436186,
+     "gzSha256": "eef35084cdb78d98b64b9a9173ead22aa6926e6a93d661e5ec689e12e1f072b6",
+     "size": 822587,
+     "sha256": "a1d27e6f5c0d29f406364ebf0382949d1c0affc750cec4380f3173150552f43e"
+    }
+   }
+  },
+  "en>pt": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "en-pt-tiny-lex.50.50.enpt.s2t.bin.gz",
+     "name": "lex.50.50.enpt.s2t.bin",
+     "gzSize": 2260203,
+     "gzSha256": "40187fce168c10f3a17c3ac77e9718d25475069fd94ff11fc0ea5f026b1dde86",
+     "size": 4345620,
+     "sha256": "dd0e64865277f0a1cf15a26a5b50e9e0570235afd8dab7c5e0249ad7057531d6"
+    },
+    "vocab": {
+     "asset": "en-pt-tiny-vocab.enpt.spm.gz",
+     "name": "vocab.enpt.spm",
+     "gzSize": 430795,
+     "gzSha256": "f486bd8a270eb29f355c227c3283504343a4240862c35b2b2a6304a3294d6ebb",
+     "size": 817234,
+     "sha256": "2326a27577b5ffa0b822c55fe850986961728097521de35fcc186f7d6dce72d4"
+    },
+    "model": {
+     "asset": "en-pt-tiny-model.enpt.intgemm.alphas.bin.gz",
+     "name": "model.enpt.intgemm.alphas.bin",
+     "gzSize": 12929465,
+     "gzSha256": "2734e93c0d034d123f50a62963f5f3866c320ce324eab3ea229745cbdc4d9ab6",
+     "size": 17140899,
+     "sha256": "8fb05a27509bea3f67d2f59506485584d5cdbdcafa82b251576c27e91bd7011e"
+    }
+   }
+  },
+  "en>ro": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "en-ro-tiny-vocab.enro.spm.gz",
+     "name": "vocab.enro.spm",
+     "gzSize": 417483,
+     "gzSha256": "ee7070c27f84f8f67b3ed6bb23556c01a92e704f8b48b91be80ea2f5a6db8d0b",
+     "size": 801522,
+     "sha256": "d89eedf6cbbcb30d7ed4b0b092189196ac2b010ec0c3ede33a6676b17ea1c95e"
+    },
+    "model": {
+     "asset": "en-ro-tiny-model.enro.intgemm.alphas.bin.gz",
+     "name": "model.enro.intgemm.alphas.bin",
+     "gzSize": 11856572,
+     "gzSha256": "dfd181a534905dfa137b1b358bca2db45b76bf66e847a3337daad092cd7de832",
+     "size": 17141051,
+     "sha256": "aa98c415e5beb1c5ee2f7d2508a3bbba949be223d7d9e5e1788ad0ae8598dda5"
+    },
+    "lex": {
+     "asset": "en-ro-tiny-lex.50.50.enro.s2t.bin.gz",
+     "name": "lex.50.50.enro.s2t.bin",
+     "gzSize": 1772349,
+     "gzSha256": "13a6ca1c48c360011ca6b1733a41cd5ec9f6ae818b51317ac61bbd0f67df1531",
+     "size": 3739880,
+     "sha256": "508bce64a8bc906a99043ad2f4855b4662e06f8827c1c6a75ab83181b4f17f81"
+    }
+   }
+  },
+  "en>ru": {
+   "arch": "tiny",
+   "version": "1.0a2",
+   "files": {
+    "lex": {
+     "asset": "en-ru-tiny-lex.50.50.enru.s2t.bin.gz",
+     "name": "lex.50.50.enru.s2t.bin",
+     "gzSize": 1301448,
+     "gzSha256": "016d4ec9f18b7ceef18b7bd06d753129d00c7ea83a3e78d7f0febdbaa43b6cdf",
+     "size": 2768468,
+     "sha256": "3587f93c10c1d457f874c2ba7ff4d5e2686fdaf7f3fd179cfefeacab3c6990b9"
+    },
+    "vocab": {
+     "asset": "en-ru-tiny-vocab.enru.spm.gz",
+     "name": "vocab.enru.spm",
+     "gzSize": 437815,
+     "gzSha256": "16b31617dd090fc28f20d4585ad18db170c015b201345c8b290bfca27c2ef48f",
+     "size": 904455,
+     "sha256": "56ee63e14e8cb926c394242adc3ed7cc602644c3d33058cff2ce2959d52a6258"
+    },
+    "model": {
+     "asset": "en-ru-tiny-model.enru.intgemm.alphas.bin.gz",
+     "name": "model.enru.intgemm.alphas.bin",
+     "gzSize": 12101644,
+     "gzSha256": "91e067bf21259225454857b0ea19a45ae63c953e02cd7977494bf79d2b3e9702",
+     "size": 17141051,
+     "sha256": "01db60f75a54ef39c617cbdfdd78759a6a216576efa9a9088da8a6433d90af77"
+    }
+   }
+  },
+  "en>sk": {
+   "arch": "tiny",
+   "version": "1.0a1",
+   "files": {
+    "vocab": {
+     "asset": "en-sk-tiny-vocab.ensk.spm.gz",
+     "name": "vocab.ensk.spm",
+     "gzSize": 425585,
+     "gzSha256": "5d399d8db6191f975a84448797e1e0d2ab4ae00c03d09ef85ef52cc088588fca",
+     "size": 808888,
+     "sha256": "cfa6a9e601d74686b117f041eb1ad9de94c34219110b67367d570a9e27026a46"
+    },
+    "lex": {
+     "asset": "en-sk-tiny-lex.50.50.ensk.s2t.bin.gz",
+     "name": "lex.50.50.ensk.s2t.bin",
+     "gzSize": 1423845,
+     "gzSha256": "6b7b0f02b956b81c85403d676267ed6cf3dfd4437c7923f556ef4a65e6e36b10",
+     "size": 3284256,
+     "sha256": "5cae8b042d1a7eb19cfcebd3bb45fafd2faf2a963a7693775079afdbf0393c9c"
+    },
+    "model": {
+     "asset": "en-sk-tiny-model.ensk.intgemm.alphas.bin.gz",
+     "name": "model.ensk.intgemm.alphas.bin",
+     "gzSize": 12490575,
+     "gzSha256": "19694172f3dcb4988f6c58385032814fdb44cbb8bed60556cad134dfc860815b",
+     "size": 17141051,
+     "sha256": "6806173ad92e25de54bd3eed91248cddeff622dd9e8133dc956d39204c296395"
+    }
+   }
+  },
+  "en>sl": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "en-sl-tiny-lex.50.50.ensl.s2t.bin.gz",
+     "name": "lex.50.50.ensl.s2t.bin",
+     "gzSize": 1425070,
+     "gzSha256": "7ac8f73331e5e31f893f13096ecb109171d1f6f897f1c1ab875b6e32a72dbbe1",
+     "size": 3318048,
+     "sha256": "11b7b9fa6ac9e43f2d34faef239889334b4b57925ffd319fe7f709055338cf06"
+    },
+    "vocab": {
+     "asset": "en-sl-tiny-vocab.ensl.spm.gz",
+     "name": "vocab.ensl.spm",
+     "gzSize": 417692,
+     "gzSha256": "b99a7bfa4a8f1060e58e0c260e058146a853e977e86dfd9ce9846acd05375061",
+     "size": 803212,
+     "sha256": "7cd295383c46824c05a05db76b543d3595f2516537dd22b77190a45c8919224d"
+    },
+    "model": {
+     "asset": "en-sl-tiny-model.ensl.intgemm.alphas.bin.gz",
+     "name": "model.ensl.intgemm.alphas.bin",
+     "gzSize": 12454923,
+     "gzSha256": "ad02e8e75cb2dd62c9d7922884807efebf4d5f7e934a0cb70cf3055398f2d9d0",
+     "size": 17141051,
+     "sha256": "d17b4e7ad9cdf53341b69b388f68919133bb40e009691c2648f635d15622a217"
+    }
+   }
+  },
+  "en>sq": {
+   "arch": "tiny",
+   "version": "2.0",
+   "files": {
+    "model": {
+     "asset": "en-sq-tiny-model.ensq.intgemm.alphas.bin.gz",
+     "name": "model.ensq.intgemm.alphas.bin",
+     "gzSize": 13235852,
+     "gzSha256": "033155a8700628bb059f0c0f039555a4b7d1cea037b581065240354973ad16fa",
+     "size": 17141051,
+     "sha256": "8a90d17ab2798509e639e544caa1d577f7cf87c31b9ab7e53890c8d1d59b6eee"
+    },
+    "vocab": {
+     "asset": "en-sq-tiny-vocab.ensq.spm.gz",
+     "name": "vocab.ensq.spm",
+     "gzSize": 431208,
+     "gzSha256": "bcffbcf0c4ed1c700716dde31e4c7f16618085ba6b07ec1bca09c75d196d35e6",
+     "size": 820048,
+     "sha256": "f27814dffca6102255ed7a338f2a83c16905a07e09444016187c768aaf9ac7b6"
+    },
+    "lex": {
+     "asset": "en-sq-tiny-lex.50.50.ensq.s2t.bin.gz",
+     "name": "lex.50.50.ensq.s2t.bin",
+     "gzSize": 1540407,
+     "gzSha256": "9855623e5e0c169f09bc6ffd1afc6ce9e1fd1e15f5328b64b7e943740d12d574",
+     "size": 3303648,
+     "sha256": "c901d1f5910315e0791720fa6f1275d79565e59d85013cf66b2f98cd9ba58ce1"
+    }
+   }
+  },
+  "en>sv": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-sv-tiny-model.ensv.intgemm.alphas.bin.gz",
+     "name": "model.ensv.intgemm.alphas.bin",
+     "gzSize": 12539657,
+     "gzSha256": "0e13a3bdf9c5862961ff520882cec33fe1b24f28abb2f467ed75d1cc8e1282b8",
+     "size": 17141051,
+     "sha256": "65ea0db8e658435846f297384face62dbf1804cfc92de8388b0e368e6ecc25a7"
+    },
+    "lex": {
+     "asset": "en-sv-tiny-lex.50.50.ensv.s2t.bin.gz",
+     "name": "lex.50.50.ensv.s2t.bin",
+     "gzSize": 1849032,
+     "gzSha256": "6b9dc6527a0459c3657438e5e6975ec1a28535ae40eaa0fb1511cd7e57028e15",
+     "size": 3948180,
+     "sha256": "5761c39887a0e0cd3dd38d22cadc31cecd2a43b0514c4bba96b426736e7fd72d"
+    },
+    "vocab": {
+     "asset": "en-sv-tiny-vocab.ensv.spm.gz",
+     "name": "vocab.ensv.spm",
+     "gzSize": 418656,
+     "gzSha256": "3cea59b74b5184dcb5ae5729582d9238bca8df73fc994446debe1386f127ab18",
+     "size": 793868,
+     "sha256": "ff7e366ff4228107e58d76ca348e7dea2eb325452363d68e0047e97fb483e40e"
+    }
+   }
+  },
+  "en>ta": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-ta-tiny-model.enta.intgemm.alphas.bin.gz",
+     "name": "model.enta.intgemm.alphas.bin",
+     "gzSize": 12381971,
+     "gzSha256": "38db5f6b294964283b6463e7cb2dbba26052522a2009231f53f1797a6d6e34f8",
+     "size": 17141051,
+     "sha256": "8c7d9ba830c15e2ba89a70307f301a62b7b2a51ae1e9f9a3938843eaa875af3d"
+    },
+    "vocab": {
+     "asset": "en-ta-tiny-vocab.enta.spm.gz",
+     "name": "vocab.enta.spm",
+     "gzSize": 463679,
+     "gzSha256": "06fa0df2c22e72489b36da102c083427664c4640ab66479754921ee4868abb3c",
+     "size": 1090089,
+     "sha256": "52a02652818903c82d4f2dd680aa89ee8993eaad40c04d3496ef119cb75fb710"
+    },
+    "lex": {
+     "asset": "en-ta-tiny-lex.50.50.enta.s2t.bin.gz",
+     "name": "lex.50.50.enta.s2t.bin",
+     "gzSize": 1400598,
+     "gzSha256": "793f8ff16f1341e7158db5d9541423f64b85848bbcf860579ea984e4321b9721",
+     "size": 2862696,
+     "sha256": "1c8a503dd72f1c59e0ee0a231bda8acfba510e38f767039c1daedf21d2e84fc4"
+    }
+   }
+  },
+  "en>te": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-te-tiny-model.ente.intgemm.alphas.bin.gz",
+     "name": "model.ente.intgemm.alphas.bin",
+     "gzSize": 12316522,
+     "gzSha256": "a3103d9b2b5de5289ae12e4aa572c269825bcedafac136dcbffb551c480357f3",
+     "size": 17141051,
+     "sha256": "a3fee2fcd39df975da28666c536adff60147dce59062fca6097bb42fb2a52500"
+    },
+    "lex": {
+     "asset": "en-te-tiny-lex.50.50.ente.s2t.bin.gz",
+     "name": "lex.50.50.ente.s2t.bin",
+     "gzSize": 1383362,
+     "gzSha256": "0dac7000518dd78cfeb04459931c6783297013bccb1edfba3de077e4eca62b8b",
+     "size": 2832156,
+     "sha256": "ea44d146f6b4614586654d91d7b677ee617e2367be2eccd72e81aa0fa359b92c"
+    },
+    "vocab": {
+     "asset": "en-te-tiny-vocab.ente.spm.gz",
+     "name": "vocab.ente.spm",
+     "gzSize": 466024,
+     "gzSha256": "b3e8f736b6fc86815e51b1b3c64df354e0721b2437e87e1c70057801080bfcec",
+     "size": 1056424,
+     "sha256": "41d0828d103a07e0608c604102ba4418fcb06e82b3742c1abc6d3ec343673e93"
+    }
+   }
+  },
+  "en>tr": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "en-tr-tiny-model.entr.intgemm.alphas.bin.gz",
+     "name": "model.entr.intgemm.alphas.bin",
+     "gzSize": 12999180,
+     "gzSha256": "ea220002d53a4d27aa56f0ad2ff1ab8ae448707f31a3ee1cb93075565e18c39a",
+     "size": 17141051,
+     "sha256": "ea3cd4ee09de190df265c78d84260e277a9a8a3ddff05eb55d72afe7fc0fdbf4"
+    },
+    "lex": {
+     "asset": "en-tr-tiny-lex.50.50.entr.s2t.bin.gz",
+     "name": "lex.50.50.entr.s2t.bin",
+     "gzSize": 1501265,
+     "gzSha256": "2850553ba7986a93911c26d2c903383a5fa8e692cec9b42ef48905a27d4ccc21",
+     "size": 3261300,
+     "sha256": "3aba0be842bd4c192659c781e6fdce8eb9b2b1fff29a40d22f75da369d59f46f"
+    },
+    "vocab": {
+     "asset": "en-tr-tiny-vocab.entr.spm.gz",
+     "name": "vocab.entr.spm",
+     "gzSize": 415717,
+     "gzSha256": "b28d5c094576fc130ba5029c474b50c2661a75c0fbc0b5d1852cfe8b1e004fe3",
+     "size": 798793,
+     "sha256": "a220363d60391f7ce3df8ec9785424dbc00c24d5786d1a4308cf8ca3ed3385c2"
+    }
+   }
+  },
+  "en>uk": {
+   "arch": "tiny",
+   "version": "1.0a2",
+   "files": {
+    "lex": {
+     "asset": "en-uk-tiny-lex.50.50.enuk.s2t.bin.gz",
+     "name": "lex.50.50.enuk.s2t.bin",
+     "gzSize": 1302898,
+     "gzSha256": "67a94469da38c80861d3b32a719d4fbf02e9f89cd18070d35565875c675ae703",
+     "size": 2822044,
+     "sha256": "8f63978540e82a2cae89101cab9a35e7ea0abd3de1fe234b2f769ed378b894f9"
+    },
+    "vocab": {
+     "asset": "en-uk-tiny-vocab.enuk.spm.gz",
+     "name": "vocab.enuk.spm",
+     "gzSize": 434872,
+     "gzSha256": "738c0d7679f5529f551faba49de898f3cd2eed1af3a084b60955a5464690ff14",
+     "size": 885736,
+     "sha256": "330fe40da410c7a41fcbf6aa98a2e619600b235b278c186c0f04c8ad1c2fbb7d"
+    },
+    "model": {
+     "asset": "en-uk-tiny-model.enuk.intgemm.alphas.bin.gz",
+     "name": "model.enuk.intgemm.alphas.bin",
+     "gzSize": 12433252,
+     "gzSha256": "aa854cd1b4ab71c4d165bb1c2515e11435edd4c5124aecec760c09dea231f3c9",
+     "size": 17141051,
+     "sha256": "66d2bc90cf1079743afb8c71e95182007c884c8f8a511685c1d47edda4a3e8af"
+    }
+   }
+  },
+  "en>zh-Hans": {
+   "arch": "base-memory",
+   "version": "2.2",
+   "files": {
+    "model": {
+     "asset": "en-zh-Hans-base-memory-model.enzh.intgemm.alphas.bin.gz",
+     "name": "model.enzh.intgemm.alphas.bin",
+     "gzSize": 32876595,
+     "gzSha256": "8f8ecfd3d13fac4d88b5860b984c5b4ea2c01f80ebf01f349d62e7bcc2ab0b58",
+     "size": 43849787,
+     "sha256": "4e5accc141373565ddc8fa1565bceaa8d0c3482a82cab8131c719ebcc6c2157c"
+    },
+    "srcvocab": {
+     "asset": "en-zh-Hans-base-memory-srcvocab.enzh.spm.gz",
+     "name": "srcvocab.enzh.spm",
+     "gzSize": 428010,
+     "gzSha256": "b5be504e41c213e79db8d61f183b140f92f9b1e09511ed4fbb29b0b4a557d1d9",
+     "size": 806952,
+     "sha256": "bd9b65504acc6d9726dd281f7defc2adb7c2c22d0688fe2f84697de25197c8c5"
+    },
+    "trgvocab": {
+     "asset": "en-zh-Hans-base-memory-trgvocab.enzh.spm.gz",
+     "name": "trgvocab.enzh.spm",
+     "gzSize": 446086,
+     "gzSha256": "787b045e6340d86c18b734e4b3543c01005e85af45f8465ece60f9e3ca1e23b5",
+     "size": 772004,
+     "sha256": "aded6993c36e440284d11cec3f6b8aef9c0e43188a772d80be342a713adf223d"
+    },
+    "lex": {
+     "asset": "en-zh-Hans-base-memory-lex.50.50.enzh.s2t.bin.gz",
+     "name": "lex.50.50.enzh.s2t.bin",
+     "gzSize": 3405416,
+     "gzSha256": "f72fd9020ca0da02409a977c58d30ed401cc6275695d0e2a51e27e6484e6e885",
+     "size": 6506248,
+     "sha256": "4a5e5827788060f1d718a8132b69440929387514a045796e9b77f935db68c055"
+    }
+   }
+  },
+  "es>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "es-en-tiny-lex.50.50.esen.s2t.bin.gz",
+     "name": "lex.50.50.esen.s2t.bin",
+     "gzSize": 1963159,
+     "gzSha256": "dbc1ec19c0db5a80a7f36beef88acfdf7091e5a920a3e52abe9a7baff373d4c8",
+     "size": 3860888,
+     "sha256": "f11a2c23ef85ab1fee1c412b908d69bc20d66fd59faa8f7da5a5f0347eddf969"
+    },
+    "vocab": {
+     "asset": "es-en-tiny-vocab.esen.spm.gz",
+     "name": "vocab.esen.spm",
+     "gzSize": 434843,
+     "gzSha256": "04fa808e4893d2f7e5158db80c0258dd2127be365fab17dc8ce61af7b4599faa",
+     "size": 825463,
+     "sha256": "909b1eea1face0d7f90a474fe29a8c0fef8d104b6e41e65616f864c964ba8845"
+    },
+    "model": {
+     "asset": "es-en-tiny-model.esen.intgemm.alphas.bin.gz",
+     "name": "model.esen.intgemm.alphas.bin",
+     "gzSize": 13063111,
+     "gzSha256": "4628372f58a3779afd9aab49df378a9d020e93ea99b130454a4646e34fa22dc7",
+     "size": 17140755,
+     "sha256": "4b6b7f451094aaa447d012658af158ffc708fc8842dde2f871a58404f5457fe0"
+    }
+   }
+  },
+  "et>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "et-en-tiny-model.eten.intgemm.alphas.bin.gz",
+     "name": "model.eten.intgemm.alphas.bin",
+     "gzSize": 11870005,
+     "gzSha256": "08e225a93f06ab17a4a21c9f381eb81f4c73c36c248133797a86163d06d09f8d",
+     "size": 17140754,
+     "sha256": "aac98a2371e216ee2d4843cbe896c617f6687501e17225ac83482eba52fd0028"
+    },
+    "vocab": {
+     "asset": "et-en-tiny-vocab.eten.spm.gz",
+     "name": "vocab.eten.spm",
+     "gzSize": 437426,
+     "gzSha256": "9a74e00f3e20d042fd8d03b01075d0c2758d04be8ee763f3bf8ab7bb06a0784a",
+     "size": 828426,
+     "sha256": "e3b66bc141f6123cd40746e2fb9b8ee4f89cbf324ab27d6bbf3782e52f15fa2d"
+    },
+    "lex": {
+     "asset": "et-en-tiny-lex.50.50.eten.s2t.bin.gz",
+     "name": "lex.50.50.eten.s2t.bin",
+     "gzSize": 1910984,
+     "gzSha256": "7f583ab3b4b13432cec291eb77f329af5ce68ef48e0dba8abc6b6a6d31c377cd",
+     "size": 3974944,
+     "sha256": "6992bedc590e60e610a28129c80746fe5f33144a4520e2c5508d87db14ca54f8"
+    }
+   }
+  },
+  "fa>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "fa-en-tiny-model.faen.intgemm.alphas.bin.gz",
+     "name": "model.faen.intgemm.alphas.bin",
+     "gzSize": 12895058,
+     "gzSha256": "c09ad18d41ccf49700ccfe93f165b78e14a3423ce26cf91374cd075094c090e4",
+     "size": 17141051,
+     "sha256": "aa326306c177e11129de5bfeba518abc499c0b6005492766748a9c9ea6f4c712"
+    },
+    "lex": {
+     "asset": "fa-en-tiny-lex.50.50.faen.s2t.bin.gz",
+     "name": "lex.50.50.faen.s2t.bin",
+     "gzSize": 1862608,
+     "gzSha256": "51c9364c06bede5df694e0e993dc886b0d6b196798b3576acfa85519ad633dbf",
+     "size": 3896420,
+     "sha256": "4828cb060bd4375f8aabb85fed39c18aca52b738838394546f2ddbf707a6f28e"
+    },
+    "vocab": {
+     "asset": "fa-en-tiny-vocab.faen.spm.gz",
+     "name": "vocab.faen.spm",
+     "gzSize": 436103,
+     "gzSha256": "9669a0f5797b62a74fd97baca09e8ac2e74e281ab38b225d7703ff11890b92f8",
+     "size": 843153,
+     "sha256": "bf36943053883d6c0fc98c2985f676a0a37042e796bad0e3df0a813d9d5393f4"
+    }
+   }
+  },
+  "fi>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "fi-en-tiny-lex.50.50.fien.s2t.bin.gz",
+     "name": "lex.50.50.fien.s2t.bin",
+     "gzSize": 2577774,
+     "gzSha256": "6f921e741b86ad8fb36c3aa3ac3fd7be63cf2e6a234b46599debf5ed86e4f5c8",
+     "size": 5046280,
+     "sha256": "07110471bcdf71ce248a471adc00b6fbb4ead00591a2fbfd24c0d00bcb552595"
+    },
+    "vocab": {
+     "asset": "fi-en-tiny-vocab.fien.spm.gz",
+     "name": "vocab.fien.spm",
+     "gzSize": 437377,
+     "gzSha256": "d791faf766f02d55132a4494408d01f46b0e368e4d88170c9ca0055dad4974a4",
+     "size": 821437,
+     "sha256": "30feb41f8297548bd94addd2e3dda57ad1153deaf88870f13764029d673518e0"
+    },
+    "model": {
+     "asset": "fi-en-tiny-model.fien.intgemm.alphas.bin.gz",
+     "name": "model.fien.intgemm.alphas.bin",
+     "gzSize": 13083734,
+     "gzSha256": "f5920b4d0e0c8b729eaf2d4447450f902656bdd1feb6911e0dc33f5ea80eba0a",
+     "size": 17140995,
+     "sha256": "1bcc9d3b178ca8d6a99e4ed4263044308cc94381c27b46930252d92fd9445c67"
+    }
+   }
+  },
+  "fr>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "fr-en-tiny-vocab.fren.spm.gz",
+     "name": "vocab.fren.spm",
+     "gzSize": 440889,
+     "gzSha256": "c06ce357835aa5f8e4a21085b550c8ce04faceefa2d355069fa01e3ea43ad9e9",
+     "size": 831382,
+     "sha256": "4c84b95b62c930f0791466d73eb996841eef474c96d0c2f0e6c6d80640f2005a"
+    },
+    "model": {
+     "asset": "fr-en-tiny-model.fren.intgemm.alphas.bin.gz",
+     "name": "model.fren.intgemm.alphas.bin",
+     "gzSize": 12395260,
+     "gzSha256": "c7f1d9032c255793c1580975b195de83de7cf20cba256af914ec0cdd081725de",
+     "size": 17140961,
+     "sha256": "185f76d24c2d400fe4ea0cb2487df77722641b97a3ef10633872e8a7fdf40e09"
+    },
+    "lex": {
+     "asset": "fr-en-tiny-lex.50.50.fren.s2t.bin.gz",
+     "name": "lex.50.50.fren.s2t.bin",
+     "gzSize": 4580180,
+     "gzSha256": "f1073982f8152bea681fccb8a681793373bf5b0b4b0c4233612fcd616ee35003",
+     "size": 8818768,
+     "sha256": "3148abf21ea98a4d69d0e4504e0d68a6c060204a9b9a39b76855aee1d5b2c8ea"
+    }
+   }
+  },
+  "gu>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "gu-en-tiny-model.guen.intgemm.alphas.bin.gz",
+     "name": "model.guen.intgemm.alphas.bin",
+     "gzSize": 12715155,
+     "gzSha256": "8ae941798d5084a9563baf81d0870374c808a5167d6e4b62dd438080a1e6f07c",
+     "size": 17141051,
+     "sha256": "7b16e4e64f2776c73d87db01922c091738566b6a6092a42488cbaee1385cb4ab"
+    },
+    "vocab": {
+     "asset": "gu-en-tiny-vocab.guen.spm.gz",
+     "name": "vocab.guen.spm",
+     "gzSize": 454219,
+     "gzSha256": "1d58fbbe568971e3705ca4db8cf40f50a67907732b65408c099357ff66db177d",
+     "size": 965143,
+     "sha256": "6ad2aa442cc04398bd06b4f03a1027939bbfbaac5f87b3d21f667406f4f62704"
+    },
+    "lex": {
+     "asset": "gu-en-tiny-lex.50.50.guen.s2t.bin.gz",
+     "name": "lex.50.50.guen.s2t.bin",
+     "gzSize": 1948028,
+     "gzSha256": "419ab8af56b2ca0924ff44bb57130035ff59d6148b15211023670ca2a831d795",
+     "size": 4197836,
+     "sha256": "af01dbec5a1555ddad7c4b19878ecda00e6f9d179ca76a40ab2413de6b081cb0"
+    }
+   }
+  },
+  "he>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "he-en-tiny-lex.50.50.heen.s2t.bin.gz",
+     "name": "lex.50.50.heen.s2t.bin",
+     "gzSize": 2140693,
+     "gzSha256": "dcfcbd29c7f67453afce92e907e91ebe1fcedeb391029db073c3f01795f279d5",
+     "size": 4636028,
+     "sha256": "427c88732cb93b28d2a947cace79f62aabceb7d6f4438516e85994b14a73b68e"
+    },
+    "vocab": {
+     "asset": "he-en-tiny-vocab.heen.spm.gz",
+     "name": "vocab.heen.spm",
+     "gzSize": 431264,
+     "gzSha256": "8beb3d55681356efe9478a7dd442b380e5427b90e4f5c4debb1e71161853443d",
+     "size": 845177,
+     "sha256": "45f5d413b9208c5f24340ab0e20a63604a572784d289baa2d788deea946f79a2"
+    },
+    "model": {
+     "asset": "he-en-tiny-model.heen.intgemm.alphas.bin.gz",
+     "name": "model.heen.intgemm.alphas.bin",
+     "gzSize": 12813758,
+     "gzSha256": "501684748d96533898e376a5af95e42a50cb609ed65ed17655deca459eb4ffca",
+     "size": 17141051,
+     "sha256": "7291cab3ec483b8cf524da96201fe947dca8c550132be21a06badeb946b5c079"
+    }
+   }
+  },
+  "hi>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "hi-en-tiny-model.hien.intgemm.alphas.bin.gz",
+     "name": "model.hien.intgemm.alphas.bin",
+     "gzSize": 12509701,
+     "gzSha256": "716e0892c74c60d6f7ef0ab44fd659de3e483f05b73bb3f98cef960b3018b6f9",
+     "size": 17141051,
+     "sha256": "c82fd6ed3794b79fb9dde0718a22324502a408a9eca73497b5d0a4b8024ec6de"
+    },
+    "vocab": {
+     "asset": "hi-en-tiny-vocab.hien.spm.gz",
+     "name": "vocab.hien.spm",
+     "gzSize": 449471,
+     "gzSha256": "c7ce7f9b5005ee34c427638277d0a9f5a71fd39f925abd89a793c80ff7c5996c",
+     "size": 925436,
+     "sha256": "9cbc02094ac2ebd75211b3bb6789a9d6fa112ce3c08e897f1645f18b21fbab00"
+    },
+    "lex": {
+     "asset": "hi-en-tiny-lex.50.50.hien.s2t.bin.gz",
+     "name": "lex.50.50.hien.s2t.bin",
+     "gzSize": 2225868,
+     "gzSha256": "e6600b9906cd682c7b81b8e17471cb9893a6d3d4b7afa11d2008e2ff279d5bf4",
+     "size": 4605984,
+     "sha256": "e789be33dfdb639e98f5cf9eb01aa945ec3c882f68f3c8860389cf846f0112d8"
+    }
+   }
+  },
+  "hr>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "hr-en-tiny-model.hren.intgemm.alphas.bin.gz",
+     "name": "model.hren.intgemm.alphas.bin",
+     "gzSize": 12878458,
+     "gzSha256": "a5368b0ce2c0eddda37274cc1d479deba7583b5b9a8d0188349c62c8778502e6",
+     "size": 17141051,
+     "sha256": "fa6c8220d3f1c41eb75b720859971dbe3acb6bf63691656c58faa4cdc28d918d"
+    },
+    "lex": {
+     "asset": "hr-en-tiny-lex.50.50.hren.s2t.bin.gz",
+     "name": "lex.50.50.hren.s2t.bin",
+     "gzSize": 1808553,
+     "gzSha256": "55a96c27407f5f9d78201d4d405a7890141503311db0b6e1f28af791f2fe4d9c",
+     "size": 3860080,
+     "sha256": "c9ef83603e41f78d41fa601ba9c7196be58518bd964bfe364f325665bc8bc7d0"
+    },
+    "vocab": {
+     "asset": "hr-en-tiny-vocab.hren.spm.gz",
+     "name": "vocab.hren.spm",
+     "gzSize": 414306,
+     "gzSha256": "5d07c3030f153a60c7997d90bf0f110cc2e117137497ed306ab9ece91678daa9",
+     "size": 796159,
+     "sha256": "4e9cc10e8ff4a4ed64fc90b45835385690e55f49b40e8efe471597d2e3a9cd24"
+    }
+   }
+  },
+  "hu>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "hu-en-tiny-vocab.huen.spm.gz",
+     "name": "vocab.huen.spm",
+     "gzSize": 439858,
+     "gzSha256": "fc59e52a4380d4bed13250517c0d0607007b574324e40d7098ff00ca6730bae4",
+     "size": 820746,
+     "sha256": "0db772702235b02d1f29abafb7a49ed77e54c60245b3a46e90716e74263aedd6"
+    },
+    "lex": {
+     "asset": "hu-en-tiny-lex.50.50.huen.s2t.bin.gz",
+     "name": "lex.50.50.huen.s2t.bin",
+     "gzSize": 2649209,
+     "gzSha256": "dfdccc5272ecf2edec1ecb41073f4fc3e2b1d5e77c563ae0464669a9bc8b622a",
+     "size": 5162428,
+     "sha256": "fff56b2501258ec4c46a8fc715caee7aeb15d853f859cdfacd3ef9903ed2fff1"
+    },
+    "model": {
+     "asset": "hu-en-tiny-model.huen.intgemm.alphas.bin.gz",
+     "name": "model.huen.intgemm.alphas.bin",
+     "gzSize": 13024608,
+     "gzSha256": "5d8fb2dd7f843af06cc42a4f5e55ae20b79694a5db65884a1f00e61d757f89e5",
+     "size": 17140899,
+     "sha256": "518356dbb0c071739318601963a87580fb41732652f52bd3635246330c186d9e"
+    }
+   }
+  },
+  "id>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "id-en-tiny-model.iden.intgemm.alphas.bin.gz",
+     "name": "model.iden.intgemm.alphas.bin",
+     "gzSize": 12822994,
+     "gzSha256": "e38aac8613f0cbdef7573ce7d57ac6e867f66278c77c0681bceb4d8dc9b95f17",
+     "size": 17141051,
+     "sha256": "eeed3d8c2c78ec7011b31b2419e1d2dfdf2a7cc0ee0dbb1fcd164c934cb5d328"
+    },
+    "vocab": {
+     "asset": "id-en-tiny-vocab.iden.spm.gz",
+     "name": "vocab.iden.spm",
+     "gzSize": 398004,
+     "gzSha256": "7b9a780eb4704f987ba996098d29bde39d3a167592d2320843a85b371cc70c59",
+     "size": 772941,
+     "sha256": "a2dd1462abd17cccbbf3fefc562131f06b293f8ff6a5efad73ebb0176810d835"
+    },
+    "lex": {
+     "asset": "id-en-tiny-lex.50.50.iden.s2t.bin.gz",
+     "name": "lex.50.50.iden.s2t.bin",
+     "gzSize": 1760709,
+     "gzSha256": "c46e02e79aa0eb8c19e9bd868916c0ac76c706259d1a2f0004b20e96bd892169",
+     "size": 4050348,
+     "sha256": "7a543087d4e9c1fe2f6b6f735b5e31aeadab80235e734c0388278722042ee3a2"
+    }
+   }
+  },
+  "is>en": {
+   "arch": "tiny",
+   "version": "1.0a1",
+   "files": {
+    "vocab": {
+     "asset": "is-en-tiny-vocab.isen.spm.gz",
+     "name": "vocab.isen.spm",
+     "gzSize": 437213,
+     "gzSha256": "b191650d808cabd45f3ab2081fd5cfd9a169e97a0eacc7a41ecbb97884507435",
+     "size": 820367,
+     "sha256": "67020a6ce013f06a1fca8b1f4c1a65c4fb8c679b231a236e7c6988570cbc8e06"
+    },
+    "model": {
+     "asset": "is-en-tiny-model.isen.intgemm.alphas.bin.gz",
+     "name": "model.isen.intgemm.alphas.bin",
+     "gzSize": 13929841,
+     "gzSha256": "8fd4408a8e8ae39cb78cc36416e9da7a887deee4daa25ce31eac4396bf29f6ab",
+     "size": 17140780,
+     "sha256": "29ff1cc6072372ee41f91d38dbf1cdfa4efb1a89a0c0c4200a443ee929e091b7"
+    },
+    "lex": {
+     "asset": "is-en-tiny-lex.50.50.isen.s2t.bin.gz",
+     "name": "lex.50.50.isen.s2t.bin",
+     "gzSize": 1434478,
+     "gzSha256": "42ef6160367b41f70d233d1c4b2d965bed4a3ed5b404d8f37a55dfa5085a15a2",
+     "size": 2926468,
+     "sha256": "790a9dd90e07b105437df60d79cb30fcb34fdce918b4aa5e94992953bcc42520"
+    }
+   }
+  },
+  "it>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "it-en-tiny-model.iten.intgemm.alphas.bin.gz",
+     "name": "model.iten.intgemm.alphas.bin",
+     "gzSize": 13071997,
+     "gzSha256": "8a3ece5e68e02e2f74ac2949a817042a0d4e97ccff2968c4fdfa18cce7a9285d",
+     "size": 17140899,
+     "sha256": "7dfdf189146d9353fdea264b9e4c8ac36441c770dc4353a8380b64e589dc035b"
+    },
+    "lex": {
+     "asset": "it-en-tiny-lex.50.50.iten.s2t.bin.gz",
+     "name": "lex.50.50.iten.s2t.bin",
+     "gzSize": 2625332,
+     "gzSha256": "7891f41a506686c9d3d9c0341d21445068faaef10cd9ccfddff372767cd40a72",
+     "size": 4977500,
+     "sha256": "e30ec549bd0da9ac42cccdcd3806d3be84d485f7fd329f90f6e40ee027e841d9"
+    },
+    "vocab": {
+     "asset": "it-en-tiny-vocab.iten.spm.gz",
+     "name": "vocab.iten.spm",
+     "gzSize": 427332,
+     "gzSha256": "bd2c43fefc33e65167482e6e81e9e22a03354bf499f34277a8da04ec6ace84fd",
+     "size": 812781,
+     "sha256": "603f3349657c3deb9736a0c567452d102a5a03c377dfdf1d32c428608f2cff1b"
+    }
+   }
+  },
+  "ja>en": {
+   "arch": "base-memory",
+   "version": "2.1",
+   "files": {
+    "lex": {
+     "asset": "ja-en-base-memory-lex.50.50.jaen.s2t.bin.gz",
+     "name": "lex.50.50.jaen.s2t.bin",
+     "gzSize": 4603265,
+     "gzSha256": "a304aac7909b7ea86e7eb0321637c53f189f6373d7a8d92cb861bdb3059f6c9f",
+     "size": 9348172,
+     "sha256": "525f412f0d210536c2933c78ae395fa0bf2b5ee6cc5dda61ebc2e79410ebaee4"
+    },
+    "model": {
+     "asset": "ja-en-base-memory-model.jaen.intgemm.alphas.bin.gz",
+     "name": "model.jaen.intgemm.alphas.bin",
+     "gzSize": 31943174,
+     "gzSha256": "d8d29d7c4004633424329438711a85467d97c78a15423d31901bb93e4aef9135",
+     "size": 43977787,
+     "sha256": "3a603e20bfe1be86071913f9e23ab5129075bc0a8490151020ac4821e4f17302"
+    },
+    "vocab": {
+     "asset": "ja-en-base-memory-vocab.jaen.spm.gz",
+     "name": "vocab.jaen.spm",
+     "gzSize": 762186,
+     "gzSha256": "ba09ccb8509ffcc9971bd8c255f127b73360f4e0c7c716520e24934622aded1a",
+     "size": 1443222,
+     "sha256": "5cb217758bae05877bb3f0c2f612e4e7c1e4cb03c10db11f4a47098d7ae62919"
+    }
+   }
+  },
+  "kn>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "kn-en-tiny-model.knen.intgemm.alphas.bin.gz",
+     "name": "model.knen.intgemm.alphas.bin",
+     "gzSize": 12900088,
+     "gzSha256": "d6bc22bc04b41d15062b31ca803794d413ba7323b0648279b525a9ea9ac1e236",
+     "size": 17141051,
+     "sha256": "49e8d3bd794b098047f7b177d9d0e6d3e49ac798c2b75bc132149cb46c5bfbfd"
+    },
+    "lex": {
+     "asset": "kn-en-tiny-lex.50.50.knen.s2t.bin.gz",
+     "name": "lex.50.50.knen.s2t.bin",
+     "gzSize": 2038390,
+     "gzSha256": "d39be0f47ee6515ec633da08cf2cf47dbd62bc9b69d12b2a7eceee1ed996b9fc",
+     "size": 4655776,
+     "sha256": "aa50a74f15e9ef8cf27a5b905c17037bd9d67883afde71b34c4138f9507fedfc"
+    },
+    "vocab": {
+     "asset": "kn-en-tiny-vocab.knen.spm.gz",
+     "name": "vocab.knen.spm",
+     "gzSize": 467121,
+     "gzSha256": "f1b4acd31d66fae77083dda2c12409e608c70be6fb03fdc087966273ccd9b40e",
+     "size": 1065636,
+     "sha256": "d729397a42dba5801f330927a9956527161d6e0711b59fcea7cd2e862e6f36cc"
+    }
+   }
+  },
+  "ko>en": {
+   "arch": "base-memory",
+   "version": "2.1",
+   "files": {
+    "model": {
+     "asset": "ko-en-base-memory-model.koen.intgemm.alphas.bin.gz",
+     "name": "model.koen.intgemm.alphas.bin",
+     "gzSize": 31453990,
+     "gzSha256": "b10769e5e190dac71f538a56829109d7641c53745092a4a90c3b0b7968a13d98",
+     "size": 43977787,
+     "sha256": "7cb30cbc0a86e242084756445268a2346136771c92b884d9b4ebb077f67d5507"
+    },
+    "lex": {
+     "asset": "ko-en-base-memory-lex.50.50.koen.s2t.bin.gz",
+     "name": "lex.50.50.koen.s2t.bin",
+     "gzSize": 4187710,
+     "gzSha256": "cd3adc7240efbcd95261f248ed3ce26716503434a1cdb1b6ec1d5d14cacdae19",
+     "size": 8617516,
+     "sha256": "b26291f063ce216a74239275f0485534a38111203e59d42a2a56ba62d6eeb196"
+    },
+    "vocab": {
+     "asset": "ko-en-base-memory-vocab.koen.spm.gz",
+     "name": "vocab.koen.spm",
+     "gzSize": 723633,
+     "gzSha256": "d5b1519d94bacbab2a66f5d7bba530d3f0ff9d51b259ee33f1ad0cf03483146c",
+     "size": 1410063,
+     "sha256": "1c72b740ab793cdc3a8f16913dd6b4e806c77421077dd2d85edeb7be38418598"
+    }
+   }
+  },
+  "lt>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "lt-en-tiny-model.lten.intgemm.alphas.bin.gz",
+     "name": "model.lten.intgemm.alphas.bin",
+     "gzSize": 12319717,
+     "gzSha256": "049a23b6e4c5b3e2da1b8e4e7ec9f6bb07581d8aa52d9c1c980533f8ac167b64",
+     "size": 17141051,
+     "sha256": "0aa4571ede6f68db2f14d2662875b4d2e6323aeccd75e3b4377ab9072a22db70"
+    },
+    "lex": {
+     "asset": "lt-en-tiny-lex.50.50.lten.s2t.bin.gz",
+     "name": "lex.50.50.lten.s2t.bin",
+     "gzSize": 2210671,
+     "gzSha256": "18d2303ecce40310db413b73cc96bcebd78a6572aa71215276a38b1e12f25868",
+     "size": 4724124,
+     "sha256": "f687821f4074063031b7857bd61232b4ef520f3cbac5a80d59993b27bf10a032"
+    },
+    "vocab": {
+     "asset": "lt-en-tiny-vocab.lten.spm.gz",
+     "name": "vocab.lten.spm",
+     "gzSize": 423503,
+     "gzSha256": "b43fc15dff0d742eba7d0d5158894d20e35cb77ea130b2106be715d565ce8574",
+     "size": 807623,
+     "sha256": "df3c6b7e9aa74ab4cce9f4ec73a44aac80be05fcd41ae55198a92c07c5ee3109"
+    }
+   }
+  },
+  "lv>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "lv-en-tiny-model.lven.intgemm.alphas.bin.gz",
+     "name": "model.lven.intgemm.alphas.bin",
+     "gzSize": 12461848,
+     "gzSha256": "32976ce85abf9c8cbf03e256d01af62edbf9240b245452ca57da3e8a2d8f6538",
+     "size": 17141051,
+     "sha256": "7a96dd363ae9b4485aa254ddbff042223a565a20bfe5ba0ba29b94d8ded0406a"
+    },
+    "vocab": {
+     "asset": "lv-en-tiny-vocab.lven.spm.gz",
+     "name": "vocab.lven.spm",
+     "gzSize": 427394,
+     "gzSha256": "aabb7aa4afc936a92f001156a01e5be3ec7e415c5fc2c1a1859aa84b1180fce7",
+     "size": 815278,
+     "sha256": "585a265757c071f5694d1bb7e65b73f38b1d065a62cda61510fa6c54fb87d2c9"
+    },
+    "lex": {
+     "asset": "lv-en-tiny-lex.50.50.lven.s2t.bin.gz",
+     "name": "lex.50.50.lven.s2t.bin",
+     "gzSize": 2044775,
+     "gzSha256": "8d7fbfd99eb64751be34edf6afad9e5f748e0d17690be6e3c4f5bbdc7d24468f",
+     "size": 4214476,
+     "sha256": "dff852d317f80169899e2e1132277cf922fa7a117b060e09a14dd19c0e1a02b8"
+    }
+   }
+  },
+  "ml>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "ml-en-tiny-lex.50.50.mlen.s2t.bin.gz",
+     "name": "lex.50.50.mlen.s2t.bin",
+     "gzSize": 2201148,
+     "gzSha256": "81c4307abfececa5f21417567b73fa4b9e313700d364219c8234b81b22a34b35",
+     "size": 5017972,
+     "sha256": "afb882ad10c9540c12fa105e1e5418a54ec8117f11c4f17d998adf1d445e308c"
+    },
+    "model": {
+     "asset": "ml-en-tiny-model.mlen.intgemm.alphas.bin.gz",
+     "name": "model.mlen.intgemm.alphas.bin",
+     "gzSize": 12569227,
+     "gzSha256": "e7ad5cac9394ca66d61040ffdd7b18996539289d76e7a4135fe0ab04a36725ae",
+     "size": 17141051,
+     "sha256": "5480719a5a8ac43acdf28db1c89a4d60837a475e1120ea0c4e021c4d5b7e6fd6"
+    },
+    "vocab": {
+     "asset": "ml-en-tiny-vocab.mlen.spm.gz",
+     "name": "vocab.mlen.spm",
+     "gzSize": 470370,
+     "gzSha256": "fe934ca4df6a2d0c0673dfb1f13631ab5046ab4a05d8e324f7e6682385db9d47",
+     "size": 1109047,
+     "sha256": "c6b2150c85a18cae437d4e7245ef29d4b3629b2c611fce812d115a59c3b80efe"
+    }
+   }
+  },
+  "ms>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "ms-en-tiny-vocab.msen.spm.gz",
+     "name": "vocab.msen.spm",
+     "gzSize": 422265,
+     "gzSha256": "96f50abba6931172f100f4a228def0f0ecac5e539c8eefab2e7fd084837e5036",
+     "size": 802191,
+     "sha256": "6db8c20803d5f9c9fff2b6c3950f5bda4a9fa14aaef1d92818f8a3d53fd850f9"
+    },
+    "lex": {
+     "asset": "ms-en-tiny-lex.50.50.msen.s2t.bin.gz",
+     "name": "lex.50.50.msen.s2t.bin",
+     "gzSize": 2052340,
+     "gzSha256": "a710aaa5fa3160e285f8e3f048d1e07d21aed9e68f1ae925e1f0ebfcb66dd7b0",
+     "size": 4371896,
+     "sha256": "1ef575be54a310eeace84c52e609f2a8c292f3c4b170376ee6ee3524c0c30316"
+    },
+    "model": {
+     "asset": "ms-en-tiny-model.msen.intgemm.alphas.bin.gz",
+     "name": "model.msen.intgemm.alphas.bin",
+     "gzSize": 12254391,
+     "gzSha256": "ebd66d300f32ea0273a2b5a7b5f7db894829171c6c12fe665dd8223630b04291",
+     "size": 17141051,
+     "sha256": "db5c9415591f8a35c5c72046227b9c9398acade5df8afb5e6ac9f11f7d6650d5"
+    }
+   }
+  },
+  "mt>en": {
+   "arch": "tiny",
+   "version": "1.0a1",
+   "files": {
+    "lex": {
+     "asset": "mt-en-tiny-lex.50.50.mten.s2t.bin.gz",
+     "name": "lex.50.50.mten.s2t.bin",
+     "gzSize": 1499771,
+     "gzSha256": "446908abed3edfd46a33e5c4ad85b36edd9c4eed104fe739df6d705d0c649dba",
+     "size": 3000868,
+     "sha256": "27fba2f530dc4e459e2acdcb0f575f20660bb18f20126a02327061dc5cd34ccd"
+    },
+    "model": {
+     "asset": "mt-en-tiny-model.mten.intgemm.alphas.bin.gz",
+     "name": "model.mten.intgemm.alphas.bin",
+     "gzSize": 13480024,
+     "gzSha256": "e9a476a961b70b74ba2231345ed6152698e639922a0fc0e259f1e85482eb38b9",
+     "size": 17140836,
+     "sha256": "7d86de7e2136b5ecf0b61f5cbd01418a1fdbb52f08b8eb9d7dfe2379bbdf2486"
+    },
+    "vocab": {
+     "asset": "mt-en-tiny-vocab.mten.spm.gz",
+     "name": "vocab.mten.spm",
+     "gzSize": 435137,
+     "gzSha256": "40c195f08afa28264a889bf8877769da18c8d8f59b729d1303134603a3dd1f7d",
+     "size": 817199,
+     "sha256": "01937c1cc6ea5c9d6ad93a42d3888a54bf12a7193411fed25327b698fdd4650d"
+    }
+   }
+  },
+  "nb>en": {
+   "arch": "tiny",
+   "version": "1.0a1",
+   "files": {
+    "vocab": {
+     "asset": "nb-en-tiny-vocab.nben.spm.gz",
+     "name": "vocab.nben.spm",
+     "gzSize": 290031,
+     "gzSha256": "1bd48f19d304810a9a3437e323353777d692a92a59711965a51d49b1a7216c29",
+     "size": 511372,
+     "sha256": "3cb4f4efc382d6e7242304e8649050da297469b69a604dd7480d8704fe4877b6"
+    },
+    "lex": {
+     "asset": "nb-en-tiny-lex.50.50.nben.s2t.bin.gz",
+     "name": "lex.50.50.nben.s2t.bin",
+     "gzSize": 689196,
+     "gzSha256": "4114a4d1a83e095b247a5d54fee76f7b8d200c8556f9d486578c594d6eb3d426",
+     "size": 1487760,
+     "sha256": "5ec9a1eb849cf8fde0908904808e65a0c5a3027f85b1b5b9944c6b15d424598d"
+    },
+    "model": {
+     "asset": "nb-en-tiny-model.nben.intgemm.alphas.bin.gz",
+     "name": "model.nben.intgemm.alphas.bin",
+     "gzSize": 10204333,
+     "gzSha256": "79033472b8d42ab0538f8710d1ee5c722c1e756d19944876c70e705a553a8261",
+     "size": 12980780,
+     "sha256": "03cef6aa909d2397420201551354c21010324fe155753d62b4eb190adca071be"
+    }
+   }
+  },
+  "nl>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "nl-en-tiny-lex.50.50.nlen.s2t.bin.gz",
+     "name": "lex.50.50.nlen.s2t.bin",
+     "gzSize": 2631413,
+     "gzSha256": "e46df3c51fd416714f694ee06edd289ca97514dedfa6d4ca34d08d3646d03ac0",
+     "size": 4940304,
+     "sha256": "15c473e6e5aef1fa3fe5cc804844e19a2c671d2e39169dcbc06f456ca4f9b2c0"
+    },
+    "vocab": {
+     "asset": "nl-en-tiny-vocab.nlen.spm.gz",
+     "name": "vocab.nlen.spm",
+     "gzSize": 431955,
+     "gzSha256": "3c8280e8378098284d21d5511093b26c331d62231e78ef5ee7e0107b8cc9dff3",
+     "size": 807730,
+     "sha256": "48a6331cb8a69d21dd24c6c2a15de44a07bcfd4a4470eaf4616849d77945f6b9"
+    },
+    "model": {
+     "asset": "nl-en-tiny-model.nlen.intgemm.alphas.bin.gz",
+     "name": "model.nlen.intgemm.alphas.bin",
+     "gzSize": 12957502,
+     "gzSha256": "f6f9ec38235adc8e7a90b555fcbe9cd4c36b2fcbfe17f8ee8b1ff6959a2867ed",
+     "size": 17140899,
+     "sha256": "187f9c8f1ffbcc8ecf0724b608ffed9f15bde262b9de5c4754f8d763b585969d"
+    }
+   }
+  },
+  "nn>en": {
+   "arch": "tiny",
+   "version": "1.0a1",
+   "files": {
+    "model": {
+     "asset": "nn-en-tiny-model.nnen.intgemm.alphas.bin.gz",
+     "name": "model.nnen.intgemm.alphas.bin",
+     "gzSize": 10407856,
+     "gzSha256": "18c0b55f8144dfad5c2b04acbb8bdb549a632c8e66c30c8d0fa751a5a0da32a0",
+     "size": 12980780,
+     "sha256": "17550943381bdfae30b1d8ee29b33b2da2c9ae4d4b9749e2e66b2946e27dce7d"
+    },
+    "lex": {
+     "asset": "nn-en-tiny-lex.50.50.nnen.s2t.bin.gz",
+     "name": "lex.50.50.nnen.s2t.bin",
+     "gzSize": 699015,
+     "gzSha256": "ae9bb28840eac973d129b21dc384ed49eaf569cb76c0b53ad16613b227ec45e1",
+     "size": 1506236,
+     "sha256": "b19abe7154430c1ee321e29391b14b2752c3350c3fbfcd1caf1ef7a0f9a30a97"
+    },
+    "vocab": {
+     "asset": "nn-en-tiny-vocab.nnen.spm.gz",
+     "name": "vocab.nnen.spm",
+     "gzSize": 290789,
+     "gzSha256": "4f17b4ff2408353f2e41754adc7f6ee9862104b7670d4f66e1ed317c5b4c9eae",
+     "size": 510942,
+     "sha256": "14625622062046b7c44eb79652efb113518bf4b52fa1b98a949934b7a94b0273"
+    }
+   }
+  },
+  "pl>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "pl-en-tiny-lex.50.50.plen.s2t.bin.gz",
+     "name": "lex.50.50.plen.s2t.bin",
+     "gzSize": 2508578,
+     "gzSha256": "3aa10c94ad8fc9bba477983c9c75683808dd077bef17855388614c56ed81c3f3",
+     "size": 4898024,
+     "sha256": "863afade0ba058fb0173fedef3d1fb14d0dcabc24c3b4584cb1fed8f84d6d879"
+    },
+    "vocab": {
+     "asset": "pl-en-tiny-vocab.plen.spm.gz",
+     "name": "vocab.plen.spm",
+     "gzSize": 436186,
+     "gzSha256": "eef35084cdb78d98b64b9a9173ead22aa6926e6a93d661e5ec689e12e1f072b6",
+     "size": 822587,
+     "sha256": "a1d27e6f5c0d29f406364ebf0382949d1c0affc750cec4380f3173150552f43e"
+    },
+    "model": {
+     "asset": "pl-en-tiny-model.plen.intgemm.alphas.bin.gz",
+     "name": "model.plen.intgemm.alphas.bin",
+     "gzSize": 13303930,
+     "gzSha256": "36be12e1627d2e9e17edcc5677d9999ec9679b211404ad936acd51527d318e0e",
+     "size": 17140899,
+     "sha256": "172a5f1d44bf8dd6a6eec3868b13b33ce265f3530e898fe11a80b739b821726e"
+    }
+   }
+  },
+  "pt>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "pt-en-tiny-vocab.pten.spm.gz",
+     "name": "vocab.pten.spm",
+     "gzSize": 430795,
+     "gzSha256": "f486bd8a270eb29f355c227c3283504343a4240862c35b2b2a6304a3294d6ebb",
+     "size": 817234,
+     "sha256": "2326a27577b5ffa0b822c55fe850986961728097521de35fcc186f7d6dce72d4"
+    },
+    "lex": {
+     "asset": "pt-en-tiny-lex.50.50.pten.s2t.bin.gz",
+     "name": "lex.50.50.pten.s2t.bin",
+     "gzSize": 2527416,
+     "gzSha256": "687546db7d19b6168e706d27d6d5a3ba38f0c9d7bf9d457fb52d10468ec899ac",
+     "size": 4801740,
+     "sha256": "702d9b09fbc020168998bb81afc927e74262f5a1455e9b443608a5d8efa4b52d"
+    },
+    "model": {
+     "asset": "pt-en-tiny-model.pten.intgemm.alphas.bin.gz",
+     "name": "model.pten.intgemm.alphas.bin",
+     "gzSize": 13060506,
+     "gzSha256": "7a4e4e2d3355518439119e35831d4c065797f5572a57c44488bd996a8de60fa3",
+     "size": 17140899,
+     "sha256": "b4a1fd101f59ca258bfb051a3a4e5762497b9f91d7e74f28b7a2d68dc075f8fa"
+    }
+   }
+  },
+  "ro>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "ro-en-tiny-vocab.roen.spm.gz",
+     "name": "vocab.roen.spm",
+     "gzSize": 417050,
+     "gzSha256": "c9a70590f11d714a616fa8fb3338c0b34bde211c0e0aeb15721914d3ff5b8e58",
+     "size": 800832,
+     "sha256": "2a690fbcd1b79bc9b99c43d582252720e0900245c82ecc813c8eb05cf063fd0c"
+    },
+    "model": {
+     "asset": "ro-en-tiny-model.roen.intgemm.alphas.bin.gz",
+     "name": "model.roen.intgemm.alphas.bin",
+     "gzSize": 12484377,
+     "gzSha256": "2bf7bbbe35ed648e4357a0ce274de12d1ff18dd4f93b48589e768f31f4e5c4ab",
+     "size": 17141051,
+     "sha256": "e7542557fc6dbafacddae7b48e67fcdb07bd67b3fb55a76139edf366eca5dbdb"
+    },
+    "lex": {
+     "asset": "ro-en-tiny-lex.50.50.roen.s2t.bin.gz",
+     "name": "lex.50.50.roen.s2t.bin",
+     "gzSize": 2075372,
+     "gzSha256": "7fbcc6c371da91483a918582c4cec0ae8a01228a663f5e08cfbe5b02c2e29e82",
+     "size": 4691708,
+     "sha256": "d242745eadff6f345784fccf1d58046061501b28c8190ba5912a9da5f056cd2f"
+    }
+   }
+  },
+  "ru>en": {
+   "arch": "tiny",
+   "version": "1.1",
+   "files": {
+    "model": {
+     "asset": "ru-en-tiny-model.ruen.intgemm.alphas.bin.gz",
+     "name": "model.ruen.intgemm.alphas.bin",
+     "gzSize": 12359801,
+     "gzSha256": "c356bbc54d2e99f3c6005ea29b06a820ff18e7c5bca6f916c978666ef2edb1c0",
+     "size": 17141051,
+     "sha256": "b1d85c13cfbb05e1d326dd6f0fb5ef270a2011b547450260f96567a93f446c94"
+    },
+    "lex": {
+     "asset": "ru-en-tiny-lex.50.50.ruen.s2t.bin.gz",
+     "name": "lex.50.50.ruen.s2t.bin",
+     "gzSize": 1891533,
+     "gzSha256": "372ce8a2c8c9f9ad380780c92cca95fc6daf1a8622580e6d3f28353ec0ef2abd",
+     "size": 4483844,
+     "sha256": "f654693577505fd38b1f3d220cdd4ffffbb45afb900a60cf751f0724eadc74e0"
+    },
+    "vocab": {
+     "asset": "ru-en-tiny-vocab.ruen.spm.gz",
+     "name": "vocab.ruen.spm",
+     "gzSize": 438364,
+     "gzSha256": "a99fa5b98168bed9eccf83bdf4f04ec856b04b5a68802b4fbeb91e624d406858",
+     "size": 905257,
+     "sha256": "93bdc941b16e523695c319f74778bca9fd8b75a25ad75020cdc98aef74cdc0fc"
+    }
+   }
+  },
+  "sk>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "sk-en-tiny-lex.50.50.sken.s2t.bin.gz",
+     "name": "lex.50.50.sken.s2t.bin",
+     "gzSize": 2247471,
+     "gzSha256": "1afaf8b5b0e8fd92d23bb33fd2d0333f1ead0bb2253c91c2bc25739c5d0915bf",
+     "size": 4913324,
+     "sha256": "18577a7ded6b9957c948f2a384683f7ce09def42336c8141eee7ba86b79e2c8e"
+    },
+    "vocab": {
+     "asset": "sk-en-tiny-vocab.sken.spm.gz",
+     "name": "vocab.sken.spm",
+     "gzSize": 425170,
+     "gzSha256": "da704fb0db3781886d5544f7505eb98857b36888a3d04d2935545d3a727d48e6",
+     "size": 808082,
+     "sha256": "7d25655bd15f34d77db5d2cb96a51c7943c5528f37f83b677a09bb0ea4e4f59b"
+    },
+    "model": {
+     "asset": "sk-en-tiny-model.sken.intgemm.alphas.bin.gz",
+     "name": "model.sken.intgemm.alphas.bin",
+     "gzSize": 12610696,
+     "gzSha256": "bbf2f8c6c5b18876e1a0478d43d5a400d293a8f595ce9f8a31a68555be838183",
+     "size": 17141051,
+     "sha256": "1686f94838ace314719e945606a09a66dafd40847dd3fd352ad3f7a969aac62f"
+    }
+   }
+  },
+  "sl>en": {
+   "arch": "tiny",
+   "version": "1.1",
+   "files": {
+    "vocab": {
+     "asset": "sl-en-tiny-vocab.slen.spm.gz",
+     "name": "vocab.slen.spm",
+     "gzSize": 417387,
+     "gzSha256": "4420e5a515beae7a7caa59c10130fe008e762ce7bc562c73f7b8828be0dd62e3",
+     "size": 803078,
+     "sha256": "54ed331d3435e2bdc5b02462180197b77631f466fc0e61897b5469449857dd2b"
+    },
+    "model": {
+     "asset": "sl-en-tiny-model.slen.intgemm.alphas.bin.gz",
+     "name": "model.slen.intgemm.alphas.bin",
+     "gzSize": 12697404,
+     "gzSha256": "32ac81a0c2396b71a91df635a6eb3f830843a5990c75a8e1b7a832bdb72fcb5c",
+     "size": 17141051,
+     "sha256": "70b17f5367dbb25903cba54da5250f34fc9dcb5b137f7f24d57a943bcc55c3a2"
+    },
+    "lex": {
+     "asset": "sl-en-tiny-lex.50.50.slen.s2t.bin.gz",
+     "name": "lex.50.50.slen.s2t.bin",
+     "gzSize": 2144466,
+     "gzSha256": "10f33e87f07af3ae61dfb70dab8733013614546cf709e8f411f3c6bb3247dfd2",
+     "size": 4588660,
+     "sha256": "7df48c47f08c851a72756628860104cc04e9c0e415a15d74cd6974605beb866a"
+    }
+   }
+  },
+  "sq>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "sq-en-tiny-model.sqen.intgemm.alphas.bin.gz",
+     "name": "model.sqen.intgemm.alphas.bin",
+     "gzSize": 12348867,
+     "gzSha256": "3ed88e38937e97f3d75365748c97e6def9b3f711cc6b4e1b6647d7146b0b0c16",
+     "size": 17141051,
+     "sha256": "4b0ce319e7c8f7e1836ce18cb6522c83268e8cff54f2a7f5dcef270250a44475"
+    },
+    "vocab": {
+     "asset": "sq-en-tiny-vocab.sqen.spm.gz",
+     "name": "vocab.sqen.spm",
+     "gzSize": 431044,
+     "gzSha256": "1f231d1ffd4a73d8a4153e72a0d6290f622d6d032f272fa1ab9dbb2b83eb1b32",
+     "size": 820200,
+     "sha256": "6b7ce057b54ed983eb47087254ea8673e20a857739fc5b57874c80c3301bb91d"
+    },
+    "lex": {
+     "asset": "sq-en-tiny-lex.50.50.sqen.s2t.bin.gz",
+     "name": "lex.50.50.sqen.s2t.bin",
+     "gzSize": 2075049,
+     "gzSha256": "c21f95a18afce3d73e761dea1dddb7e91560f8a4dd01884bfdebfe3f16e52229",
+     "size": 4256516,
+     "sha256": "b2f51df0bc14b9f89a29d39652a80167ef413eb1579957ecea825cb0a7575c60"
+    }
+   }
+  },
+  "sr>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "sr-en-tiny-lex.50.50.sren.s2t.bin.gz",
+     "name": "lex.50.50.sren.s2t.bin",
+     "gzSize": 2027795,
+     "gzSha256": "255b82a75fe731c3a2bf7d0f1e66cbef4ab0be0f3bafd149ab39b938b2c48a00",
+     "size": 4628048,
+     "sha256": "476d9731a1fd44811466abf2292523f11eaad57f0fb7a5cd30391e7720c7071a"
+    },
+    "model": {
+     "asset": "sr-en-tiny-model.sren.intgemm.alphas.bin.gz",
+     "name": "model.sren.intgemm.alphas.bin",
+     "gzSize": 12500613,
+     "gzSha256": "ad61310fc5a10b0a5b8df7f6289372aaf78c0dbeb779853c4116cde51e7bb0db",
+     "size": 17141051,
+     "sha256": "99c44e9690a7ed2c1f13468765c3b1db2b8a8ae739980e4056d45dca613a1966"
+    },
+    "vocab": {
+     "asset": "sr-en-tiny-vocab.sren.spm.gz",
+     "name": "vocab.sren.spm",
+     "gzSize": 423044,
+     "gzSha256": "9befd0c9bbe689cf562aacafc9abb1b39ea4481d0dd7ef4177d814daaa5fb494",
+     "size": 822509,
+     "sha256": "5cdbad076c8f5b11e3342f5011e9f56f22558523ca82aec9bab621ddc7614bdc"
+    }
+   }
+  },
+  "sv>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "model": {
+     "asset": "sv-en-tiny-model.sven.intgemm.alphas.bin.gz",
+     "name": "model.sven.intgemm.alphas.bin",
+     "gzSize": 12638360,
+     "gzSha256": "2b8cb33e365a0b381eb36b87d702340f8dbb0811cfcb07b9f56b75f25f413107",
+     "size": 17141051,
+     "sha256": "92d79e2725718b84aed486473bdfcbe6bba3e7094922d4bead8a121cfa346372"
+    },
+    "vocab": {
+     "asset": "sv-en-tiny-vocab.sven.spm.gz",
+     "name": "vocab.sven.spm",
+     "gzSize": 418138,
+     "gzSha256": "4a6d450e3b9bc0c22537d3d31bbc0a9905df2862e5adfa0b474d9cb57f5fd0d0",
+     "size": 793049,
+     "sha256": "93427195fac4125722ed778707478ef78cb77b3fdf1ed5b93bee9fd36e30a8ec"
+    },
+    "lex": {
+     "asset": "sv-en-tiny-lex.50.50.sven.s2t.bin.gz",
+     "name": "lex.50.50.sven.s2t.bin",
+     "gzSize": 2085811,
+     "gzSha256": "384a71b5cd9f6e0972f21ca8176b6169b1d09b582d996879830ebf592bb83ec5",
+     "size": 4645680,
+     "sha256": "1c4640765e806d905cdc4f51158f6f869c78709b9e8a43070877965fa13c160e"
+    }
+   }
+  },
+  "ta>en": {
+   "arch": "tiny",
+   "version": "2.0a1",
+   "files": {
+    "vocab": {
+     "asset": "ta-en-tiny-vocab.taen.spm.gz",
+     "name": "vocab.taen.spm",
+     "gzSize": 463814,
+     "gzSha256": "f9ff3ab7e8c7c90f5a84e034e2856c4c954e956b3062315d2df7805b138c0897",
+     "size": 1089980,
+     "sha256": "913e75e4fce0d34181fd7629cee95f3358fc4417896d023f8fec39380a69f352"
+    },
+    "lex": {
+     "asset": "ta-en-tiny-lex.50.50.taen.s2t.bin.gz",
+     "name": "lex.50.50.taen.s2t.bin",
+     "gzSize": 2347168,
+     "gzSha256": "681934de561e43fbb4919e8a2d167a2ed3db34ac614ad7240581f191172d256b",
+     "size": 5267272,
+     "sha256": "d2e5f66feb06d0cd20542f66f54c66d30230805b64ef08ebf6b8e5566461220a"
+    },
+    "model": {
+     "asset": "ta-en-tiny-model.taen.intgemm.alphas.bin.gz",
+     "name": "model.taen.intgemm.alphas.bin",
+     "gzSize": 12224779,
+     "gzSha256": "6ab7b87ced4aa5e8c4ed515d5760090cadd2a7de5c3b99de3c18892767802d7e",
+     "size": 17141051,
+     "sha256": "5aece5d94824cc42d2f0f95482df61ff279a7d7bc4119543a8523ea5829aa947"
+    }
+   }
+  },
+  "te>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "lex": {
+     "asset": "te-en-tiny-lex.50.50.teen.s2t.bin.gz",
+     "name": "lex.50.50.teen.s2t.bin",
+     "gzSize": 2115463,
+     "gzSha256": "4c21a09664d5132425a64ecf43e1ba12170a417080de1ef7ac1012bd53409d4f",
+     "size": 4815756,
+     "sha256": "5df84ca17e4cc76a73ef7d93f94f53a89f37a11a456f2b6373ff19c4ce4ef964"
+    },
+    "model": {
+     "asset": "te-en-tiny-model.teen.intgemm.alphas.bin.gz",
+     "name": "model.teen.intgemm.alphas.bin",
+     "gzSize": 13050465,
+     "gzSha256": "49dfc4d810a679d09b8a8776b5cf5f470198cc8e8ffeb63e6872e50b622d2170",
+     "size": 17141051,
+     "sha256": "e2ec7b13ba6148eba309244ee17dc935f1b71e95bbf57154216f6247877abb7e"
+    },
+    "vocab": {
+     "asset": "te-en-tiny-vocab.teen.spm.gz",
+     "name": "vocab.teen.spm",
+     "gzSize": 465769,
+     "gzSha256": "560e4ddcf46367491a8fe9523b3f21af2438132c1abb1a893ba8c06668839002",
+     "size": 1056197,
+     "sha256": "dd57e1d68316ae32f9ba3f77223f317ce39cd1ef72e69e6b06b7c1d1ba954052"
+    }
+   }
+  },
+  "tr>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "tr-en-tiny-vocab.tren.spm.gz",
+     "name": "vocab.tren.spm",
+     "gzSize": 428777,
+     "gzSha256": "dcac7d9d808664f74e8e587d5d12ff8867d2c872d44677487b9b9a61cbd43aec",
+     "size": 811353,
+     "sha256": "ed328e589a3ccd70fd3ce7773fc3c01d8b7b18c687464cacf17fd40a8c0daadd"
+    },
+    "lex": {
+     "asset": "tr-en-tiny-lex.50.50.tren.s2t.bin.gz",
+     "name": "lex.50.50.tren.s2t.bin",
+     "gzSize": 2354732,
+     "gzSha256": "afc56827d04a997252d55848409b17fbf9709d296c37170d63cb897e3c134213",
+     "size": 4662492,
+     "sha256": "d3374ab5267a73ee1aa1d926a298bd349426835f40856991ee959bc5cd4f9fce"
+    },
+    "model": {
+     "asset": "tr-en-tiny-model.tren.intgemm.alphas.bin.gz",
+     "name": "model.tren.intgemm.alphas.bin",
+     "gzSize": 12025552,
+     "gzSha256": "e71c4d4560a37e22f707791b6d75564eb34cf5eb660a1a385bf634113477bf98",
+     "size": 17140836,
+     "sha256": "bd18594ac5a7f1d9997e7ea5bd80272082219cf8b1ce604766e4f207eb86abbf"
+    }
+   }
+  },
+  "uk>en": {
+   "arch": "tiny",
+   "version": "1.1",
+   "files": {
+    "model": {
+     "asset": "uk-en-tiny-model.uken.intgemm.alphas.bin.gz",
+     "name": "model.uken.intgemm.alphas.bin",
+     "gzSize": 12443062,
+     "gzSha256": "e6c115da5516709a66bdb554e489dbb79edc09ca570c51cbc75cff27e8e32833",
+     "size": 17141051,
+     "sha256": "2e7b8bc9d2569d8b4ae244e964cdc343a0aa3735cc83ecb664be84a37cb45f48"
+    },
+    "lex": {
+     "asset": "uk-en-tiny-lex.50.50.uken.s2t.bin.gz",
+     "name": "lex.50.50.uken.s2t.bin",
+     "gzSize": 1726012,
+     "gzSha256": "5ae86094a8cdac0fbfa87acefef36f9072578b65dd60089312eb7eda8b983050",
+     "size": 3914120,
+     "sha256": "32b5e0df493671a223cb5cb32430181cbb7fe6b5562c91dbc3d35410d37e5ff6"
+    },
+    "vocab": {
+     "asset": "uk-en-tiny-vocab.uken.spm.gz",
+     "name": "vocab.uken.spm",
+     "gzSize": 435194,
+     "gzSha256": "c0f488d1a46de7532567157ac3a148d310ae0edcdb0c78cc09ad3ff74625d9f7",
+     "size": 886410,
+     "sha256": "8b51480dfc4ca2d7a08d2bfdaa9e57353ca97e6cf3d5f9aba4c0179d3665bfc0"
+    }
+   }
+  },
+  "vi>en": {
+   "arch": "tiny",
+   "version": "1.0",
+   "files": {
+    "vocab": {
+     "asset": "vi-en-tiny-vocab.vien.spm.gz",
+     "name": "vocab.vien.spm",
+     "gzSize": 396288,
+     "gzSha256": "e4be987c59c9224f179a64128f89a4f9790a2afefdcc30dde4f4172fdeacdbe2",
+     "size": 757250,
+     "sha256": "cb152765d1e71ea3cf96fdb339c764b7201be7b9ab32e20cfebcf16a20fc0939"
+    },
+    "lex": {
+     "asset": "vi-en-tiny-lex.50.50.vien.s2t.bin.gz",
+     "name": "lex.50.50.vien.s2t.bin",
+     "gzSize": 1825369,
+     "gzSha256": "85c2315213c729eb3a2e570c0f3eea47834e913af7497dabdd8d1d78006ff219",
+     "size": 3910184,
+     "sha256": "3a071ed3d982f6eb6ee116b84067bf70041e4229e43ea65ecb6d7c2796e8851b"
+    },
+    "model": {
+     "asset": "vi-en-tiny-model.vien.intgemm.alphas.bin.gz",
+     "name": "model.vien.intgemm.alphas.bin",
+     "gzSize": 12706168,
+     "gzSha256": "6f131b0824e5b920d8b2f1b4fae869029c56418c7c181e61a35040c85229306f",
+     "size": 17141051,
+     "sha256": "de4bf2b9ffb4d910e32720ec3a43655fb6f4062ce5219332f824fc1bdca7a5f4"
+    }
+   }
+  },
+  "zh-Hans>en": {
+   "arch": "base-memory",
+   "version": "2.1",
+   "files": {
+    "vocab": {
+     "asset": "zh-Hans-en-base-memory-vocab.zhen.spm.gz",
+     "name": "vocab.zhen.spm",
+     "gzSize": 755638,
+     "gzSha256": "fe39d4a342db496a796b135f669bff9de6145b79d70430d19b813344860350f8",
+     "size": 1359697,
+     "sha256": "dff594318ab7d8b7b60b844ab98ebe6b932ae8045fab15235404c787715965b3"
+    },
+    "model": {
+     "asset": "zh-Hans-en-base-memory-model.zhen.intgemm.alphas.bin.gz",
+     "name": "model.zhen.intgemm.alphas.bin",
+     "gzSize": 32137602,
+     "gzSha256": "471c997f0aa4784e9d31e94d866bc7b5c5c28cc09539c520790057bcc6d2ad09",
+     "size": 43977787,
+     "sha256": "5cd149601802fc8a18124a1c1306144dbbedc058630c4ddb2d53aa76fa9c7c06"
+    },
+    "lex": {
+     "asset": "zh-Hans-en-base-memory-lex.50.50.zhen.s2t.bin.gz",
+     "name": "lex.50.50.zhen.s2t.bin",
+     "gzSize": 4613529,
+     "gzSha256": "d0afb38bba1e5cad46dce147cb049cd268d343c119b2d64b38bf192729901b42",
+     "size": 9219192,
+     "sha256": "8524dd4c93ffd7f0ae7be32f77a7c14fea7cdbbebe34ea6ad0ec368d5ddd8b13"
+    }
+   }
+  }
+ }
+}

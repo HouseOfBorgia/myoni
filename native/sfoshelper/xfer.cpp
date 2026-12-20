@@ -13,6 +13,7 @@
 #include <QStringList>
 
 #include <cstdio>
+#include <cstdlib>
 
 namespace xfer {
 namespace {
@@ -83,6 +84,11 @@ void start(Put put) {
   static Callbacks cb;
   if (!bus.registerVirtualObject(kOwnPath, &cb))
     fprintf(stderr, "[xfer] could not register %s\n", qPrintable(kOwnPath));
+  // Myoni itself only: a web app (MYONI_APP) holding the name would get
+  // the links from other apps (sfos.cpp Opener) and keep Myoni from it
+  const char* app = getenv("MYONI_APP");
+  if (app && *app)
+    return;
   g_haveName = bus.registerService(kOwnName);
   if (!g_haveName)
     fprintf(stderr, "[xfer] %s taken: Transfers' cancel/restart buttons go to the unique name\n",

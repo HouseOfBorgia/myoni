@@ -26,6 +26,11 @@ class Choices {
   // From a page (preload page:choose): { title, selected, options: [{ label,
   // group, disabled, hidden }] }. Resolves with the chosen index, or -1.
   request(e, opts) {
+    // One at a time: another frame's (another tab's, an iframe's) request
+    // while one is open gets nothing rather than taking the user's answer.
+    const busy = this.pending;
+    if (busy && !e.own && (busy.wc !== e.sender || busy.frame !== e.senderFrame))
+      return Promise.resolve(-1);
     this.cancel();
     const o = opts && typeof opts === 'object' ? opts : {};
     const list = Array.isArray(o.options) ? o.options.slice(0, MAX_OPTIONS) : [];
@@ -39,11 +44,11 @@ class Choices {
     const id = ++this.seq;
     let host = '';
     try {
-      host = new URL(e.sender.getURL()).hostname;
+      host = new URL((e.senderFrame && e.senderFrame.url) || e.sender.getURL()).hostname;
     } catch (err) { /* about:blank and such */ }
     const selected = Number.isInteger(o.selected) ? o.selected : -1;
     return new Promise((resolve) => {
-      this.pending = { id, wc: e.sender, resolve, count: options.length };
+      this.pending = { id, wc: e.sender, frame: e.senderFrame, resolve, count: options.length };
       log(`dropdown ${id} for ${host || '?'}: ${options.length} options`);
       this.ask({ id, host, title: String(o.title || '').slice(0, 120), selected, options });
     });

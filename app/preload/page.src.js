@@ -16,7 +16,39 @@
 
 const { ipcRenderer, contextBridge, webFrame } = require('electron');
 
+// A page that writes a frame with document.open() (w3schools' Try it
+// result, editors' previews) erases every listener on that frame's window
+// and document, Myoni's too: its fields then got no keyboard. This world's
+// own EventTarget methods (the page's are another world's) keep a list of
+// what Myoni adds to the window and the document, and the list goes back on
+// when the document's children are replaced (adding a listener twice is a
+// no-op). One-time listeners are left out.
+const keptListeners = [];
+{
+  const add = EventTarget.prototype.addEventListener;
+  const remove = EventTarget.prototype.removeEventListener;
+  const capt = (o) => !!(o === true || (o && typeof o === 'object' && o.capture));
+  EventTarget.prototype.addEventListener = function (type, fn, opts) {
+    if ((this === window || this === document) && fn && !(opts && typeof opts === 'object' && opts.once))
+      keptListeners.push([this, type, fn, opts]);
+    return add.call(this, type, fn, opts);
+  };
+  EventTarget.prototype.removeEventListener = function (type, fn, opts) {
+    const i = keptListeners.findIndex((k) => k[0] === this && k[1] === type && k[2] === fn && capt(k[3]) === capt(opts));
+    if (i >= 0)
+      keptListeners.splice(i, 1);
+    return remove.call(this, type, fn, opts);
+  };
+  try {
+    new MutationObserver(() => {
+      for (const [target, type, fn, opts] of keptListeners)
+        add.call(target, type, fn, opts);
+    }).observe(document, { childList: true });
+  } catch (e) { /* no document */ }
+}
+
 // @include ../shared/kbdfield.js
+// @include ../shared/trdom.js
 
 const isTop = window === window.top;
 const PINCH_MAX = 5;   // as main/tabs.js
@@ -49,6 +81,20 @@ function styleEl(css) {
   const st = document.createElement('style');
   st.textContent = css;
   return st;
+}
+// Styles for Myoni's shadow roots, as a constructed sheet: a page's CSP
+// (style-src without 'unsafe-inline': Stripe's checkout) blocks a <style>
+// element, here too, and a constructed sheet is not its to block. With the
+// <style> blocked the handle picture drew at its own pixel size, so
+// enormous on the phone (2026-12-19; PC: 200 px for 20 under such a CSP).
+function styleInto(root, css) {
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    root.adoptedStyleSheets = [sheet];
+    return;
+  } catch (e) { /* no constructed sheets */ }
+  root.append(styleEl(css));
 }
 // A theme icon (main/theme.js) as a white canvas, or null without the theme.
 function themeIcon(name) {
@@ -158,6 +204,30 @@ try {
         getter(Navigator.prototype, 'plugins', empty);
         getter(Navigator.prototype, 'mimeTypes', empty);
         getter(Navigator.prototype, 'pdfViewerEnabled', () => false);
+        // window.orientation and orientationchange, as Chrome on Android
+        // has them (Chromium builds them only there), from the screen's
+        // orientation. Bot checks count them: with no plugins and neither
+        // of these, Bing's (a BotD) took Myoni for a headless browser
+        // ("B=Q") and turned its picture searches away (2026-12-19).
+        try {
+          const so = screen.orientation;
+          if (so && !('orientation' in window)) {
+            const angle = () => { const a = so.angle | 0; return a === 270 ? -90 : a; };
+            Object.defineProperty(window, 'orientation', { get: { orientation() { return angle(); } }.orientation, configurable: true, enumerable: true });
+            let handler = null;
+            Object.defineProperty(window, 'onorientationchange', {
+              get: { onorientationchange() { return handler; } }.onorientationchange,
+              set: { onorientationchange(f) { handler = typeof f === 'function' ? f : null; } }.onorientationchange,
+              configurable: true, enumerable: true,
+            });
+            so.addEventListener('change', () => {
+              const ev = new Event('orientationchange');
+              window.dispatchEvent(ev);
+              if (handler)
+                try { handler.call(window, ev); } catch (err) { setTimeout(() => { throw err; }); }
+            });
+          }
+        } catch (e) { /* none then */ }
         const ANGLE = /^ANGLE \((.+?), (.+), (?:OpenGL ES|OpenGL|Vulkan)[^)]*\)$/;
         for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
           method(C && C.prototype, 'getParameter', function (real, a) {
@@ -261,8 +331,13 @@ try {
 // before any of the page's own scripts, as uBlock Origin runs them. Each
 // is self-contained; executeInMainWorld compiles it there itself, so the
 // page's Content-Security-Policy doesn't apply to it.
+// (The same call says whether videos wait for a tap: startAutoplay below.)
+let startAutoplay = 'auto';
 try {
-  const scripts = ipcRenderer.sendSync('page:scriptlets', location.href);
+  const got = ipcRenderer.sendSync('page:scriptlets', location.href);
+  const scripts = got && got.scripts;
+  if (got && got.autoplay === 'tap')
+    startAutoplay = 'tap';
   if (Array.isArray(scripts)) {
     for (const code of scripts) {
       try {
@@ -421,6 +496,62 @@ try {
     } });
   }, args: [choosePick] });
 } catch (e) { /* not Electron's preload */ }
+
+// ---- videos start after a tap (Settings, Performance: Videos start;
+// pcfg.autoplay 'tap'; 0.4.0 step 11, off until a phone A/B wins). Chromium's
+// own policy (user-gesture-required) still lets muted videos play by
+// themselves (Reddit's feed): here a video that starts with no tap in the
+// last 5 s (navigator.userActivation) is paused at its play event, in the
+// page itself and in every shadow root the page makes (a player's video
+// there: the event stays inside). One started with a tap may go on and on;
+// video calls (a MediaStream) are never held. Only in pages loaded while
+// the setting says so (startAutoplay, known at the frame's start): with
+// the default nothing of the page's own changes (attachShadow stays
+// Chromium's). Set back to automatic, such a page holds no more videos.
+const holdName = '__myoni_hold_' + Math.random().toString(36).slice(2);
+let videosHeld = 0;
+if (startAutoplay === 'tap') try {
+  contextBridge.executeInMainWorld({ func: (name) => {
+    let mode = 'tap';
+    const allowed = new WeakSet();
+    const held = () => dispatchEvent(new CustomEvent(name + '-held'));
+    const check = (v) => {
+      if (!(v instanceof HTMLMediaElement) || allowed.has(v))
+        return;
+      if (typeof MediaStream !== 'undefined' && v.srcObject instanceof MediaStream)
+        return;
+      if (navigator.userActivation && navigator.userActivation.isActive) {
+        allowed.add(v);
+        return;
+      }
+      if (mode === 'tap') {
+        v.pause();
+        held();
+      }
+    };
+    const onPlay = (e) => check(e.composedPath ? e.composedPath()[0] : e.target);
+    addEventListener(name, (e) => { mode = e.detail === 'tap' ? 'tap' : 'auto'; }, true);
+    document.addEventListener('play', onPlay, true);
+    const attach = Element.prototype.attachShadow;
+    Object.defineProperty(Element.prototype, 'attachShadow', { configurable: true, writable: true, value: function attachShadow(init) {
+      const root = attach.call(this, init);
+      try {
+        root.addEventListener('play', onPlay, true);
+      } catch (e) { /* not a root */ }
+      return root;
+    } });
+  }, args: [holdName] });
+  addEventListener(holdName + '-held', () => {
+    videosHeld++;
+    if (pcfg.stats && videosHeld <= 20)
+      ipcRenderer.send('page:raf', `[media] a video held until a tap (${videosHeld} on ${location.host})`);
+  });
+} catch (e) { /* not Electron's preload */ }
+function tellAutoplay() {
+  try {
+    dispatchEvent(new CustomEvent(holdName, { detail: pcfg.autoplay === 'tap' ? 'tap' : 'auto' }));
+  } catch (e) { /* none */ }
+}
 
 // ---- cameras (native/camera: the phone's cameras as V4L2 devices for
 // Chromium, named "Back camera", "Front camera", "Back camera 2"). Chromium can't tell
@@ -688,8 +819,11 @@ try {
 // secure page, a user's tap just before, http(s) links; files not taken
 // (canShare says so). The promise resolves when the sheet is asked for.
 const shareBridge = {
-  share: (d) => ipcRenderer.invoke('page:share', d).then((r) => (r && r.ok ? '' : String((r && r.err) || 'AbortError')),
-    () => 'AbortError'),
+  // the tap checked here too, in this world: the page's own world can fake
+  // navigator.userActivation (a getter of its own), this one can't
+  share: (d) => (navigator.userActivation && navigator.userActivation.isActive
+    ? ipcRenderer.invoke('page:share', d).then((r) => (r && r.ok ? '' : String((r && r.err) || 'AbortError')), () => 'AbortError')
+    : Promise.resolve('NotAllowedError')),
 };
 try {
   contextBridge.executeInMainWorld({ args: [shareBridge], func: (B) => {
@@ -741,6 +875,36 @@ try {
   } });
 } catch (e) { /* no share then */ }
 
+// ---- alert(), confirm() and prompt(): Myoni's own dialog (the toolbar's,
+// main/index.js page:dialog). Electron draws its own with GTK, which Myoni
+// hasn't got, and one alert() took Myoni down: the tabs have disableDialogs
+// (main/tabs.js), and these take the page's calls where this preload runs
+// (a frame it doesn't run in gets the quiet answers: nothing, false, null).
+// Synchronous as the real ones: the page waits for the answer.
+const dialogBridge = {
+  ask: (type, message, def) => {
+    try {
+      const r = ipcRenderer.sendSync('page:dialog', { type, message: String(message).slice(0, 5000), def: String(def).slice(0, 5000) });
+      return r && typeof r === 'object' ? { ok: !!r.ok, text: typeof r.text === 'string' ? r.text : null } : { ok: false, text: null };
+    } catch (e) {
+      return { ok: false, text: null };
+    }
+  },
+};
+try {
+  contextBridge.executeInMainWorld({ args: [dialogBridge], func: (B) => {
+    const str = (v) => { try { return v === undefined ? '' : String(v); } catch (e) { return ''; } };
+    const alert = function alert(message) { B.ask('alert', str(message), ''); };
+    const confirm = function confirm(message) { return !!B.ask('confirm', str(message), '').ok; };
+    const prompt = function prompt(message, def) {
+      const r = B.ask('prompt', str(message), def === undefined || def === null ? '' : str(def));
+      return r.ok ? String(r.text === null ? '' : r.text) : null;
+    };
+    for (const [k, f] of [['alert', alert], ['confirm', confirm], ['prompt', prompt]])
+      Object.defineProperty(window, k, { value: f, writable: true, configurable: true, enumerable: true });
+  } });
+} catch (e) { /* the quiet answers then */ }
+
 const kf = myoniKbdField((o) => {
   if (o && o.vp && !isTop)
     return;
@@ -748,6 +912,10 @@ const kf = myoniKbdField((o) => {
 });
 ipcRenderer.on('kbd:apply', (e, t, isPre, rs, rl) => kf.apply(String(t), !!isPre, rs | 0, rl | 0));
 ipcRenderer.on('kbd:closed', () => kf.closed());
+// keys for a frame in a process of its own (main/index.js page:kbd): the
+// main process's key events reach only the top page's process
+ipcRenderer.on('kbd:key', (e, name) => kf.key(String(name)));
+ipcRenderer.on('kbd:reveal', () => kf.reveal());
 
 // ---- selecting text, Sailfish's way: a finger held on text selects the
 // word under it; held on, its line, then its paragraph, then all of the
@@ -780,6 +948,147 @@ addEventListener('selectstart', (e) => {
   if (fingers > 0)
     e.preventDefault();
 }, true);
+// A field's selectstart stays inside the field (Blink: dispatched in its
+// user-agent shadow tree), so a double tap in one selected its word with
+// Chromium's tiny handles and Cut/Copy/Paste menu (operator
+// 2026-12-19: email and password fields, Stripe's frames): the second tap's
+// mousedown (detail 2: a double tap) is cancelled in fields, so the caret
+// stays where the first tap put it. Myoni's own hold selects there instead.
+// A tap in a field that holds a selection (Myoni's, after a hold) is
+// Blink's "tap inside the selection": Chromium's handles on it and its
+// Cut/Copy/Paste menu (operator 2026-12-20: "a second tap brings
+// Chromium's handles and controls", Stripe, odeon). As in Silica, the
+// selection goes and the caret goes where the finger was, put there from
+// here, so with no handles. (Not the tap that ends a hold: hold.eat.
+// Email and number fields have no offsets: left to Blink.) A tap on selected
+// page text lets go of the selection.
+addEventListener('mousedown', (e) => {
+  if (!e.isTrusted || Date.now() - hold.eat < 700)
+    return;
+  const p = e.composedPath()[0];
+  const el = p && p.nodeType === 1 ? p : p && p.parentElement;
+  if (!el || !el.closest)
+    return;
+  const field = el.closest('input, textarea');
+  const editable = !field && el.isContentEditable;
+  if (!field && !editable) {
+    // Page text: a tap on the selection was Blink's "tap inside the
+    // selection" too (Chromium's handles, at times its menu: operator
+    // 2026-12-20). As a tap beside it, and in Silica, it lets go of it.
+    const sel = getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount)
+      return;
+    let inside = false;
+    try {
+      for (const q of sel.getRangeAt(0).getClientRects())
+        if (e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom)
+          inside = true;
+    } catch (err) { /* no rects */ }
+    if (!inside)
+      return;
+    e.preventDefault();
+    sel.removeAllRanges();
+    return;
+  }
+  if (e.detail >= 2) {
+    e.preventDefault();
+    return;
+  }
+  let act = document.activeElement;
+  while (act && act.shadowRoot && act.shadowRoot.activeElement)
+    act = act.shadowRoot.activeElement;
+  if (field) {
+    if (act !== field)
+      return;
+    let a, b;
+    try {
+      a = field.selectionStart;
+      b = field.selectionEnd;
+    } catch (err) {
+      return;
+    }
+    if (a === null || b === null || a === b)
+      return;
+    e.preventDefault();
+    const c = caretAt(e.clientX, e.clientY);
+    const off = c && c.node === field ? c.off : b;
+    try { field.setSelectionRange(off, off); } catch (err) { /* left as it is */ }
+    return;
+  }
+  const sel = getSelection();
+  if (!sel || sel.isCollapsed || !act || !(act === el || act.contains(el)))
+    return;
+  e.preventDefault();
+  const c = caretAt(e.clientX, e.clientY);
+  try {
+    if (c && act.contains(c.node))
+      sel.collapse(c.node, c.off);
+    else
+      sel.collapseToEnd();
+  } catch (err) { /* left as it is */ }
+}, true);
+// Chromium's own selection handles in fields. Blink marks any selection a
+// touch made in an editable place as one with handles (a long press before
+// Myoni's hold; a tap inside Myoni's selection), and Chromium shows its
+// tiny pair and its Cut/Copy/Paste menu for those. A field's selectstart
+// never leaves the field, so that can't be cancelled (operator 2026-12-19).
+// A selection set from script has no handles (Blink: SetSelectionOptions
+// ShouldShowHandle false), and setting the same one again takes them away,
+// menu and all: a touch-made range in a text field or textarea is set again
+// (Myoni's hold goes on from it), in a password field it becomes
+// a caret at its end (never selected). A touch-made caret is set again too:
+// Chromium's caret handle (tiny, its menu on a tap on it, no magnifier on
+// Linux: operator 2026-12-20) gives way to Myoni's, Silica's, caret drag
+// (the caret's touch area, below); in contenteditable places the same with
+// the document's selection. Email and number fields have no
+// setSelectionRange, and the document's selection (collapseToEnd) took the
+// caret out of odeon.co.uk's email field: left alone, with Chromium's handle.
+// Only while a finger is down or just after (a touch's doing).
+let touchEnded = 0;
+let plainBusy = false;
+for (const type of ['touchend', 'touchcancel'])
+  addEventListener(type, () => { touchEnded = Date.now(); }, { capture: true, passive: true });
+function plainSelection() {
+  if (plainBusy || (fingers === 0 && Date.now() - touchEnded > 800))
+    return;
+  let f = document.activeElement;
+  while (f && f.shadowRoot && f.shadowRoot.activeElement)
+    f = f.shadowRoot.activeElement;
+  if (f && f.isContentEditable && f.tagName !== 'INPUT' && f.tagName !== 'TEXTAREA') {
+    const sel = getSelection();
+    if (sel && sel.rangeCount && sel.isCollapsed && sel.focusNode && f.contains(sel.focusNode)) {
+      plainBusy = true;
+      try { sel.collapse(sel.focusNode, sel.focusOffset); } catch (err) { /* left as it is */ }
+      plainBusy = false;
+    }
+    return;
+  }
+  if (!f || (f.tagName !== 'INPUT' && f.tagName !== 'TEXTAREA'))
+    return;
+  const password = String(f.type).toLowerCase() === 'password';
+  if (f.tagName === 'INPUT' && !password && !/^(text|search|url|tel)$/i.test(f.type || 'text'))
+    return;
+  let s, e, dir;
+  try {
+    s = f.selectionStart;
+    e = f.selectionEnd;
+    dir = f.selectionDirection || 'none';
+  } catch (err) {
+    return;
+  }
+  if (s === null || e === null)
+    return;
+  plainBusy = true;
+  try {
+    if (password || s === e)
+      f.setSelectionRange(e, e);
+    else
+      f.setSelectionRange(s, e, dir);
+  } catch (err) { /* left as it is */ }
+  plainBusy = false;
+}
+// (selectionchange: at the field, or at the document; seen here either way)
+addEventListener('selectionchange', plainSelection, true);
 function holdStop() {
   for (const t of hold.timers)
     clearTimeout(t);
@@ -793,12 +1102,21 @@ function textField(el) {
   return f.tagName === 'TEXTAREA' || /^(text|search|url|tel)$/i.test(f.type || 'text') ? f : null;
 }
 function caretAt(x, y) {
-  if (document.caretPositionFromPoint) {
-    const p = document.caretPositionFromPoint(x, y);
-    return p && p.offsetNode ? { node: p.offsetNode, off: p.offset } : null;
+  // (through the caret's touch area, which takes touches: below)
+  const g = sh.grip;
+  if (g)
+    g.style.pointerEvents = 'none';
+  try {
+    if (document.caretPositionFromPoint) {
+      const p = document.caretPositionFromPoint(x, y);
+      return p && p.offsetNode ? { node: p.offsetNode, off: p.offset } : null;
+    }
+    const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
+    return r ? { node: r.startContainer, off: r.startOffset } : null;
+  } finally {
+    if (g)
+      g.style.pointerEvents = '';
   }
-  const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
-  return r ? { node: r.startContainer, off: r.startOffset } : null;
 }
 // The finger on a character of the text (not beside it, on blank page).
 function overText(node, off, x, y) {
@@ -1002,16 +1320,20 @@ addEventListener('touchstart', (e) => {
     hold.id = null;
     return;
   }
-  const t = e.touches[0];
+  holdBegin(e.touches[0], textField(e.target));
+}, { capture: true, passive: true });
+// (also from the caret's touch area: a hold there selects as anywhere)
+function holdBegin(t, field) {
+  holdStop();
   hold.id = t.identifier;
   hold.x = t.clientX;
   hold.y = t.clientY;
   hold.stage = 0;
   hold.at = null;
   hold.ctx = false;
-  hold.field = textField(e.target);
+  hold.field = field;
   SEL_MS.forEach((ms, i) => hold.timers.push(setTimeout(() => holdStage(i + 1), ms)));
-}, { capture: true, passive: true });
+}
 addEventListener('touchmove', (e) => {
   if (hold.id === null || !hold.timers.length)
     return;
@@ -1073,11 +1395,17 @@ ipcRenderer.on('page:sel-clear', () => {
 
 // The handles: a closed shadow root on the page's <html>, placed in the
 // page's own coordinates (so they scroll, and zoom, with it).
-const sh = { host: null, root: null, h: [null, null], field: null, ends: null, drag: null, zoom: null, raf: 0, off: 0 };
+const sh = { host: null, root: null, h: [null, null], field: null, ends: null, drag: null, zoom: null, raf: 0, off: 0,
+  fix: 1, measures: 0, measureLogged: false, grip: null, gripOn: false, gripT: null, gripRaf: 0,
+  caret: null, caretOn: false, caretF: null, caretOwn: false, caretCol: '', caretPrev: null, caretKey: '', caretAnim: null };
 const ZOOM = 2;
 // CSS px per Silica unit at this page's zoom (pcfg.ratio: the theme's pixel
 // ratio; Chromium's devicePixelRatio is the page zoom here), times the pinch
+// (Stripe's checkout frame got handles about four times too big on the
+// phone, 2026-12-19, and bigger still without the pinch: what frames see
+// is in the log's "[handles] frame:" lines; to be sized from those)
 const selUnit = () => (pcfg.ratio || 1.25) / (devicePixelRatio || 1) / ((window.visualViewport && visualViewport.scale) || 1);
+let handlesLogged = false;
 let handleImgs = null;
 function handleImages() {
   if (handleImgs)
@@ -1104,16 +1432,17 @@ function handlesHost() {
   host.style.cssText = 'all:initial!important;display:block!important;position:absolute!important;left:0!important;top:0!important;' +
     'width:0!important;height:0!important;overflow:visible!important;z-index:2147483647!important;pointer-events:none!important';
   const root = host.attachShadow({ mode: 'closed' });
-  const st = document.createElement('style');
-  st.textContent = '.h{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;opacity:0;transition:opacity .2s}' +
+  styleInto(root, '.h{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;opacity:0;transition:opacity .2s}' +
     '.on .h{opacity:1}.drag .h{pointer-events:none}' +
+    '.g{position:absolute;left:0;top:0;display:none;pointer-events:auto;touch-action:none}.drag .g{pointer-events:none}' +
+    '.c{position:absolute;left:0;top:0;display:none;pointer-events:none}' +
     '.h canvas{display:block;width:100%;height:100%}' +
     // without the theme (a PC): the teardrop drawn
     '.h.css{background:linear-gradient(to bottom left,#05c0e4,#1d9bff);border-radius:50% 0 50% 50%}' +
     '.h.css.e{background:linear-gradient(to bottom right,#06c0e4,#1d9bff);border-radius:0 50% 50% 50%}' +
-    '.m{position:absolute;left:0;top:0;visibility:hidden;white-space:pre;overflow:hidden}';
+    '.m{position:absolute;left:0;top:0;visibility:hidden;white-space:pre;overflow:hidden}');
   const box = document.createElement('div');
-  root.append(st, box);
+  root.append(box);
   const imgs = handleImages();
   for (let i = 0; i < 2; i++) {
     const d = document.createElement('div');
@@ -1126,6 +1455,9 @@ function handlesHost() {
         c.width = bm.width;
         c.height = bm.height;
         c.getContext('2d').drawImage(bm, 0, 0);
+        // (its size in the box set here as well: a style property is
+        // never a CSP's to block)
+        c.style.cssText = 'display:block;width:100%;height:100%';
         d.classList.remove('css');
         d.appendChild(c);
       });
@@ -1137,6 +1469,22 @@ function handlesHost() {
     box.appendChild(d);
     sh.h[i] = d;
   }
+  const g = document.createElement('div');
+  g.className = 'g';
+  g.addEventListener('touchstart', gripStart, { passive: false });
+  g.addEventListener('touchmove', gripMove, { passive: false });
+  g.addEventListener('touchend', gripEnd, { passive: false });
+  g.addEventListener('touchcancel', gripEnd, { passive: false });
+  box.appendChild(g);
+  sh.grip = g;
+  sh.gripOn = false;
+  const c = document.createElement('div');
+  c.className = 'c';
+  box.appendChild(c);
+  sh.caret = c;
+  sh.caretOn = false;
+  sh.caretAnim = null;
+  sh.caretKey = '';
   sh.box = box;
   de.appendChild(host);
   sh.host = host;
@@ -1145,6 +1493,15 @@ function handlesHost() {
 }
 function handlesFor(field) {
   sh.field = field || null;
+  // what a frame's handles were sized from, once a frame (main/index.js
+  // page:raf, [handles] lines)
+  if (!isTop && !handlesLogged) {
+    handlesLogged = true;
+    try {
+      ipcRenderer.send('page:raf', `[handles] frame: dpr=${devicePixelRatio} vv=${window.visualViewport ? visualViewport.scale : '-'} ` +
+        `ratio=${pcfg.ratio || '-'} size=${(48 * selUnit()).toFixed(1)} css px, ${innerWidth}x${innerHeight}`);
+    } catch (e) { /* none */ }
+  }
   clearTimeout(sh.off);
   if (!handlesHost())
     return;
@@ -1159,9 +1516,11 @@ function handlesOff() {
   sh.ends = null;
   clearTimeout(sh.off);
   sh.off = setTimeout(() => {
-    if (sh.host && !sh.box.classList.contains('on')) {
+    if (sh.host && !sh.box.classList.contains('on') && !sh.gripOn && !sh.caretOn && !sh.drag) {
       sh.host.remove();
       sh.host = null;
+      sh.grip = null;
+      sh.caret = null;
     }
   }, 250);
 }
@@ -1280,7 +1639,8 @@ function fieldBox(f, pos) {
     m.style.overflowWrap = 'break-word';
     m.style.width = cw + 'px';
   }
-  const v = f.value || '';
+  // (a password measured as shown, dots, and never its text)
+  const v = String(f.type).toLowerCase() === 'password' ? '\u2022'.repeat((f.value || '').length) : (f.value || '');
   m.textContent = v.slice(0, pos);
   const mark = document.createElement('span');
   mark.textContent = v.slice(pos, pos + 1).replace(/\n/, '') || '​';
@@ -1333,7 +1693,7 @@ function handlesPlace() {
       return;
     const ends = selEnds();
     sh.ends = ends;
-    const s = 48 * selUnit();
+    const asked = 48 * selUnit(), s = asked * sh.fix;
     for (let i = 0; i < 2; i++) {
       const d = sh.h[i];
       if (!ends) {
@@ -1347,6 +1707,31 @@ function handlesPlace() {
       d.style.display = '';
       d.style.width = d.style.height = s + 'px';
       d.style.transform = `translate(${left}px, ${top}px)`;
+    }
+    // Drawn as asked? Stripe's checkout frame drew them some 3.3 times too
+    // big on the phone (2026-12-19) though asked for the right size (log:
+    // "[handles] frame: ... size=28.8 css px"; the PC draws that frame
+    // right): measured once drawn, put right if 20 % off, and what was
+    // measured logged once a frame. (Not in the drag zoom: it is meant to
+    // be twice the size then.)
+    if (ends && !sh.zoom && !sh.drag && sh.measures < 2) {
+      const pic = sh.h[0].firstElementChild;
+      const r = Math.max(sh.h[0].getBoundingClientRect().width, pic ? pic.getBoundingClientRect().width : 0);
+      if (r > 0) {
+        sh.measures++;
+        const off = Math.abs(r - asked) > asked * 0.2;
+        if (!isTop && !sh.measureLogged) {
+          sh.measureLogged = true;
+          try {
+            ipcRenderer.send('page:raf', `[handles] frame: drawn ${r.toFixed(1)} css px for ${s.toFixed(1)} asked` +
+              `${off ? ', put right' : ''}; html zoom=${getComputedStyle(document.documentElement).zoom}`);
+          } catch (e) { /* none */ }
+        }
+        if (off) {
+          sh.fix *= asked / r;
+          handlesPlace();
+        }
+      }
     }
   });
 }
@@ -1400,10 +1785,18 @@ function grabMove(e) {
   if (f) {
     const fr = f.getBoundingClientRect();
     const c = caretAt(Math.max(fr.left + 1, Math.min(fr.right - 1, at.x)), Math.max(fr.top + 1, Math.min(fr.bottom - 1, at.y)));
-    if (c && c.node === f) {
+    if (c && c.node === f && d.caret) {
+      if (f.selectionStart !== c.off || f.selectionEnd !== c.off)
+        f.setSelectionRange(c.off, c.off);
+    } else if (c && c.node === f) {
       const a = Math.min(d.fixed, c.off), b = Math.max(d.fixed, c.off);
       if (b > a)
         f.setSelectionRange(a, b, c.off < d.fixed ? 'backward' : 'forward');
+    }
+  } else if (d.caret) {
+    const c = caretAt(at.x, at.y);
+    if (c && d.editable && d.editable.contains(c.node)) {
+      try { getSelection().collapse(c.node, c.off); } catch (err) { /* not a place for a caret */ }
     }
   } else {
     const c = caretAt(at.x, at.y);
@@ -1438,10 +1831,336 @@ function grabEnd(e) {
   sh.box.classList.remove('drag');
   zoomOff();
   fingers = e.touches.length;
-  if (selText(sh.field))
-    selCopy(sh.field);
-  else
+  if (d.caret) {
     handlesOff();
+    setTimeout(gripSoon, 150);   // after the zoom's way back
+  } else if (selText(sh.field)) {
+    selCopy(sh.field);
+  } else {
+    handlesOff();
+  }
+}
+
+// ---- the caret, as in Silica (silica-ref private/TextBase.qml, Cursor.qml):
+// no handle, a line Theme.dp(2) wide in the text's colour, blinking every
+// 800 ms (Cursor.qml; Chromium's own is a device pixel wide on the phone,
+// "very thin and hard to grab", operator 2026-12-20: drawn here, Chromium's
+// made transparent in that field while it has the focus; not where the page
+// has hidden it itself: an editor drawing its own). A finger pressed on it
+// (Theme.itemSizeExtraSmall wide about it, and as high about its line, in
+// the field: Silica's positionHit goes from the line's top down, the field
+// being taller there than a web page's) and moved
+// past Theme.paddingMedium drags it, the page zoomed twice as for the
+// selection handles; let go where it should be. A tap there steps one
+// character when beside the caret on its line (cursorStepThreshold,
+// itemSizeSmall / 2), else puts it at the tap, at a word's end for the
+// space after it; a hold selects as anywhere. Chromium's own caret handle
+// is taken away (plainSelection above). The touch area is a transparent
+// element in the handles' root over that part of the field (so the page
+// scrolls as ever elsewhere); text, search, url, tel and password fields,
+// textareas and contenteditable places (email and number fields can't be
+// given a caret from here: Chromium's handle stays there).
+const GRIP_W = 70, GRIP_STEP = 40, GRIP_MOVE = 12;
+function gripField() {
+  let f = document.activeElement;
+  while (f && f.shadowRoot && f.shadowRoot.activeElement)
+    f = f.shadowRoot.activeElement;
+  if (!f || f.disabled || f.readOnly)
+    return null;
+  if (f.tagName === 'TEXTAREA' || (f.tagName === 'INPUT' && /^(text|search|url|tel|password)$/i.test(f.type || 'text'))) {
+    let a, b;
+    try {
+      a = f.selectionStart;
+      b = f.selectionEnd;
+    } catch (err) {
+      return null;
+    }
+    return a !== null && a === b ? { f, pos: b, editable: false } : null;
+  }
+  if (f.isContentEditable) {
+    const sel = getSelection();
+    if (sel && sel.rangeCount && sel.isCollapsed && sel.focusNode && f.contains(sel.focusNode))
+      return { f, pos: -1, editable: true };
+  }
+  return null;
+}
+// the caret as shown: {x, top, h} in viewport px, or null
+function caretBox(g) {
+  if (!g.editable)
+    return fieldBox(g.f, g.pos);
+  const sel = getSelection();
+  if (!sel.rangeCount)
+    return null;
+  const r = sel.getRangeAt(0);
+  const rr = r.getClientRects()[0] || r.getBoundingClientRect();
+  return rr && rr.height ? { x: rr.left, top: rr.top, h: rr.height } : null;
+}
+function gripHide() {
+  if (sh.grip)
+    sh.grip.style.display = 'none';
+  if (!sh.gripOn)
+    return;
+  sh.gripOn = false;
+  // the root goes too when nothing else of it is up (as handlesOff)
+  clearTimeout(sh.off);
+  sh.off = setTimeout(() => {
+    if (sh.host && !sh.box.classList.contains('on') && !sh.gripOn && !sh.caretOn && !sh.drag && !sh.field) {
+      sh.host.remove();
+      sh.host = null;
+      sh.grip = null;
+      sh.caret = null;
+    }
+  }, 250);
+}
+// Myoni's caret in field f (above): Chromium's made transparent there, its
+// colour kept for this one. False where the page hid the caret itself, or
+// the field can't be seen (an editor's hidden textarea).
+function caretTake(f) {
+  if (sh.caretF === f) {
+    // (the page may have written its style afresh)
+    if (sh.caretOwn && f.style.getPropertyValue('caret-color') !== 'transparent')
+      f.style.setProperty('caret-color', 'transparent', 'important');
+    return sh.caretOwn;
+  }
+  caretFree();
+  sh.caretF = f;
+  const cs = getComputedStyle(f), cc = cs.caretColor || 'auto';
+  const clear = (v) => v === 'transparent' || /^rgba\(.*,\s*0(\.0*)?\)$/.test(v);
+  let seen = true;
+  try {
+    seen = !f.checkVisibility || f.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  } catch (err) { /* asked plainly */ }
+  if (clear(cc) || !seen || parseFloat(cs.opacity) < 0.05) {
+    sh.caretOwn = false;
+    return false;
+  }
+  sh.caretCol = cc !== 'auto' && cc !== 'currentcolor' ? cc : cs.color;
+  if (clear(sh.caretCol))
+    sh.caretCol = '#888';   // text drawn by the page over a see-through field
+  sh.caretPrev = { v: f.style.getPropertyValue('caret-color'), p: f.style.getPropertyPriority('caret-color'), attr: f.hasAttribute('style') };
+  f.style.setProperty('caret-color', 'transparent', 'important');
+  sh.caretOwn = true;
+  return true;
+}
+// Chromium's caret back in the field that had Myoni's.
+function caretFree() {
+  const f = sh.caretF, was = sh.caretPrev;
+  sh.caretF = null;
+  if (f && sh.caretOwn && was) {
+    try {
+      if (was.v)
+        f.style.setProperty('caret-color', was.v, was.p);
+      else
+        f.style.removeProperty('caret-color');
+      if (!was.attr && f.getAttribute('style') === '')
+        f.removeAttribute('style');
+    } catch (err) { /* gone */ }
+  }
+  sh.caretOwn = false;
+  sh.caretPrev = null;
+  caretHide();
+}
+function caretHide() {
+  if (sh.caret)
+    sh.caret.style.display = 'none';
+  sh.caretOn = false;
+}
+// Draw it at b ({x, top, h}, viewport px, as caretBox), or not (null: not in
+// sight); blinking anew when it moved or the text changed (Cursor.reset()).
+function caretDraw(g, b) {
+  if (!b || !document.hasFocus() || !sh.caret)
+    return caretHide();
+  const dpr = (devicePixelRatio || 1) * ((window.visualViewport && visualViewport.scale) || 1);
+  const w = Math.max(1, Math.floor(2 * (pcfg.ratio || 1.25))) / dpr;   // Theme.dp(2), whole pixels
+  const p = unzoom(b.x, b.top), hh = sh.zoom ? b.h / ZOOM : b.h;
+  const snap = (v) => Math.round(v * dpr) / dpr;
+  const left = snap(p.x - w / 2 + scrollX - (sh.zoom ? sh.zoom.dx + scrollX : 0));
+  const top = snap(p.y + scrollY - (sh.zoom ? sh.zoom.dy + scrollY : 0));
+  const c = sh.caret;
+  c.style.width = w + 'px';
+  c.style.height = snap(hh) + 'px';
+  c.style.background = sh.caretCol;
+  c.style.transform = `translate(${left}px, ${top}px)`;
+  c.style.display = 'block';
+  sh.caretOn = true;
+  clearTimeout(sh.off);
+  const key = `${left},${top},${g.editable ? '' : (g.f.value || '').length}`;
+  if (!sh.caretAnim) {
+    try {
+      sh.caretAnim = c.animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }],
+        { duration: 1600, iterations: Infinity });
+    } catch (err) { /* steady then */ }
+  } else if (key !== sh.caretKey) {
+    sh.caretAnim.currentTime = 0;
+  }
+  sh.caretKey = key;
+}
+// a is b or an ancestor of it, across shadow roots
+function composedHas(a, b) {
+  for (let n = b; n; n = n.parentNode || n.host) {
+    if (n === a)
+      return true;
+  }
+  return false;
+}
+function gripPlace() {
+  // (in a drag of the caret or a finger on it the touch area stays; the
+  // caret follows)
+  const busy = !!(sh.drag || sh.gripT);
+  const g = hold.stage ? null : gripField();
+  if (!g) {
+    caretFree();
+    return busy ? undefined : gripHide();
+  }
+  if (!handlesHost())
+    return;
+  const b = caretBox(g);
+  const fr = g.f.getBoundingClientRect();
+  // no place for it (an empty line of an editable place): Chromium's own
+  if (!b) {
+    caretFree();
+    return busy ? undefined : gripHide();
+  }
+  const seen = !(b.x < fr.left - 1 || b.x > fr.right + 1 || b.top + b.h < fr.top || b.top > fr.bottom);
+  if (caretTake(g.f))
+    caretDraw(g, seen ? b : null);
+  if (busy)
+    return;
+  if (!seen)
+    return gripHide();
+  const w = GRIP_W * selUnit();
+  const yc = b.top + b.h / 2, half = Math.max(b.h, w) / 2;
+  const x0 = Math.max(b.x - w / 2, fr.left), x1 = Math.min(b.x + w / 2, fr.right);
+  const y0 = Math.max(yc - half, fr.top), y1 = Math.min(yc + half, fr.bottom);
+  if (x1 - x0 < 4 || y1 - y0 < 4)
+    return gripHide();
+  const d = sh.grip;
+  d.style.width = (x1 - x0) + 'px';
+  d.style.height = (y1 - y0) + 'px';
+  d.style.transform = `translate(${x0 + scrollX}px, ${y0 + scrollY}px)`;
+  d.style.display = 'block';
+  sh.gripOn = true;
+  clearTimeout(sh.off);
+}
+function gripSoon() {
+  if (sh.gripRaf)
+    return;
+  sh.gripRaf = requestAnimationFrame(() => {
+    sh.gripRaf = 0;
+    gripPlace();
+  });
+}
+for (const type of ['selectionchange', 'input', 'focusin', 'focusout'])
+  addEventListener(type, gripSoon, true);
+// (the frame's focus: the caret shows only with it, as Chromium's)
+addEventListener('focus', gripSoon);
+addEventListener('blur', gripSoon);
+addEventListener('scroll', gripSoon, { capture: true, passive: true });
+addEventListener('resize', gripSoon);
+if (window.visualViewport)
+  visualViewport.addEventListener('resize', gripSoon);
+function gripStart(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const t = e.changedTouches[0], g = gripField();
+  if (!t || !g || sh.drag || sh.gripT)
+    return;
+  sh.gripT = { id: t.identifier, x: t.clientX, y: t.clientY, g };
+  // (Silica's selection timer runs from the press as well)
+  holdBegin(t, g.editable ? null : textField(g.f));
+}
+function gripMove(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const gt = sh.gripT;
+  if (!gt)
+    return;
+  if (sh.drag) {
+    grabMove(e);
+    return;
+  }
+  const t = [...e.changedTouches].find((x) => x.identifier === gt.id);
+  const lim = GRIP_MOVE * selUnit();
+  if (!t || (Math.abs(t.clientX - gt.x) <= lim && Math.abs(t.clientY - gt.y) <= lim))
+    return;
+  holdStop();
+  if (hold.stage)
+    return;   // a hold selected already: that selection stays
+  caretGrab(t, gt.g);
+}
+function caretGrab(t, g) {
+  if (!handlesHost())
+    return;
+  const end = caretBox(g);
+  if (!end)
+    return;
+  const h = end.h, u = selUnit();
+  const so = 40 * u, tm = 24 * u;   // as grabStart
+  const oy = end.top < (ZOOM - 1) * h + so + tm ? (ZOOM * end.top - tm) / (ZOOM - 1) : end.top + h + so / (ZOOM - 1);
+  sh.field = g.editable ? null : g.f;
+  sh.drag = { id: t.identifier, i: 1, caret: true, editable: g.editable ? g.f : null, fixed: null, h, dx: end.x - t.clientX, dy: 0, last: 0 };
+  sh.box.classList.add('drag');
+  zoomSet({ x: t.clientX, y: oy });
+  sh.drag.dy = end.top + h / 2 - unzoom(t.clientX, t.clientY).y;
+}
+function gripEnd(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const gt = sh.gripT;
+  const t = gt && [...e.changedTouches].find((x) => x.identifier === gt.id);
+  if (!t)
+    return;
+  sh.gripT = null;
+  if (sh.drag) {
+    grabEnd(e);
+    return;
+  }
+  // a hold that selected (the window's touchend has copied it), or no tap
+  const g = gripField();
+  if (e.type !== 'touchend' || !g || g.f !== gt.g.f) {
+    gripSoon();
+    return;
+  }
+  gripTap(g, t.clientX, t.clientY);
+  gripSoon();
+}
+// A tap on the caret's area: on something of the page's over the field (a
+// "show password" eye), that thing's click; else Silica's onReleased.
+function gripTap(g, x, y) {
+  const f = g.f;
+  const under = document.elementsFromPoint(x, y).find((el) => el !== sh.host);
+  if (under && !composedHas(under, f) && !composedHas(f, under) && typeof under.click === 'function') {
+    under.click();
+    return;
+  }
+  if (g.editable) {
+    const c = caretAt(x, y);
+    if (c && f.contains(c.node)) {
+      try { getSelection().collapse(c.node, c.off); } catch (err) { /* not a place for a caret */ }
+    }
+    return;
+  }
+  const pos = g.pos, v = f.value || '', cr = fieldBox(f, pos), th = GRIP_STEP * selUnit();
+  const onLine = y > cr.top && y < cr.top + cr.h;
+  let p = pos;
+  if (onLine && x < cr.x && x > cr.x - th) {
+    if (pos > 0 && fieldBox(f, pos - 1).x < cr.x)
+      p = pos - 1;                     // a character back
+  } else if (onLine && x > cr.x + 2 && x < cr.x + 2 + th) {
+    if (pos < v.length && fieldBox(f, pos + 1).x > cr.x)
+      p = pos + 1;                     // a character on
+  }
+  if (p === pos) {
+    const fr = f.getBoundingClientRect();
+    const c = caretAt(Math.max(fr.left + 1, Math.min(fr.right - 1, x)), Math.max(fr.top + 1, Math.min(fr.bottom - 1, y)));
+    if (c && c.node === f) {
+      p = c.off;
+      // the space after a word: the word's end
+      if (p > 1 && p !== v.length && v[p - 1] === ' ' && v[p - 2] !== ' ' && fieldBox(f, p - 1).top === fieldBox(f, p).top)
+        p--;
+    }
+  }
+  try { f.setSelectionRange(p, p); } catch (err) { /* left as it is */ }
 }
 
 // ---- a tap on a video player, in Myoni's log (main/index.js page:tap-log):
@@ -1754,13 +2473,14 @@ if (isTop) {
       icons[k].classList.add('i');
     }
     const el = h('div', { class: 'a' }, [icons.back, icons.fwd]);
-    root.append(styleEl(
+    styleInto(root,
       '.a{position:fixed;top:50%;width:52px;height:52px;margin-top:-26px;border-radius:26px;box-sizing:border-box;' +
       'background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.18);box-shadow:0 2px 8px rgba(0,0,0,.35);' +
       'display:none;place-items:center;transition:background-color .12s;will-change:transform}' +
       `.a.on{background:${pcfg.hlbg || '#2f9be0'}}` +
       '.i{grid-area:1/1;width:30px;height:30px;display:none}.a.back .i.back,.a.fwd .i.fwd{display:block}' +
-      'svg{fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}'), el);
+      'svg{fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}');
+    root.append(el);
     icons.back.classList.add('back');
     icons.fwd.classList.add('fwd');
     (document.documentElement || document).appendChild(host);
@@ -2373,6 +3093,38 @@ if (isTop) {
     }, 2000);
   }
 
+  // ---- the page's loading, once ([nav], stats on, top frame): 3 s after
+  // load, ms from the navigation's start: first byte, DOM ready, load, the
+  // largest paint; requests (as the page's resource timing has them: 250
+  // at most) and their bytes where the site tells, long tasks (50 ms or
+  // more) until then. Main adds what the ad blocker stopped.
+  function navStats() {
+    let lcp = 0, longs = 0;
+    try {
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries())
+          lcp = Math.max(lcp, e.startTime);
+      }).observe({ type: 'largest-contentful-paint', buffered: true });
+      new PerformanceObserver((l) => { longs += l.getEntries().length; }).observe({ type: 'longtask', buffered: true });
+    } catch (e) { /* not this Chromium */ }
+    const send = () => setTimeout(() => {
+      const n = performance.getEntriesByType('navigation')[0];
+      if (!n)
+        return;
+      const res = performance.getEntriesByType('resource');
+      let bytes = 0;
+      for (const r of res)
+        bytes += r.transferSize || 0;
+      ipcRenderer.send('page:raf', `[nav] ${location.host} ${n.type} ttfb=${Math.round(n.responseStart)} ` +
+        `dcl=${Math.round(n.domContentLoadedEventEnd)} load=${Math.round(n.loadEventEnd)} lcp=${Math.round(lcp)} ` +
+        `requests=${res.length}${res.length >= 250 ? '+' : ''} kb=${Math.round(bytes / 1024)} longtasks=${longs}`);
+    }, 3000);
+    if (document.readyState === 'complete')
+      send();
+    else
+      addEventListener('load', send, { once: true });
+  }
+
   // ---- frame timing, as the probes logged it (tools/myoni.sh reads it)
   function raf() {
     let last = 0, n = 0, l12 = 0, l17 = 0, l33 = 0, t0 = performance.now();
@@ -2621,14 +3373,55 @@ if (isTop) {
     if (!c || typeof c !== 'object')
       return;
     pcfg = c;
+    tellAutoplay();
     if (c.stats && !rafOn) {
       rafOn = true;
       raf();
       mediaStats();
-      if (isTop)
+      if (isTop) {
         dragStats();
+        navStats();
+      }
     }
   }
   ipcRenderer.invoke('page:cfg').then(setCfg).catch(() => {});
   ipcRenderer.on('page:cfg', (e, c) => setCfg(c));
+}
+// Frames take the same settings (the handles' size and colours: the theme's
+// ratio and highlight; they used a PC's defaults before), without the stats.
+if (!isTop) {
+  const frameCfg = (c) => {
+    if (c && typeof c === 'object') {
+      pcfg = Object.assign({}, c, { stats: false });
+      tellAutoplay();
+    }
+  };
+  ipcRenderer.invoke('page:cfg').then(frameCfg).catch(() => {});
+  ipcRenderer.on('page:cfg', (e, c) => frameCfg(c));
+}
+
+// Translation (shared/trdom.js; main/translate.js runs the engine): the top
+// page's declared language when it is parsed (main/index.js offers, or goes
+// on translating in a tab where the user translated from that language);
+// Translate page and Show original from the menu.
+if (isTop) {
+  const trLang = () => ipcRenderer.send('tr:lang', trdom.lang());
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', trLang, { once: true });
+  else
+    trLang();
+  ipcRenderer.on('tr:start', (e, o) => {
+    if (!o || typeof o !== 'object')
+      return;
+    const go = () => {
+      const n = trdom.start(String(o.from), String(o.to), (texts) => ipcRenderer.invoke('tr:run', texts),
+        (r) => ipcRenderer.send('tr:progress', r));
+      ipcRenderer.send('tr:progress', { done: 0, total: n });
+    };
+    if (document.body)
+      go();
+    else
+      document.addEventListener('DOMContentLoaded', go, { once: true });
+  });
+  ipcRenderer.on('tr:stop', () => trdom.stop());
 }

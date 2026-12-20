@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.myoni.browser
+Exec=/usr/bin/sailjail -p harbour-myoni.desktop /usr/bin/harbour-myoni

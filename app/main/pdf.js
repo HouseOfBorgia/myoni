@@ -73,7 +73,10 @@ function isPdfResponse(d) {
 
 class Pdf {
   // opts: zoom, look() -> {dark, hl}, changed() (bar state, layout),
-  // link(t, url) (a link in the document: the tab goes there), shown(t)
+  // link(t, url) (a link in the document: the tab goes there), shown(t),
+  // password(t, wrong, cb(text|null)) (Myoni's dialog), found(t, {active,
+  // matches}) (the find bar's count), save(t, name, buf) (a filled form's
+  // copy to Downloads)
   constructor(opts) {
     this.opts = opts;
     this.view = null;
@@ -106,7 +109,10 @@ class Pdf {
   caught(t, url) {
     if (!t || !WEB.test(url))
       return false;
-    t.pdf = { url, title: '', pages: 0, page: this.pages.get(url) || 1 };
+    // (values: the form's fields as filled in here, kept while the tab
+    // shows this load, for the view made again after a tab switch; pw: the
+    // password given, in memory only, for the same)
+    t.pdf = { url, title: '', pages: 0, page: this.pages.get(url) || 1, values: new Map(), pw: null };
     log(`pdf: ${displayHost(url)} in Myoni's viewer (tab=${t.id})`);
     // (the tab's navigation ends first: its error page, then the view)
     setTimeout(() => {
@@ -247,6 +253,7 @@ class Pdf {
       wc.send('pdf:open', {
         doc: `${SCHEME}://viewer/doc/${token}`, url: t.pdf.url, host: displayHost(t.pdf.url),
         page: t.pdf.page || 1, look: this.opts.look(),
+        values: Object.fromEntries(t.pdf.values), password: t.pdf.pw,
       });
     });
     this.view = view;
@@ -273,9 +280,9 @@ class Pdf {
     try {
       this.win.contentView.removeChildView(v);
     } catch (e) { /* the window went */ }
+    this.opts.changed('closed', null, v.webContents);
     if (!v.webContents.isDestroyed())
       v.webContents.close();
-    this.opts.changed('closed', null);
   }
 
   setBounds(b) {
@@ -292,8 +299,44 @@ class Pdf {
     if (ch === 'info' && d && typeof d === 'object') {
       t.pdf.title = typeof d.title === 'string' ? d.title.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 300) : '';
       t.pdf.pages = Math.max(0, Math.min(1e6, Number(d.pages) | 0));
-      log(`pdf: ${t.pdf.pages} pages`);
+      t.pdf.contents = !!d.contents;
+      log(`pdf: ${t.pdf.pages} pages${t.pdf.contents ? ', with contents' : ''}`);
       this.opts.changed('info', t);
+    } else if (ch === 'password') {
+      // (answered to this view only: another may have come since)
+      const view = this.view;
+      this.opts.password(t, (Number(d) | 0) === 2, (text) => {
+        if (this.view === view && !view.webContents.isDestroyed()) {
+          if (t.pdf && text !== null)
+            t.pdf.pw = text;
+          view.webContents.send('pdf:password', text);
+        }
+      });
+    } else if (ch === 'field' && d && typeof d === 'object') {
+      // a form field filled in: kept (a string, true/false, the choices)
+      const v = d.value;
+      const ok = typeof v === 'boolean' || (typeof v === 'string' && v.length <= 100000) ||
+        (Array.isArray(v) && v.length <= 1000 && v.every((x) => typeof x === 'string' && x.length <= 1000));
+      if (typeof d.id !== 'string' || !/^[\w-]{1,40}$/.test(d.id) || !ok || (!t.pdf.values.has(d.id) && t.pdf.values.size >= 5000))
+        return;
+      const first = !t.pdf.values.size;
+      t.pdf.values.set(d.id, v);
+      if (first) {
+        log('pdf: a form filled in');
+        this.opts.changed('info', t);   // the menu: Save filled PDF
+      }
+    } else if (ch === 'saved') {
+      // the filled copy (Download PDF on a filled form): to Downloads
+      if (!(d instanceof Uint8Array) || !d.length)
+        return;
+      const buf = Buffer.from(d.buffer, d.byteOffset, d.byteLength);
+      if (buf.length > 300 * 1024 * 1024 || buf.subarray(0, 5).toString('latin1') !== '%PDF-') {
+        log('pdf: the filled copy was refused (not a PDF, or too big)');
+        return;
+      }
+      this.opts.save(t, this.fileName(t), buf);
+    } else if (ch === 'found' && d && typeof d === 'object') {
+      this.opts.found(t, { active: Math.max(0, Number(d.active) | 0), matches: Math.max(0, Number(d.matches) | 0) });
     } else if (ch === 'page') {
       const n = Math.max(1, Math.min(t.pdf.pages || 1e6, Number(d) | 0));
       t.pdf.page = n;
@@ -309,13 +352,41 @@ class Pdf {
     }
   }
 
+  // Find in the document (the find bar; the viewer searches its text), and
+  // the page menu's Contents (the viewer's list of the outline).
+  find(o) {
+    if (this.view && !this.view.webContents.isDestroyed())
+      this.view.webContents.send('pdf:find', o);
+  }
+
+  contents(t) {
+    if (this.isOpen(t) && !this.view.webContents.isDestroyed())
+      this.view.webContents.send('pdf:contents');
+  }
+
   // The tab's PDF to Downloads (the menu, the viewer's message): asked for by
   // a tap, so not counted as one the page started (main/index.js).
   download(t) {
     if (!t || !t.pdf || t.wc.isDestroyed())
       return;
+    // a filled form: the viewer's copy with the values in it
+    if (t.pdf.values.size && this.isOpen(t) && !this.view.webContents.isDestroyed()) {
+      this.view.webContents.send('pdf:save');
+      return;
+    }
     t.lastInput = Date.now();
     t.wc.downloadURL(t.pdf.url);
+  }
+
+  // A name for the filled copy: the address's file name, or the title.
+  fileName(t) {
+    let name = '';
+    try {
+      name = decodeURIComponent(new URL(t.pdf.url).pathname.split('/').pop() || '');
+    } catch (e) { /* none */ }
+    if (!/\.pdf$/i.test(name))
+      name = (t.pdf.title || name || 'document').slice(0, 100) + '.pdf';
+    return name.replace(/[\/\\\u0000-\u001f]/g, '_');
   }
 }
 

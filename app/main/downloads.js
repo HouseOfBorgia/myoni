@@ -110,6 +110,31 @@ class Downloads {
     });
   }
 
+  // A file Myoni made itself (a PDF form filled in, main/pdf.js): written to
+  // Downloads at once and listed there as done.
+  saveBytes(filename, buf, { priv, url, mime } = {}) {
+    const p = this.pathFor(filename);
+    try {
+      fs.writeFileSync(p, buf, { flag: 'wx' });
+    } catch (e) {
+      log(`saving a file failed (${e.code || e.message})`);
+      this.toast(`Couldn't save ${path.basename(p)}`);
+      return null;
+    }
+    const rec = { url: url || '', path: p, mime: mime || 'application/octet-stream', total: buf.length, etag: '', modified: '', chain: url ? [url] : [] };
+    let id;
+    if (priv) {
+      id = this.nextPriv--;
+      this.memory.set(id, Object.assign({ id, received: 0, state: 'progressing', started: Date.now(), xfer: 0 }, rec));
+    } else {
+      id = this.store.addDownload(rec);
+    }
+    this.update(id, { state: 'completed', received: buf.length, total: buf.length });
+    log(`download ${id} saved by Myoni: ${Math.round(buf.length / 1024)} kB${priv ? ' (private tab)' : ''}`);
+    this.toast(`Saved ${path.basename(p)}`);
+    return id;
+  }
+
   progress(L, f) {
     if (!L.xfer || !(f.total > 0))
       return;

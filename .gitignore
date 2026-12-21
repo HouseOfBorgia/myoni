@@ -4,6 +4,8 @@ out/
 *.tar.gz
 *.rpm
 app/preload/page.js
+app/preload/written.js
+app/preload/pdf.js
 app/adblock.bin
 app/adblock/
 __pycache__/

@@ -52,7 +52,163 @@ body {
 .page .link {
   position: absolute;
   display: block;
+  z-index: 2;
   -webkit-tap-highlight-color: rgba(111, 207, 255, 0.3);
+}
+/* PDF.js's text layer (from its pdf_viewer.css, 6.5.438, Apache-2.0): the
+   page's text, see-through, where it is in the picture */
+.page {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --total-scale-factor: 1;
+}
+.textLayer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 1;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer span[role="img"] {
+  user-select: none;
+  cursor: default;
+}
+.textLayer ::selection {
+  background: color-mix(in srgb, var(--hl) 40%, transparent);
+  color: transparent;
+}
+.textLayer br::selection {
+  background: transparent;
+}
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+/* find (pdf-view.js): every match, and the current one stronger */
+::highlight(pdf-find) {
+  background-color: color-mix(in srgb, var(--hl) 30%, transparent);
+  color: transparent;
+}
+::highlight(pdf-find-cur) {
+  background-color: color-mix(in srgb, var(--hl) 65%, transparent);
+  color: transparent;
+}
+/* the outline (Contents): Silica's list, over the pages */
+#toc {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+#toc[hidden] {
+  display: none;
+}
+#tochead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px 20px;
+  color: var(--hl);
+  font-size: 22px;
+}
+#tocclose {
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 20px;
+  padding: 6px 10px;
+}
+#toclist {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+.tocitem {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 20px 10px calc(20px + var(--depth, 0) * 18px);
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 17px;
+  text-align: left;
+}
+.tocitem.on {
+  color: var(--hl);
+}
+.tocitem.on::after {
+  content: " \2713";
+}
+/* a form's fields (pdf-view.js forms): tinted so they're found; a text field
+   shows its input while typed in (the page draws the value otherwise) */
+.page .field {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--hl) 14%, transparent);
+  color: transparent;
+  caret-color: transparent;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.15;
+  resize: none;
+  outline: none;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--hl) 35%, transparent);
+}
+.page .field.text:focus {
+  background: #fff;
+  color: #000;
+  caret-color: auto;
+  outline: 2px solid var(--hl);
+}
+.page textarea.field {
+  overflow: hidden;
+}
+.tocitem:active {
+  background: color-mix(in srgb, var(--hl) 25%, transparent);
 }
 #bar {
   position: fixed;

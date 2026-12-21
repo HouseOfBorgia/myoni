@@ -872,6 +872,164 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   compositing-to-lcd-text (composited inner scrollers; only matters if the phone's fonts use
   subpixel text, else Chromium already prefers compositing). Probes: scratchpad emu.*,
   emu2.* (not in the repo).
+- **Decisions 2026-12-21 (operator), for 2026-12-22 on**: phone round of steps 11/12/15
+  (build 0.4.0-0.202612202254, log scratch/split-1221/myoni.log.old): Connect early
+  "slightly faster, keep it on" (on: 13/19 new loads with no lookup or connection of their
+  own, ttfb median 408 ms; off had 2 loads only) -> default ON; tab sleep "worked" (11
+  tabs asleep, 127-264 MB each, none failed to come back); "Videos start here" not seen:
+  Videos start was "As the page wants" all round (the switch shows only with "After a
+  tap"). Next, in order: the notification-tap fix (coded) and the operator's bug list (pin
+  icon Tabler, w3schools caret zoom + teardrop, choppy zoom-drag; the cover's playing tab
+  needs more testing) and the smaller leftovers (PDF text layer/find/outline/password/
+  forms, email/number thin caret, Chromium's menu on its caret handle, Stripe frame
+  handles 4x, w3schools Try-it long press, close skips "leave page?") all into 0.4.0; the
+  eglshim one-more-frame-in-flight A/B; then the runtime split stages (2) and (3) BEFORE the
+  release, packaged so that installing Myoni installs the runtime (Electron) too, "like in
+  Atlantic" (a dependency pulled in on install); then the release machinery (release flow,
+  CI models, push).
+- **Done 2026-12-21 (PC, unbuilt)** after the decisions above:
+  - Tab sleep "When memory runs low" (operator: as Android's browsers; the default now):
+    MemAvailable under 12% of MemTotal (/proc/meminfo, every 10 s) -> the tab out of
+    sight longest (at least 60 s) sleeps, one a check; the timed choices sleep on low
+    memory too; "memory low/fine again" logged. Connect early on by default. "Videos
+    start" says the page menu gets "Videos start here" with "After a tap". PC: lowmem.mjs
+    (forced low: a, b, c asleep in that order, d shown awake; fine: none), sleep.mjs 17/17.
+  - Pin icon: the theme's icon-m-pin is Sailfish's SIM PIN card; Tabler's pin (MIT,
+    app/ui/ASSETS.md) drawn as the theme's icons are (svg.th: the drawing 3/4 of icon-m,
+    the line 2 px of 64, measured from icon-m-share/history); Reader view, Translate and
+    Add to App Grid (Myoni's own drawings among theme icons) the same way.
+  - w3schools caret: (1) the Try it editor (CodeMirror, contenteditable) puts its caret
+    between elements ((span, 0): no box), so Myoni left Chromium's caret and teardrop:
+    caretBox now reads the next/previous character (pointBox); (2) the result frame is a
+    written about:blank frame, where Electron runs no preload (ShouldNotifyClient): the
+    selection code moved to shared/select.js (with shared/keep.js, shared/dom.js), built
+    also as preload/written.js, which the parent's preload runs into such frames
+    (webFrame children, executeJavaScriptInIsolatedWorld 999; messages through the
+    parent's ipcRenderer, a few channels: __myoniKit); keep.js kept no bare
+    addEventListener calls (strict code: this undefined), so a rewritten frame lost them:
+    fixed. Found on the way: a hold on page text while a field had the focus selected
+    nothing (plainSelection set the field's selection again): fixed. PC: wf.mjs 8/8
+    (page can't see the kit, caret, zoomed drag, hold + copy, rewrite, nested), the real
+    w3schools page (editor and result: caret drawn, drag zooms).
+  - Choppy zoom drag: every move repainted and rerastered the page at 2x (PC, 60 moves:
+    97 paints, 580 raster jobs); <html> now gets will-change: transform once zoomed (120
+    ms: made at 2x, as sharp as before: edge energy 35.75 both), the origin following the
+    finger then moves a layer: 266 raster jobs, 7.8 ms against 15.2.
+  - Cover (operator 2026-12-21: it showed the playing tab, not the one being read; my
+    suggestion taken): the shown tab is the cover (where a tap on it goes back to);
+    another tab's media is a "now playing" line above the button row (a note, its title,
+    artist or site; nothing of a private tab's), the button still plays/pauses it; the
+    playing tab shown: its artwork and title as before. PC: cov.mjs pictures checked.
+  - "leave page?" on closing a tab (the audit's gap): the page menu's Close tab and
+    Back closing a tab to its opener run the page's beforeunload first (close() with
+    waitForBeforeUnload): a page that objects gets Myoni's Stay/Leave; the tab view's
+    close buttons close at once (as Chrome on Android's tab switcher). PC: lv.mjs 7/7
+    (asked, Stay keeps it, asked again, Leave closes, a plain page at once, the tab view
+    at once).
+  - Stripe's frame handles 4x: RESOLVED (the 2026-12-19 constructed sheet): the phone
+    logs since say "[handles] frame: drawn 28.8 css px for 28.8 asked" (35 times).
+    w3schools Try it long press: Myoni's own now (written frames, above).
+  - Left of the smaller ones: email/number fields keep Chromium's thin caret (no
+    selectionStart there to place Myoni's).
+  - PDF viewer, the rest (PC 2026-12-21): text layer (PDF.js TextLayer, its CSS taken
+    into ui/pdf.css) selected Sailfish's way (preload/pdf.js is generated now:
+    shared/keep.js, dom.js, kbdfield.js, select.js; main takes page:copy and page:kbd
+    from the PDF view too, activePdf); Find in page in the PDF menu (the document's
+    text, any case, every page; count to the bar; CSS highlights, the current stronger);
+    Contents in the PDF menu when it has an outline (a list over the pages); a password
+    in Myoni's dialog (a password field; wrong: asked again; Cancel: the message and
+    Download PDF; kept in memory for the tab's load, so a tab switch doesn't ask
+    again); forms: drawn with the values (ENABLE_STORAGE), a text field an input over
+    it with the Sailfish keyboard, check box/radio a tap, a choice a list; values kept in
+    main for the load (the view made again after a tab switch has them); the menu's
+    "Save filled PDF" writes PDF.js's saveDocument() to Downloads (downloads.js
+    saveBytes, listed as done; not in Sailfish Transfers). No form scripts. The viewer
+    no longer redraws all pages when only the height changes (the keyboard). PC:
+    pdfx.mjs 17/17, pdfform.mjs 12/12 (keyboard asked for "in the PDF" with
+    MYONI_KBD=1), pdfv 11/11, pdfsec, pdfdl 5/5 (its menu check now expects Find);
+    regression after all of it: m1test 90/90, hostile all, wf 8/8, tp, lv 7/7, lowmem 7/7,
+    sleep 17/17, ct 11/11, gr/tn/rv as before.
+- **One frame ahead (eglshim A/B)**: CODED 2026-12-21, unbuilt (compiled and linked in the
+  SDK target, only the two old unused-parameter warnings). hybris's swap waits for
+  lipstick's frame callback of the previous commit (one frame in flight); a frame a little
+  late then waits a whole frame and the GPU thread (page raster too) with it. The arm:
+  hybris's swap interval 0 (its swap then waits only for a wl_display_sync round trip),
+  the shim's own wl_surface.frame on each commit (a wrapper of Chromium's wl_surface on a
+  queue of the shim's own, read by a thread "eglshim-ahead"; libwayland-client looked up,
+  no headers), a swap waits (40 ms at most, then the callbacks awaited count as lost)
+  only while n commits are unshown; the phase lock takes the callbacks' arrival then.
+  Lipstick shows the newest commit (no FIFO): two callbacks at one composite count as
+  "replaced". eglSwapInterval/eglDestroySurface now overridden (Chromium's interval kept for
+  off; the wrapper dropped before the surface). n from EGLSHIM_AHEAD or the file
+  EGLSHIM_AHEAD_FILE (re-read every 2 s): Settings > Performance "One frame ahead" (store
+  frameAhead, default off; index.js writeAhead: <userData>/frame-ahead "2"/"1"; PC 3/3).
+  Logs "[eglshim] one frame ahead: on/off for surface", "[ahead]" every 2 s (frames, waits,
+  wait_avg/max, timeouts, replaced, pending, lock_n, lock_err). Phone A/B: off vs on, the
+  same pages (feel; [eglswap] gaps, [ahead] replaced/waits).
+  PHONE 2026-12-21 (build 0.4.0-0.202612211808, the split's first): would not launch. The GPU
+  thread jumped to 0 in eglSwapBuffers on the first frame: Chromium calls eglSwapInterval(0)
+  on its window (logged now, the first 8 calls), the override noted that as the window's
+  interval, and "interval 0" was the code's sign for ahead ON, so with the setting off it
+  went on to libwayland calls never looked up. Also off: the frame clock's phase lock was
+  skipped (count_swap's !ahead_on). FIXED: an explicit per-surface ahead flag, set only
+  after the setup; off passes Chromium's interval on untouched and runs nothing of ours.
+  runtime/native/eglshim/test (fake hybris libEGL, fake libwayland with 11 ms callbacks,
+  run.sh in the SDK target under qemu): off, off without libwayland, on + switching off/on
+  through the file + the wrapper gone with the surface, 20 checks; the crashing build's
+  libeglshim.so segfaults there exactly as on the phone. Open question for the A/B: older
+  runs show [swapahead] syncs=0 (hybris throttling on frame callbacks, interval 1) although
+  Chromium asks for 0; the new log line says what it asks and for which surface.
+  PHONE 2026-12-21 build 0.4.0-0.202612212151: from a terminal (outside sailjail) it runs;
+  Chromium asks eglSwapInterval(0) and then (1) for its window, so hybris did wait on frame
+  callbacks before (syncs=0). One frame ahead on, sandboxed too: ~85 fps, [ahead] waits few
+  (2-5 ms), timeouts 0, replaced ~7-9% of frames, [swapahead] syncs = swaps (hybris at 0
+  syncs each swap). App Grid starts HUNG after the 21:43 crash: two Myoni firejail
+  processes (11391, 18654) and invoker --single-instance (18645), nothing inside them (no
+  start script, no electron, no sfoshelper), no journal lines, no [run] line; killing the
+  three let the next tap start normally (22:08). Gone before /proc could be read. Not
+  known whether a crash in sailjail always leaves this (an xdg-dbus-proxy still holding
+  org.myoni.browser would fit; ps was grepped without it). TO CHECK: kill -SEGV the
+  browser process of a sandboxed run, then ps for firejail/invoker/xdg-dbus-proxy and tap
+  again; a crash must not leave Myoni unstartable after release.
+  REPRODUCED 2026-12-21 22:1x: kill -SEGV of the browser process of a sandboxed run: the
+  trace printed in full, then the cover stayed, taps did nothing, the App Grid start hung.
+  First guess (core dump wait: core_pattern |/bin/false, ulimit -c unlimited) WRONG: build
+  2238 made crashes not dumpable (kept: no dump to throw away, plus alarm(5) in the
+  handler) and the hang stayed. Root's view of the sandbox (stuck2.txt): no thread of
+  ours in D or Z; the sandbox init's only child was `dconf watch /desktop/jolla/` (theme.js).
+  CAUSE: theme.stop() ends it on a normal quit, but after a crash (or an out-of-memory
+  kill) it lives on, firejail keeps the sandbox while any process runs, invoker
+  --single-instance waits, App Grid taps go nowhere. (The PC had 249 such leftovers from
+  test runs.) FIX (theme.js, unbuilt): dconf watch runs under `sh -c '... & read; kill'`
+  with a stdin pipe nothing writes to; the kernel closes it however the browser ends, the
+  shell then ends dconf; stop() closes stdin. PC: plain Node parent SIGKILLed and stop(),
+  real dconf and a fake one (change events still arrive); the real browser via the
+  loader, kill -SEGV and kill -9: shell and dconf gone. sfoshelper already ends on stdin
+  EOF; Chromium's own children end with the browser; no other child processes. PHONE
+  (build 2259): kill -SEGV, then the App Grid / the cover starts Myoni again: FIXED. The
+  cover staying after a crash is lipstick's own: the switcher keeps a dimmed cover for an
+  app that ended without being closed (SwitcherItem running=false -> opacityHigh,
+  findInactiveCover reuses it on the next launch), as for any app.
+  A/B VERDICT (phone, build 2259, 2026-12-21): "better off"; it doesn't cure the
+  microstutters either. Default stays off.
+- **Phone test list on build 0.4.0-0.202612212259 (2026-12-21)**: notification tap opens
+  its tab OK; pin icon OK; w3schools caret OK; zoom drag OK; cover now-playing strip OK
+  (the user's verdict on the suggested UX); leave-page prompt works; PDF (select/copy,
+  Find, Contents, password, Save filled PDF) works; crash relaunch fixed (above). One
+  frame ahead: better off. Runtime split installs as two RPMs in one pkcon command.
+  After it: the "One frame ahead" switch REMOVED from Settings (store key gone; the shim
+  code stays, off; MYONI_FRAME_AHEAD=1 for experiments; the frame-ahead file is still
+  written, "1", so the phone's "2" from the switch is overwritten). Word prediction
+  "still won't turn on": all the typing in the logs was in the address bar (0 preedits),
+  which asked for the url keyboard (inputmode url -> no prediction). Now (unbuilt): with
+  the setting on, the address field reports im '' (text keyboard, prediction allowed);
+  fields with autocapitalize="off"/"none" send ac:0 and sfoshelper adds
+  ImhNoAutoUppercase (no capital at the start: the address bar, find, user names). PC with
+  a stand-in sfoshelper recording its input: on: address field {kind text, im '', pred 1,
+  ac 0}, autocapitalize=off page field ac 0, plain field none, url field kind url (still
+  no prediction); off: address field im url, pred 0. sfoshelper compiles in the SDK, no
+  warnings. Settings text: "in text fields and the address bar; never in password, email
+  or number fields, or a page's web address fields".
 - **Release flow**: written 2026-12-20, not run on GitHub yet. Merging electron-watch.yml's
   pull request (github-actions[bot], branch electron-*, this repository, into main, only
   tools/deps.json and app/package*.json changed) releases it: electron-release.yml tags
@@ -895,8 +1053,8 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   (password, broken): a message and Download PDF (for Documents). Tab pictures and the
   cover from the view. PC: pdfv.mjs 11/11 (cookie, title, internal and web links,
   Back/Forward page kept, tab switch, attachment still a download), pdfsec.mjs (pinch
-  sharper; a page can't fetch, frame or open myoni-pdf:), pdfdl.mjs 5/5. LEFT: text
-  layer (select, find), outline, password entry, forms; PDFs in frames stay downloads.
+  sharper; a page can't fetch, frame or open myoni-pdf:), pdfdl.mjs 5/5. Text layer,
+  find, outline, password, forms: done 2026-12-21 (above); PDFs in frames stay downloads.
 - **Pinned tabs**: DONE on PC 2026-12-16 (88/88), PHONE OK 2026-12-16 (test RPM 0.4.0-0.202612161308). Page menu "Pin tab" /
   "Unpin tab" (normal tabs; private ones aren't kept); pinned tabs first in the list
   (main/tabs.js pin, in pinning order; new tabs go after them), small square covers in a
@@ -1259,6 +1417,48 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   notifications (app/main/notify.js) stay Myoni's, a generic notify() for apps later; the
   binary is still named myoni (SFE_EXE) until stage (3) names the runtime's; ~25 comments in
   runtime/native still say Myoni.
+  PHONE 2026-12-21 (build 0.4.0-0.202612210107, 358e8095…): split works (start, cover, links,
+  camera, keyboard, Transfers). Word prediction: on in page fields (Stripe's name field 20
+  preedits), never in the address bar (inputmode url; as before the split). Notification
+  taps never reached the tab, before the split too: lipstick's tap calls activate from a new
+  connection each time (:1.189..:1.192, lipstick is :1.21), which the lipstick-only check
+  refused. FIX coded (unbuilt): activate is taken from any caller but only for a
+  notification of ours that is out (sfos.cpp noteLive), the ids random 31-bit
+  (app/main/notify.js), so nobody on the bus can guess one; cover buttons stay lipstick-only.
+  PC m1test 90/90.
+  STAGES (2) AND (3) DONE ON THE PC 2026-12-21 (operator: before the release; "installing
+  the browser installs Electron too, like in Atlantic": atlantic-browser Requires its engine
+  packages, unversioned, from the same repository). Two RPMs from one build.sh:
+  sailfish-electron45-45.8.2-<rel> (packaging/sailfish-electron.spec) installs the runtime in
+  /usr/lib64/sailfish-electron45 (sailjail whitelists /usr/share entry by entry but leaves
+  /usr/lib64 alone, so every app's jail sees it): Electron's files with the binary named
+  electron (fuses set), stand-ins, ATK, libEGL.so.1, sfoshelper, preloads, sfe-run.sh, and as
+  its resources/app the loader (runtime/loader: SFE_APP_DIR, else the first argument that is
+  an app folder; sets name, version, app path; hands require('electron-sailfish') the
+  runtime's own copy, resources/app/node_modules; runs the app's main). harbour-myoni
+  (Requires sailfish-electron45 >= 45.8.2-<the same build's release>) is only Myoni's folder
+  in /usr/share/harbour-myoni: app/, myoni-app.sh (the runtime's folder written in at build,
+  @SFE_RUNTIME@; a sfe-run.sh beside it wins, the ~/myoni bundle), icons/; Myoni finds them
+  from __dirname (index.js HOME), not execPath. Releases: Myoni's MYONI_RELEASE n, the
+  runtime's n.<Myoni's version> (1.0.4.0), as its files change between Myoni's releases;
+  local builds the same 0.<time> for both. release.yml publishes both with attestations and
+  one SHA256SUMS; the notes install both. The ~/myoni bundle = runtime + Myoni in one
+  folder (myoni.sh: EXE electron, SFE_APP_DIR=$D/app; unpack into a fresh ~/myoni, the old
+  one's binary is myoni). Stage (2), the leftovers: kbdfield.js moved to runtime/js
+  (globals sfeKbdField, sfeKbdHere; app/shared/kbdfield.js is a link to it, build.sh copies
+  with -L; electron-sailfish exports kbdFieldScript); cover.c's schemes are the app's to say,
+  SFE_OPEN_SCHEMES (comma list, read once at start; unset: the old list); runtime/js/notify.js
+  Notifications (random ids, show, close, onClick, onClosed, event) under Myoni's notify.js,
+  which keeps sites, permissions, tabs; runtime comments say "the app" where they meant the
+  runtime. CI made only page.js of the three generated preloads: now all *.src.js. PC: a
+  hello app on the runtime (name 1.2.3, its own userData, the runtime's electron-sailfish);
+  Myoni through the loader: m1test 90/90, hostile 18 ok, pdfx 17/17, pdfform 12/12, pdfformk
+  (keyboard in the PDF and the address field), wf 8/8, lv 7/7, ct 11/11, lowmem 4+7, sleep
+  17/17; myoni-app.sh hands both layouts the right folders; a notify unit test 10/10;
+  rpmbuild of both specs on stand-in folders: paths, Requires, Provides right. Not built for
+  the phone yet. LEFT for release machinery: an RPM repository (Atlantic: gh-pages, signed)
+  so that installing harbour-myoni alone pulls the runtime in; until then both files by hand.
+  Whether Harpoon installs two RPMs of one release: unknown, to check.
 
 - **Translate in the text selection toolbar** (operator 2026-12-16): a Translate button for
   the selected words, as the page menu's. Needs the selection's language, which a page's

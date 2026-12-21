@@ -200,14 +200,22 @@ class Theme extends EventEmitter {
   }
 
   // dconf tells when the ambience changes; reread then (once per burst).
+  // `dconf watch` never ends by itself, and a process left behind keeps the
+  // app's sailjail sandbox open, so the App Grid can't start the app again
+  // (phone, 2026-12-21: after a crash only this was left). So it runs under a
+  // shell that ends it when the shell's stdin closes: nothing is ever written
+  // to that pipe, and the kernel closes it however this process ends (crash,
+  // out-of-memory kill, the SIGKILL that ends a normal quit).
   watch() {
     let p;
     try {
-      p = spawn('dconf', ['watch', '/desktop/jolla/'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      p = spawn('/bin/sh', ['-c', 'dconf watch "$1" </dev/null & w=$!; read -r _; kill $w 2>/dev/null',
+                            'sh', '/desktop/jolla/'], { stdio: ['pipe', 'pipe', 'ignore'] });
     } catch (e) {
       return;
     }
     p.on('error', () => {});
+    p.stdin.on('error', () => {});
     let t = null;
     p.stdout.on('data', () => {
       clearTimeout(t);
@@ -222,7 +230,8 @@ class Theme extends EventEmitter {
 
   stop() {
     if (this.watcher)
-      this.watcher.kill();
+      this.watcher.stdin.end();  // the shell then ends dconf and itself
+    this.watcher = null;
   }
 
   findIcons(subdir) {

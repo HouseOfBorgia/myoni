@@ -57,7 +57,7 @@ add_library(eglshim SHARED eglshim/eglshim.c)
 set_target_properties(eglshim PROPERTIES NO_SONAME TRUE C_VISIBILITY_PRESET default)
 target_compile_options(eglshim PRIVATE -O2 -Wall)
 target_link_options(eglshim PRIVATE "-Wl,-soname,libEGL.so.1" -Wl,-z,now)
-target_link_libraries(eglshim PRIVATE dl m)
+target_link_libraries(eglshim PRIVATE dl m pthread)
 
 add_library(crashtrace SHARED preload/crashtrace.c)
 set_target_properties(crashtrace PROPERTIES NO_SONAME TRUE)

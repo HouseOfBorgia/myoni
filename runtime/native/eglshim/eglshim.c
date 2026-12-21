@@ -75,6 +75,12 @@
  * passed), which Chromium reports with the vsync flag, so viz's frame clock
  * follows lipstick's cadence instead of free-running.
  *
+ * One frame ahead (EGLSHIM_AHEAD=2, or the number in the file
+ * EGLSHIM_AHEAD_FILE names, re-read every 2 s; 1, the default, is off): up
+ * to that many of our commits may wait for lipstick at once instead of one
+ * (see the "one frame ahead" section). An A/B for smoothness, about a frame
+ * more latency.
+ *
  * Black lift (EGLSHIM_LIFT=<level>, or the number in the file
  * EGLSHIM_LIFT_FILE names, re-read every 2 s): before each swap every colour
  * channel is raised to at least level/255, so the panel's pixels never sit
@@ -86,7 +92,9 @@
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <math.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -112,12 +120,12 @@
   X(eglCreatePbufferFromClientBuffer)                                         \
   X(eglCreatePbufferSurface) X(eglCreatePixmapSurface)                        \
   X(eglCreatePlatformWindowSurface)                                           \
-  X(eglDestroyContext) X(eglDestroySurface) X(eglGetConfigAttrib)             \
+  X(eglDestroyContext) X(eglGetConfigAttrib)                                  \
   X(eglGetConfigs) X(eglGetCurrentContext) X(eglGetCurrentDisplay)            \
   X(eglGetCurrentSurface) X(eglGetError) X(eglMakeCurrent) X(eglQueryAPI)     \
   X(eglQueryContext) X(eglQuerySurface) X(eglReleaseTexImage)                 \
   X(eglReleaseThread)                                                         \
-  X(eglSwapInterval) X(eglTerminate) X(eglWaitClient) X(eglWaitGL)            \
+  X(eglTerminate) X(eglWaitClient) X(eglWaitGL)                               \
   X(eglWaitNative)
 
 static void* real;
@@ -165,7 +173,10 @@ typedef EGLBoolean (*SwapFn)(EGLDisplay, EGLSurface);
 typedef EGLBoolean (*SwapDamageFn)(EGLDisplay, EGLSurface, const EGLint*,
                                    EGLint);
 typedef EGLBoolean (*SurfaceAttribFn)(EGLDisplay, EGLSurface, EGLint, EGLint);
+typedef EGLBoolean (*SwapIntervalFn)(EGLDisplay, EGLint);
 static SwapFn real_SwapBuffers;
+static SwapIntervalFn real_SwapInterval;
+static SwapFn real_DestroySurface;   /* (EGLDisplay, EGLSurface): the same shape */
 static SwapDamageFn real_SwapDamageKHR, real_SwapDamageEXT;
 static SurfaceAttribFn real_SurfaceAttrib;
 static int64_t frame_interval_ns; /* EGLSHIM_FRAME_HZ; 0 = off */
@@ -211,6 +222,7 @@ struct shim_sync_file_info {
 #define SHIM_SYNC_IOC_FILE_INFO _IOWR('>', 4, struct shim_sync_file_info)
 
 static double now_ms(void);
+static void ahead_track(EGLSurface s, EGLNativeWindowType win);
 
 /* Swap-ahead (native/preload/swapahead.c), when preloaded: told when a
  * real swap starts and ends, on the swapping thread. */
@@ -305,6 +317,8 @@ __attribute__((constructor)) static void shim_init(void) {
       (CreateWindowSurfaceFn)dlsym(real, "eglCreateWindowSurface");
   real_SwapBuffers = (SwapFn)dlsym(real, "eglSwapBuffers");
   real_SurfaceAttrib = (SurfaceAttribFn)dlsym(real, "eglSurfaceAttrib");
+  real_SwapInterval = (SwapIntervalFn)dlsym(real, "eglSwapInterval");
+  real_DestroySurface = (SwapFn)dlsym(real, "eglDestroySurface");
   if (real_GetProcAddress) {
     real_SwapDamageKHR =
         (SwapDamageFn)real_GetProcAddress("eglSwapBuffersWithDamageKHR");
@@ -353,9 +367,15 @@ EGLAPI const char* EGLAPIENTRY eglQueryString(EGLDisplay dpy, EGLint name) {
   return ext;
 }
 
+/* The Wayland display Chromium opened (one-frame-ahead's queue is on it). */
+static void* wl_dpy;
+
 static EGLDisplay platformDisplay(const char* fn, EGLenum platform,
                                   void* native) {
   EGLDisplay d = EGL_NO_DISPLAY;
+  if (platform == EGL_PLATFORM_WAYLAND_EXT || platform == EGL_PLATFORM_GBM_KHR)
+    if (native)
+      wl_dpy = native;
   if (!real_GetDisplay) {
     LOG("%s: real libEGL not loaded", fn);
     return d;
@@ -385,6 +405,8 @@ EGLAPI EGLDisplay EGLAPIENTRY eglGetPlatformDisplay(EGLenum platform,
 
 EGLAPI EGLDisplay EGLAPIENTRY eglGetDisplay(EGLNativeDisplayType native) {
   EGLDisplay d = real_GetDisplay ? real_GetDisplay(native) : EGL_NO_DISPLAY;
+  if (native != EGL_DEFAULT_DISPLAY && d != EGL_NO_DISPLAY)
+    wl_dpy = (void*)native;
   LOG("eglGetDisplay(%p) -> %p", (void*)native, d);
   return d;
 }
@@ -432,6 +454,8 @@ EGLAPI EGLSurface EGLAPIENTRY eglCreateWindowSurface(EGLDisplay dpy,
   EGLint (*getError)(void) = (EGLint(*)(void))fwd_eglGetError;
   LOG("eglCreateWindowSurface(window %p) -> %p%s", (void*)win, s,
       s == EGL_NO_SURFACE ? " FAILED" : "");
+  if (s != EGL_NO_SURFACE)
+    ahead_track(s, win);
   if (s == EGL_NO_SURFACE && getError)
     LOG("  error 0x%x", getError());
   return s;
@@ -525,6 +549,8 @@ static void lock_update(struct Surf* f, double t) {
   f->err_sum += fabs(e);
 }
 
+static int ahead_on(EGLSurface s);
+
 /* gpu_done: when the GPU finished the frame (fence_end). sok/run0/rq0:
  * thread_sched() just before the swap. */
 static void count_swap(EGLSurface s, double start, double gpu_done, double end,
@@ -548,7 +574,9 @@ static void count_swap(EGLSurface s, double start, double gpu_done, double end,
       f->gpu_max = gpu_wait;
   }
   int on_callback = cb_wait > BLOCKED_MS;
-  if (frame_lock && (lock_any ? end - start > BLOCKED_MS : on_callback))
+  /* (one frame ahead: the swap waits for no frame callback; the lock is
+   * fed by the shim's own callbacks then) */
+  if (frame_lock && !ahead_on(s) && (lock_any ? end - start > BLOCKED_MS : on_callback))
     lock_update(f, end);
   if (!f->t0)
     f->t0 = start;
@@ -640,9 +668,9 @@ static void count_swap(EGLSurface s, double start, double gpu_done, double end,
  * Drawn in the swapping context, the frame's own render pass on a tiled GPU,
  * with every piece of GL state it touches read first and put back, so ANGLE's
  * state cache stays true. Level: EGLSHIM_LIFT=<0..32> at start, then the
- * number in the file EGLSHIM_LIFT_FILE names (Myoni's setting), read on the
- * first swap and every 2 s. Needs an OpenGL ES 3 context (gl_VertexID, MAX);
- * otherwise off with a log line. */
+ * number in the file EGLSHIM_LIFT_FILE names (the app's setting: Myoni's
+ * Performance), read on the first swap and every 2 s. Needs an OpenGL ES 3
+ * context (gl_VertexID, MAX); otherwise off with a log line. */
 #define L_BLEND 0x0BE2
 #define L_SCISSOR_TEST 0x0C11
 #define L_DEPTH_TEST 0x0B71
@@ -804,7 +832,7 @@ static void lift_read_level(void) {
     return;
   lift_next = t + 2000;
   static int env_done;
-  if (!env_done) {  /* Myoni sets these from its main script, before any swap */
+  if (!env_done) {  /* the app sets these from its main script, before any swap */
     env_done = 1;
     const char* e = getenv("EGLSHIM_LIFT");
     if (e && *e)
@@ -899,8 +927,417 @@ static void lift(EGLDisplay dpy, EGLSurface s) {
       gl.Enable(caps_off[c]);
 }
 
+/* ------------------------------------------------------ one frame ahead */
+/* hybris (swap interval 1) makes each swap wait for lipstick's frame
+ * callback of the previous commit: one frame in flight. A frame that comes a
+ * little late then waits until the next composite, and Chromium's GPU thread
+ * (page raster too, in-process GPU) waits with it. With "ahead" n (2: one
+ * more frame), hybris's swap interval is set to 0 (its swap then waits only
+ * for a wl_display_sync round trip) and the shim puts a frame callback of
+ * its own on each commit, on a Wayland queue of its own that a thread of its
+ * own reads; a swap waits (40 ms at most, then the callbacks still awaited
+ * count as lost) only while n commits are still unshown. Lipstick shows the
+ * newest commit at each composite (no FIFO): two callbacks at one composite
+ * mean a commit was replaced before it was shown ("replaced"). The phase
+ * lock (EGLSHIM_FRAME_LOCK) then takes the callbacks' arrival, just after
+ * lipstick composited, instead of the swap's return. The setting: n from
+ * EGLSHIM_AHEAD, then the number in the file EGLSHIM_AHEAD_FILE names
+ * (the app's setting: Myoni's Performance), read on the first swap and
+ * every 2 s; switching applies at the next swap of each surface (hybris's interval is per
+ * window, set through eglSwapInterval while the surface is current). No
+ * Wayland headers: libwayland-client is in the process already (hybris and
+ * Chromium use it) and its entry points are looked up. Logged per 2 s per
+ * surface as "[ahead]". */
+struct wl_proxy;
+struct wl_event_queue;
+struct wl_interface;
+static struct {
+  struct wl_event_queue* (*create_queue)(void*);
+  void* (*create_wrapper)(void*);
+  void (*wrapper_destroy)(void*);
+  void (*set_queue)(struct wl_proxy*, struct wl_event_queue*);
+  struct wl_proxy* (*marshal_constructor)(struct wl_proxy*, uint32_t,
+                                          const struct wl_interface*, ...);
+  int (*add_listener)(struct wl_proxy*, void (**)(void), void*);
+  void (*destroy)(struct wl_proxy*);
+  int (*dispatch_queue)(void*, struct wl_event_queue*);
+  const struct wl_interface* callback_interface;
+} wl;
+#define WL_SURFACE_FRAME 3
+#define AHEAD_WAIT_MS 40.0
+#define NAHEAD 4
+static struct Ahead {
+  EGLSurface s;
+  void* wsurf;          /* Chromium's wl_surface (from the wl_egl_window) */
+  void* wrap;           /* a wrapper of it on our queue */
+  unsigned gen;         /* the slot's use: callbacks of an old one are dropped */
+  int ahead;            /* on for it: hybris at interval 0, our callbacks pace.
+                           Off: nothing of ours, Chromium's interval as asked */
+  int app_interval;     /* what Chromium asked for (1 until it asks) */
+  int pending;          /* our commits whose frame callback hasn't come */
+  double last_done;     /* the last callback's arrival (ms) */
+  double tb;            /* phase lock from the callbacks: a grid point */
+  /* per 2 s */
+  double t0, wait_sum, wait_max, lock_err;
+  int frames, waits, timeouts, replaced, lock_n;
+} aheads[NAHEAD];
+static pthread_mutex_t amu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t acv;
+static struct wl_event_queue* aq;
+static int ahead_state;   /* 0 not set up, 1 running, -1 not possible */
+static int ahead_n = 1;   /* the setting: 1 off */
+static char* ahead_file;
+static double ahead_next;
+static int ahead_lines;
+
+static void ahead_read(void) {
+  double t = now_ms();
+  if (t < ahead_next)
+    return;
+  ahead_next = t + 2000;
+  static int env_done;
+  if (!env_done) {
+    env_done = 1;
+    const char* e = getenv("EGLSHIM_AHEAD");
+    if (e && *e)
+      ahead_n = atoi(e);
+    e = getenv("EGLSHIM_AHEAD_FILE");
+    if (e && *e)
+      ahead_file = strdup(e);
+  }
+  if (ahead_file) {
+    char b[16];
+    int fd = open(ahead_file, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+      ssize_t n = read(fd, b, sizeof b - 1);
+      close(fd);
+      if (n > 0) {
+        b[n] = 0;
+        ahead_n = atoi(b);
+      }
+    }
+  }
+  if (ahead_n < 1)
+    ahead_n = 1;
+  if (ahead_n > 3)
+    ahead_n = 3;
+  static int shown;
+  if (ahead_n != shown) {
+    shown = ahead_n;
+    LOG("one frame ahead: %d commit%s may wait for lipstick%s", ahead_n,
+        ahead_n > 1 ? "s" : "", ahead_n > 1 ? "" : " (off: hybris's own wait)");
+  }
+}
+
+/* (data: the slot and its use, so a callback of a surface gone is dropped) */
+static void ahead_done(void* data, struct wl_proxy* cb, uint32_t time) {
+  (void)time;   /* lipstick's clock, of no known base */
+  double t = now_ms();
+  wl.destroy(cb);
+  unsigned idx = (unsigned)((uintptr_t)data & 15), gen = (unsigned)((uintptr_t)data >> 4);
+  if (idx >= NAHEAD)
+    return;
+  pthread_mutex_lock(&amu);
+  struct Ahead* a = &aheads[idx];
+  if (a->s && a->gen == gen) {
+    if (a->pending > 0)
+      a->pending--;
+    if (a->last_done && t - a->last_done < 2.0) {
+      a->replaced++;   /* two at one composite: the earlier commit unshown */
+    } else if (frame_lock && frame_interval_ns) {
+      double iv = frame_interval_ns / 1e6;
+      if (!a->tb) {
+        a->tb = t;
+      } else {
+        double k = floor((t - a->tb) / iv + 0.5);
+        double e = t - (a->tb + k * iv);
+        a->tb += k * iv + LOCK_GAIN * e;
+        a->lock_n++;
+        a->lock_err += fabs(e);
+      }
+    }
+    a->last_done = t;
+    pthread_cond_broadcast(&acv);
+  }
+  pthread_mutex_unlock(&amu);
+}
+static void (*ahead_listener[1])(void) = {(void (*)(void))ahead_done};
+
+static void* ahead_thread(void* x) {
+  (void)x;
+  for (;;) {
+    if (wl.dispatch_queue(wl_dpy, aq) < 0) {
+      int e = errno;
+      pthread_mutex_lock(&amu);
+      ahead_state = -1;
+      pthread_cond_broadcast(&acv);
+      pthread_mutex_unlock(&amu);
+      LOG("one frame ahead: reading the Wayland queue failed (%s); off", strerror(e));
+      return NULL;
+    }
+  }
+}
+
+/* The Wayland entry points, the queue and its thread: once. */
+static int ahead_setup(void) {
+  if (ahead_state)
+    return ahead_state > 0;
+  ahead_state = -1;
+  void* lib = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD);
+  if (!lib || !wl_dpy) {
+    LOG("one frame ahead: %s; off", wl_dpy ? "libwayland-client not loaded" : "no Wayland display");
+    return 0;
+  }
+#define WLSYM(f, n) *(void**)&wl.f = dlsym(lib, n)
+  WLSYM(create_queue, "wl_display_create_queue");
+  WLSYM(create_wrapper, "wl_proxy_create_wrapper");
+  WLSYM(wrapper_destroy, "wl_proxy_wrapper_destroy");
+  WLSYM(set_queue, "wl_proxy_set_queue");
+  WLSYM(marshal_constructor, "wl_proxy_marshal_constructor");
+  WLSYM(add_listener, "wl_proxy_add_listener");
+  WLSYM(destroy, "wl_proxy_destroy");
+  WLSYM(dispatch_queue, "wl_display_dispatch_queue");
+  WLSYM(callback_interface, "wl_callback_interface");
+#undef WLSYM
+  if (!wl.create_queue || !wl.create_wrapper || !wl.wrapper_destroy || !wl.set_queue ||
+      !wl.marshal_constructor || !wl.add_listener || !wl.destroy || !wl.dispatch_queue ||
+      !wl.callback_interface || !real_SwapInterval) {
+    LOG("one frame ahead: libwayland-client lacks an entry point; off");
+    return 0;
+  }
+  pthread_condattr_t ca;
+  pthread_condattr_init(&ca);
+  pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+  pthread_cond_init(&acv, &ca);
+  pthread_condattr_destroy(&ca);
+  aq = wl.create_queue(wl_dpy);
+  pthread_t th;
+  if (!aq || pthread_create(&th, NULL, ahead_thread, NULL)) {
+    LOG("one frame ahead: no queue or thread; off");
+    return 0;
+  }
+  pthread_detach(th);
+  pthread_setname_np(th, "eglshim-ahead");
+  ahead_state = 1;
+  LOG("one frame ahead: ready (own frame callbacks on a queue of their own)");
+  return 1;
+}
+
+static struct Ahead* ahead_find(EGLSurface s) {
+  for (int i = 0; i < NAHEAD; i++)
+    if (aheads[i].s == s)
+      return &aheads[i];
+  return NULL;
+}
+
+/* A window surface made: its wl_surface. wl_egl_window version 3 (Wayland
+ * 1.15 on) has it last; older ones first (a pointer, never a small number). */
+static void ahead_track(EGLSurface s, EGLNativeWindowType win) {
+  if (!win)
+    return;
+  void* ws = NULL;
+  intptr_t v = *(const intptr_t*)win;
+  if (v == 3) {
+    struct wl_egl_window_v3 {
+      const intptr_t version;
+      int width, height, dx, dy, attached_width, attached_height;
+      void* driver_private;
+      void (*resize_callback)(void*, void*);
+      void (*destroy_window_callback)(void*);
+      void* surface;
+    };
+    ws = ((const struct wl_egl_window_v3*)win)->surface;
+  } else if (v > 4096 || v < -4096) {
+    ws = *(void* const*)win;
+  }
+  pthread_mutex_lock(&amu);
+  struct Ahead* a = ahead_find(s);
+  if (!a)
+    a = ahead_find(EGL_NO_SURFACE);
+  if (a) {
+    unsigned gen = a->gen + 1;
+    memset(a, 0, sizeof *a);
+    a->s = s;
+    a->gen = gen & 0x0fffffff;
+    a->wsurf = ws;
+    a->app_interval = 1;
+  }
+  pthread_mutex_unlock(&amu);
+  if (!ws)
+    LOG("one frame ahead: no wl_surface for window %p (version %ld)", (void*)win, (long)v);
+}
+
+static int ahead_on(EGLSurface s) {
+  pthread_mutex_lock(&amu);
+  struct Ahead* a = ahead_find(s);
+  int on = a && a->ahead;
+  pthread_mutex_unlock(&amu);
+  return on;
+}
+
+/* frameTimestamps' grid point: the callbacks' lock when ahead is on */
+static double ahead_tb(EGLSurface s, double tb) {
+  pthread_mutex_lock(&amu);
+  struct Ahead* a = ahead_find(s);
+  if (a && a->ahead && a->tb)
+    tb = a->tb;
+  pthread_mutex_unlock(&amu);
+  return tb;
+}
+
+/* Before the real swap: hybris's interval as the setting wants, the wait,
+ * this commit's frame callback. On the swapping thread. */
+static void ahead_before(EGLDisplay dpy, EGLSurface s) {
+  ahead_read();
+  pthread_mutex_lock(&amu);
+  struct Ahead* a = ahead_find(s);
+  if (!a) {
+    pthread_mutex_unlock(&amu);
+    return;
+  }
+  int on = ahead_n >= 2 && a->wsurf;
+  void* wsurf = a->wsurf;
+  int need_wrap = on && !a->wrap;
+  pthread_mutex_unlock(&amu);
+  if (on && !ahead_setup())
+    on = 0;
+  /* (libwayland's own lock: never taken with ours held) */
+  void* wrap = NULL;
+  if (on && need_wrap) {
+    wrap = wl.create_wrapper(wsurf);
+    if (wrap)
+      wl.set_queue((struct wl_proxy*)wrap, aq);
+    else
+      on = 0;
+  }
+  pthread_mutex_lock(&amu);
+  if (wrap)
+    a->wrap = wrap;
+  if (ahead_state <= 0 || !a->wrap)
+    on = 0;
+  /* switching (hybris's interval is per window: set while it's current) */
+  int set = 0, want = 0;
+  if (on != a->ahead) {
+    EGLSurface cur = ((EGLSurface(*)(EGLint))fwd_eglGetCurrentSurface)(EGL_DRAW);
+    if (cur == s && real_SwapInterval) {
+      a->ahead = on;
+      a->pending = 0;
+      a->tb = 0;
+      a->last_done = 0;
+      want = on ? 0 : a->app_interval;
+      set = 1;
+    }
+  }
+  int ahead = a->ahead;
+  pthread_mutex_unlock(&amu);
+  if (set) {
+    real_SwapInterval(dpy, want);
+    LOG("one frame ahead: %s for surface %p (swap interval %d%s)", ahead ? "on" : "off", s, want,
+        ahead ? "" : ", Chromium's");
+  }
+  if (!ahead || ahead_state <= 0)
+    return;
+
+  pthread_mutex_lock(&amu);
+  double t0 = now_ms(), w = 0;
+  int waited = 0;
+  while (a->pending >= ahead_n && ahead_state > 0) {
+    waited = 1;
+    double until = t0 + AHEAD_WAIT_MS;
+    struct timespec ts;
+    ts.tv_sec = (time_t)(until / 1e3);
+    ts.tv_nsec = (long)((until - ts.tv_sec * 1e3) * 1e6);
+    if (pthread_cond_timedwait(&acv, &amu, &ts) == ETIMEDOUT && a->pending >= ahead_n) {
+      a->timeouts++;
+      a->pending = ahead_n - 1;   /* (lost, or the window unseen) */
+      break;
+    }
+  }
+  if (waited) {
+    w = now_ms() - t0;
+    a->waits++;
+    a->wait_sum += w;
+    if (w > a->wait_max)
+      a->wait_max = w;
+  }
+  a->pending++;
+  a->frames++;
+  uintptr_t token = ((uintptr_t)a->gen << 4) | (uintptr_t)(a - aheads);
+  wrap = a->wrap;
+  /* per 2 s */
+  if (!a->t0)
+    a->t0 = t0;
+  if (t0 - a->t0 >= 2000 && ahead_lines < 3000) {
+    ahead_lines++;
+    fprintf(stderr,
+            "[ahead] surf=%p n=%d frames=%d waits=%d wait_avg=%.2f wait_max=%.1f "
+            "timeouts=%d replaced=%d pending=%d lock_n=%d lock_err=%.2f\n",
+            s, ahead_n, a->frames, a->waits, a->waits ? a->wait_sum / a->waits : 0.0,
+            a->wait_max, a->timeouts, a->replaced, a->pending, a->lock_n,
+            a->lock_n ? a->lock_err / a->lock_n : 0.0);
+    a->t0 = t0;
+    a->frames = a->waits = a->timeouts = a->replaced = a->lock_n = 0;
+    a->wait_sum = a->wait_max = a->lock_err = 0;
+  }
+  pthread_mutex_unlock(&amu);
+  /* wl_surface.frame on our wrapper: the callback on our queue, committed
+   * by hybris's commit inside the real swap */
+  struct wl_proxy* cb =
+      wl.marshal_constructor((struct wl_proxy*)wrap, WL_SURFACE_FRAME, wl.callback_interface, NULL);
+  if (!cb || wl.add_listener(cb, ahead_listener, (void*)token) < 0) {
+    if (cb)
+      wl.destroy(cb);
+    pthread_mutex_lock(&amu);
+    if (a->pending > 0)
+      a->pending--;
+    pthread_mutex_unlock(&amu);
+  }
+}
+
+/* Chromium's swap interval: passed on as asked while ahead is off (and kept
+ * for switching it off again); hybris stays at 0 while it's on. */
+EGLAPI EGLBoolean EGLAPIENTRY eglSwapInterval(EGLDisplay dpy, EGLint interval) {
+  EGLSurface cur = fwd_eglGetCurrentSurface ? ((EGLSurface(*)(EGLint))fwd_eglGetCurrentSurface)(EGL_DRAW)
+                                            : EGL_NO_SURFACE;
+  pthread_mutex_lock(&amu);
+  struct Ahead* a = cur != EGL_NO_SURFACE ? ahead_find(cur) : NULL;
+  EGLint give = interval;
+  if (a) {
+    a->app_interval = interval;
+    if (a->ahead)
+      give = 0;
+  }
+  pthread_mutex_unlock(&amu);
+  static int asked;
+  if (asked < 8) {   /* what Chromium asks, for the log */
+    asked++;
+    LOG("eglSwapInterval(%d) for %s surface %p%s", interval, a ? "a window" : "another", cur,
+        give != interval ? " (0 given: one frame ahead)" : "");
+  }
+  return real_SwapInterval ? real_SwapInterval(dpy, give) : EGL_FALSE;
+}
+
+/* A surface going: its wrapper first (it must go before the wl_surface). */
+EGLAPI EGLBoolean EGLAPIENTRY eglDestroySurface(EGLDisplay dpy, EGLSurface s) {
+  void* wrap = NULL;
+  pthread_mutex_lock(&amu);
+  struct Ahead* a = s != EGL_NO_SURFACE ? ahead_find(s) : NULL;
+  if (a) {
+    wrap = a->wrap;
+    unsigned gen = a->gen + 1;
+    memset(a, 0, sizeof *a);
+    a->gen = gen & 0x0fffffff;
+    pthread_cond_broadcast(&acv);
+  }
+  pthread_mutex_unlock(&amu);
+  if (wrap)
+    wl.wrapper_destroy(wrap);
+  return real_DestroySurface ? real_DestroySurface(dpy, s) : EGL_FALSE;
+}
+
 EGLAPI EGLBoolean EGLAPIENTRY eglSwapBuffers(EGLDisplay dpy, EGLSurface s) {
   lift(dpy, s);
+  ahead_before(dpy, s);
   EGLSyncKHR fence = real_SwapBuffers ? fence_begin(dpy) : EGL_NO_SYNC_KHR;
   double r0 = 0, q0 = 0;
   int sok = thread_sched(&r0, &q0);
@@ -916,6 +1353,7 @@ EGLAPI EGLBoolean EGLAPIENTRY eglSwapBuffers(EGLDisplay dpy, EGLSurface s) {
 static EGLBoolean swapDamageKHR(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
   lift(dpy, s);
+  ahead_before(dpy, s);
   EGLSyncKHR fence = fence_begin(dpy);
   double r0 = 0, q0 = 0;
   int sok = thread_sched(&r0, &q0);
@@ -930,6 +1368,7 @@ static EGLBoolean swapDamageKHR(EGLDisplay dpy, EGLSurface s,
 static EGLBoolean swapDamageEXT(EGLDisplay dpy, EGLSurface s,
                                 const EGLint* rects, EGLint n) {
   lift(dpy, s);
+  ahead_before(dpy, s);
   EGLSyncKHR fence = fence_begin(dpy);
   double r0 = 0, q0 = 0;
   int sok = thread_sched(&r0, &q0);
@@ -994,9 +1433,10 @@ static EGLBoolean frameTimestamps(EGLDisplay dpy, EGLSurface s,
   (void)dpy;
   EGLnsecsANDROID present = EGL_TIMESTAMP_INVALID_ANDROID;
   struct Surf* f = frame_lock ? surf(s) : NULL;
-  if (f && f->tb && f->swap_id[id % NRING] == id) {
+  double tb = f ? ahead_tb(s, f->tb) : 0;
+  if (f && tb && f->swap_id[id % NRING] == id) {
     double iv = frame_interval_ns / 1e6;
-    double t = f->tb + ceil((f->swap_end[id % NRING] - f->tb) / iv) * iv;
+    double t = tb + ceil((f->swap_end[id % NRING] - tb) / iv) * iv;
     present = t > now_ms() ? EGL_TIMESTAMP_PENDING_ANDROID
                            : (EGLnsecsANDROID)(t * 1e6);
   }
@@ -1029,6 +1469,10 @@ eglGetProcAddress(const char* name) {
       return (__eglMustCastToProperFunctionPointerType)eglSwapBuffers;
     if (!strcmp(name, "eglSurfaceAttrib"))
       return (__eglMustCastToProperFunctionPointerType)eglSurfaceAttrib;
+    if (!strcmp(name, "eglSwapInterval"))
+      return (__eglMustCastToProperFunctionPointerType)eglSwapInterval;
+    if (!strcmp(name, "eglDestroySurface"))
+      return (__eglMustCastToProperFunctionPointerType)eglDestroySurface;
     if (!strcmp(name, "eglSwapBuffersWithDamageKHR"))
       return real_SwapDamageKHR
                  ? (__eglMustCastToProperFunctionPointerType)swapDamageKHR

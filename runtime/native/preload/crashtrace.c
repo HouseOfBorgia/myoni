@@ -5,7 +5,8 @@
  * Release Chromium dies on a failed CHECK with a bare SIGTRAP ("brk #0") and
  * prints nothing. This prints the crashing process, thread name and frames
  * as "[crash] #NN lib+0xoffset" to stderr, then lets the signal end the
- * process as before (same exit status). Frames come from the signal context:
+ * process as before (same exit status), without a core dump (see the
+ * handler's end). Frames come from the signal context:
  * pc, the link register, then the frame-pointer chain (Chromium keeps frame
  * pointers on arm64), so no unwind tables are needed. Memory is checked
  * through a pipe before each read, so a broken chain ends the walk instead of
@@ -108,6 +109,13 @@ static void frame(int i, uintptr_t pc, const char* note) {
 static void handler(int sig, siginfo_t* si, void* ctx) {
   char line[300];
   char name[17] = "?";
+  /* If writing the trace hangs (dladdr's lock held by the thread this
+   * signal interrupted), SIGALRM's default action ends the process anyway. */
+  struct sigaction al;
+  memset(&al, 0, sizeof al);
+  al.sa_handler = SIG_DFL;
+  real_sigaction()(SIGALRM, &al, NULL);
+  alarm(5);
   prctl(PR_GET_NAME, name, 0, 0, 0);
   say(line, snprintf(line, sizeof line,
                      "[crash] pid %d tid %ld thread \"%s\": signal %d (%s) addr=%p\n",
@@ -130,6 +138,12 @@ static void handler(int sig, siginfo_t* si, void* ctx) {
 #else
   (void)ctx;
 #endif
+  /* Then the signal ends the process as before (the same status), but with
+   * no core dump: the phone throws dumps away (core_pattern |/bin/false), so
+   * writing one only delays the end of a process this size, its window and
+   * cover still up. Not dumpable, the kernel skips the dump and ends the
+   * threads as for any kill. */
+  prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
   signal(sig, SIG_DFL);
   raise(sig);
 }

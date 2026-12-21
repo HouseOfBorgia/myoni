@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 /* swapahead.c -- lets Chromium draw the next frame while the GPU finishes
- * the last one. Preloaded by myoni.sh (by default since M1.5; arm nsa leaves
- * it out), in Myoni's processes only; nothing on the phone changes.
+ * the last one. Preloaded by sfe-run.sh (and Myoni's myoni.sh, by default
+ * since M1.5; its arm nsa leaves it out), in the app's processes only.
  *
  * On this phone eglSwapBuffers goes through libhybris: the Android driver
  * queues the frame with a render fence and hybris's Wayland window
@@ -414,7 +414,7 @@ static int args_from_va(const char* sig, union wl_argument* args, va_list ap) {
   return i;
 }
 
-/* Myoni's window surface and display (Chromium's connection), as hybris
+/* The app's window surface and display (Chromium's connection), as hybris
  * uses them: libsfecover.so adds the cover's window properties there. */
 static void* g_main_surface;
 static void* g_main_display;

@@ -16,7 +16,7 @@
  * unevenly and the steps come out uneven ("ripple" on scrolling text).
  * Android passes the digitizer's times.
  *
- * In Myoni's browser process only (no --type= switch), this library:
+ * In the app's browser process only (no --type= switch), this library:
  *   - checks the Electron build: the function must be exactly
  *     "bti c; b ui::EventTimeForNow" at its address in Electron 45.6.2
  *     arm64 (from Electron's breakpad symbols); anything else -> no change;
@@ -27,7 +27,7 @@
  *     (arrival - lipstick time) of the last 128 events and 4 s, i.e. the
  *     quickest delivery seen; a time is never later than its arrival and
  *     never more than 100 ms before it (then arrival is used);
- *   - every 2 s with touches: a [touch] line on stderr (Myoni's log):
+ *   - every 2 s with touches: a [touch] line on stderr (the app's log):
  *     lipstick's intervals, the arrival intervals, how bunched arrivals
  *     are, and how late each touch arrived against lipstick's time.
  * SFE_TOUCH_TIME=1 returns lipstick's mapped times; otherwise the

@@ -264,7 +264,8 @@ class Cover {
   // ---- links for other apps
   // Hands the address to lipstick (the app for its scheme). ASCII only:
   // anything else is percent-encoded. Which schemes may go is the app's
-  // call.
+  // call, here and in SFE_OPEN_SCHEMES (sfe-run.sh): the cover library sends
+  // only those.
   open(url) {
     let u = String(url || '').slice(0, 8000);
     u = u.replace(/[^\x21-\x7e]/g, (c) => encodeURIComponent(c));

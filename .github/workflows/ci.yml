@@ -3,7 +3,8 @@
 # ci -- on every push to main and every pull request: the PC checks
 # (tools/m1test.mjs, x64 Electron under Xvfb) and the phone build
 # (tools/build.sh in the Sailfish Platform SDK container: the bundle, the
-# update and the harbour-myoni RPM, kept as artifacts for a week); also run
+# update, the harbour-myoni and sailfish-electron<major> RPMs, kept as
+# artifacts for a week); also run
 # by release.yml for a version tag, which publishes the RPM. No secrets and
 # read-only: nothing here signs or publishes. Everything from
 # outside is pinned: actions by commit, the SDK image by digest, Electron
@@ -51,7 +52,9 @@ jobs:
           cd app
           npm ci --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund
           cd ..
-          python3 -I tools/gen-preload.py app/preload/page.src.js app/preload/page.js
+          for f in app/preload/*.src.js; do   # page.js, written.js, pdf.js
+            python3 -I tools/gen-preload.py "$f" "${f%.src.js}.js"
+          done
           node app/main/adblock-worker.js app/adblock
       - name: The checks
         run: |
@@ -117,6 +120,7 @@ jobs:
           name: harbour-myoni
           path: |
             ${{ runner.temp }}/work/myoni/harbour-myoni-*.rpm
+            ${{ runner.temp }}/work/myoni/sailfish-electron*.rpm
             ${{ runner.temp }}/work/myoni/myoni-update.tar.gz
           retention-days: 7
       - name: The build's logs, when it failed

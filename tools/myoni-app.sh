@@ -24,15 +24,19 @@
 # exactly the marker. (Positional, so it stays last: Chromium puts switches
 # before arguments.)
 # This is Myoni's part: which run (Myoni, a web app, a link), its log and
-# its name on the bus; the runtime's sfe-run.sh beside it does the rest (the
-# Sailfish environment, graphics, the preloaded libraries) and runs Electron.
-# POSIX sh (BusyBox); sits next to myoni.sh in ~/myoni/, or in
-# /usr/share/harbour-myoni/ (the harbour-myoni package: /usr/bin/harbour-myoni
-# runs it). No report: the log is logs/myoni.log or app-<key>.log, runs
+# its name on the bus; the runtime's sfe-run.sh does the rest (the Sailfish
+# environment, graphics, the preloaded libraries) and runs Electron, whose
+# own app (runtime/loader) starts Myoni from app/ here (SFE_APP_DIR).
+# POSIX sh (BusyBox); sits next to myoni.sh in ~/myoni/ with the runtime
+# beside it, or in /usr/share/harbour-myoni/ (the harbour-myoni package:
+# /usr/bin/harbour-myoni runs it) with the runtime in its own package
+# (sailfish-electron<major>, in RUNTIME below; tools/build.sh writes it). No report: the log is logs/myoni.log or app-<key>.log, runs
 # appended, "[run]" lines between them. logs/ is beside the bundle
 # (~/myoni/logs), or for the package (root's, read-only) in
 # ~/.cache/harbour-myoni/logs.
 D=$(cd "$(dirname "$0")" && pwd)
+RUNTIME=@SFE_RUNTIME@
+[ -f "$D/sfe-run.sh" ] && RUNTIME="$D"   # the ~/myoni bundle: the runtime beside
 URL="$1"
 # myoni-browser <address>: a link from another app (the package entry's
 # MimeType x-scheme-handler/http(s), Exec ... myoni-browser %u): a new tab
@@ -67,11 +71,11 @@ case "$URL" in
 esac
 
 export MYONI_APP="$URL" MYONI_URL="" MYONI_ZOOM=2.5 MYONI_KBD=1
-# Myoni for the runtime (runtime/sfe-run.sh): its binary, log and name on
+# Myoni for the runtime (runtime/sfe-run.sh): its folder, log and name on
 # the bus. Only Myoni itself owns org.myoni.browser (links from other apps,
 # Transfers' buttons); a web app holding it would take the links. The cover
 # service follows sailjail's OrganizationName (packaging/harbour-myoni.desktop).
-export SFE_EXE=myoni SFE_LOG="$L" SFE_APP_NAME=Myoni SFE_ORG=org.myoni SFE_OPEN_PATH=/browser
+export SFE_APP_DIR="$D/app" SFE_LOG="$L" SFE_APP_NAME=Myoni SFE_ORG=org.myoni SFE_OPEN_PATH=/browser
 if [ -z "$URL" ]; then export SFE_DBUS_NAME=org.myoni.browser; else export SFE_DBUS_NAME=""; fi
 export SFE_RUN_LINE="[run] ${URL:+web app }${URL:-myoni (App Grid)}${OPEN:+, a link from another app} $(date '+%Y-%m-%d %H:%M:%S') pid $$"
 # Debugging from the build PC: MYONI_DEBUG_PORT=9222 (sfe-run.sh)
@@ -79,4 +83,4 @@ export SFE_RUN_LINE="[run] ${URL:+web app }${URL:-myoni (App Grid)}${OPEN:+, a l
 # the marker stays the last argument (above); the link goes before it
 set -- "myoni-entry:/$MARK"
 [ -n "$OPEN" ] && set -- "myoni-open:$OPEN" "$@"
-exec /bin/sh "$D/sfe-run.sh" "$@"
+exec /bin/sh "$RUNTIME/sfe-run.sh" "$@"

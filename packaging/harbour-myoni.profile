@@ -5,7 +5,10 @@
 # Camera, Location, UserDirs, RemovableMedia; Base brings notifications,
 # the share sheet, the keyboard, the cover actions). Sailjail adds
 # /usr/share/harbour-myoni and the D-Bus name org.myoni.browser (the
-# entry's OrganizationName.ApplicationName: Transfers' callbacks).
+# entry's OrganizationName.ApplicationName: Transfers' callbacks). The
+# Electron runtime (/usr/lib64/sailfish-electron<major>) needs nothing here:
+# sailjail's profiles whitelist /usr/share entry by entry but leave
+# /usr/lib64 as it is.
 
 # The launch script (myoni-app.sh) and the tools it and Myoni run: sailjail
 # gives a private /bin with the app's binary only. Sailfish's shell and basic

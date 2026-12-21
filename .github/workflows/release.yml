@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The Myoni authors
 # release -- pushing a version tag (v0.2.0, the same as app/package.json's
-# version, on main) runs ci.yml's checks and build with the RPM's release
-# number 1 (harbour-myoni-0.2.0-1.aarch64.rpm), then publishes the RPM as a
-# GitHub release with a build attestation (Sigstore, signed by this workflow)
-# and its checksum. Harpoon (github.com/JuhaniLehtimaeki/Harpoon) finds
+# version, on main) runs ci.yml's checks and build with the RPMs' release
+# number 1 (harbour-myoni-0.4.0-1.aarch64.rpm, and the runtime it needs,
+# sailfish-electron45-45.8.2-1.0.4.0.aarch64.rpm), then publishes both as a
+# GitHub release with build attestations (Sigstore, signed by this workflow)
+# and their checksums. Harpoon (github.com/JuhaniLehtimaeki/Harpoon) finds
 # releases like this, and can refuse a package this workflow didn't sign.
 # An annotated tag's message becomes the release notes:
 #   git tag -a v0.2.0 -m 'What is new'
@@ -74,19 +75,26 @@ jobs:
         with:
           name: harbour-myoni
           path: out
-      - name: The package and its checksum
+      - name: The packages and their checksums
         run: |
-          RPM="harbour-myoni-${GITHUB_REF_NAME#v}-1.aarch64.rpm"
+          V="${GITHUB_REF_NAME#v}"
+          RPM="harbour-myoni-$V-1.aarch64.rpm"
           test -f "out/$RPM" || { ls -l out; echo "::error::no out/$RPM"; exit 1; }
+          # the runtime of the same build (its release 1.<Myoni's version>)
+          RTRPM=$(cd out && ls sailfish-electron[0-9]*-*-1."$V".aarch64.rpm 2>/dev/null | head -n 1)
+          test -n "$RTRPM" || { ls -l out; echo "::error::no sailfish-electron RPM of release 1.$V"; exit 1; }
           mkdir rel
-          mv "out/$RPM" rel/
+          mv "out/$RPM" "out/$RTRPM" rel/
           cd rel
-          sha256sum "$RPM" > SHA256SUMS
+          sha256sum "$RTRPM" "$RPM" > SHA256SUMS
           cat SHA256SUMS
           echo "RPM=$RPM" >> "$GITHUB_ENV"
+          echo "RTRPM=$RTRPM" >> "$GITHUB_ENV"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
-          subject-path: rel/${{ env.RPM }}
+          subject-path: |
+            rel/${{ env.RPM }}
+            rel/${{ env.RTRPM }}
       - name: Release notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,9 +113,9 @@ jobs:
             echo 'For 64-bit phones (aarch64) with Sailfish OS 5.1 or later.'
             echo
             echo "- With [Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon): add \`https://github.com/$GITHUB_REPOSITORY\`. Harpoon keeps Myoni up to date. For the strictest check, set Myoni's *Check build provenance* to \"Refuse unless verified\", the workflow to \`release.yml\` and the refs to \`refs/tags/.*\`."
-            echo "- By hand: allow untrusted software (Settings, Untrusted software), download \`$RPM\` and open it, or in a terminal: \`devel-su pkcon install-local $RPM\`."
+            echo "- By hand: allow untrusted software (Settings, Untrusted software), download both packages, \`$RTRPM\` (the Electron runtime Myoni runs on) and \`$RPM\`, and in a terminal: \`devel-su pkcon install-local $RTRPM $RPM\`."
             echo
-            echo "The package carries a GitHub build attestation (\`gh attestation verify $RPM -R $GITHUB_REPOSITORY\`); \`SHA256SUMS\` has its checksum."
+            echo "Each package carries a GitHub build attestation (\`gh attestation verify $RPM -R $GITHUB_REPOSITORY\`); \`SHA256SUMS\` has their checksums."
           } >> notes.md
           cat notes.md
       - name: The release
@@ -117,9 +125,9 @@ jobs:
           R=(--repo "$GITHUB_REPOSITORY")
           if gh release view "$GITHUB_REF_NAME" "${R[@]}" > /dev/null 2>&1; then
             # a re-run replaces the release's files and notes
-            gh release upload "$GITHUB_REF_NAME" "rel/$RPM" rel/SHA256SUMS --clobber "${R[@]}"
+            gh release upload "$GITHUB_REF_NAME" "rel/$RTRPM" "rel/$RPM" rel/SHA256SUMS --clobber "${R[@]}"
             gh release edit "$GITHUB_REF_NAME" --notes-file notes.md "${R[@]}"
           else
-            gh release create "$GITHUB_REF_NAME" "rel/$RPM" rel/SHA256SUMS --verify-tag \
+            gh release create "$GITHUB_REF_NAME" "rel/$RTRPM" "rel/$RPM" rel/SHA256SUMS --verify-tag \
               --title "Myoni ${GITHUB_REF_NAME#v}" --notes-file notes.md "${R[@]}"
           fi

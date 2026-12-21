@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The Myoni authors
-"""fuses.py -- Electron's fuses (build-time switches in the binary) for Myoni.
+"""fuses.py -- Electron's fuses (build-time switches in the binary) for the
+Sailfish Electron runtime (Myoni's choice, for every app on it).
 
     python3 -I tools/fuses.py <electron binary>          show them
-    python3 -I tools/fuses.py <electron binary> --set    set Myoni's
+    python3 -I tools/fuses.py <electron binary> --set    set them as below
 
 The fuse wire: a sentinel, a version byte (1), a count, then one byte per
 fuse ('0' off, '1' on, 'r' removed), in Electron's order (build/fuses/

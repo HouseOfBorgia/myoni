@@ -6,8 +6,11 @@
 # eglshim with its 90 Hz frame clock, the preloaded libraries, the Sailfish
 # session's environment). An app's own start script (Myoni's: myoni-app.sh)
 # says who the app is and runs this with the app's Electron arguments:
-#   SFE_EXE         the Electron binary's file name in this folder (Myoni's
-#                   bundle: myoni)
+#   SFE_APP_DIR     the app's folder (its package.json and main script), as
+#                   an absolute path: the runtime's own app (resources/app,
+#                   runtime/loader) starts it
+#   SFE_EXE         the Electron binary's file name in this folder (default
+#                   electron)
 #   SFE_LOG         the log file: appended (a second start must not empty
 #                   the running copy's log), moved to .old past 4 MB; unset:
 #                   stderr
@@ -15,6 +18,12 @@
 #   SFE_APP_NAME, SFE_ORG, SFE_DBUS_NAME, SFE_OPEN_PATH
 #                   the app on the bus, for sfoshelper (runtime/native/
 #                   sfoshelper/ident.h)
+#   SFE_OPEN_SCHEMES
+#                   the link schemes the app may hand to other apps through
+#                   lipstick (runtime/js/cover.js open()), names with commas
+#                   between ("mailto,tel,https"); unset: mailto:, tel:, sms:,
+#                   geo: and other apps' own (no web addresses: a browser's
+#                   list, Myoni's; runtime/native/preload/cover.c)
 #   SFE_DEBUG_PORT  Chromium's DevTools port on the phone's own loopback
 #                   address, reached through an SSH tunnel (ssh -L
 #                   9222:127.0.0.1:9222); by hand only, never the launcher
@@ -25,6 +34,9 @@ D=$(cd "$(dirname "$0")" && pwd)
 EXE="${SFE_EXE:-electron}"
 case "$EXE" in ""|*/*) echo "SFE_EXE: a file name in $D" >&2; exit 2 ;; esac
 [ -x "$D/$EXE" ] || { echo "no $D/$EXE" >&2; exit 2; }
+case "${SFE_APP_DIR:-}" in /*) ;; *) echo "SFE_APP_DIR: the app's folder, an absolute path" >&2; exit 2 ;; esac
+[ -f "$SFE_APP_DIR/package.json" ] || { echo "no app in $SFE_APP_DIR" >&2; exit 2; }
+export SFE_APP_DIR
 # the preloaded libraries find the app's browser process by its binary
 export SFE_EXE="$EXE"
 

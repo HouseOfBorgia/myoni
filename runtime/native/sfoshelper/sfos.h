@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 // sfos.h -- sfoshelper's smaller Sailfish jobs (sfos.cpp):
 //   - cover buttons: the D-Bus service lipstick calls when a button under
-//     Myoni's cover is tapped (Silica's scheme: a service
+//     the app's cover is tapped (Silica's scheme: a service
 //     org.sailfishos.coveraction.<app>.pid<pid>.id1, the path from its name,
 //     trigger(int32), callers other than lipstick refused). The window
 //     property that lists the buttons is set by libsfecover.so from the
 //     main process's "actions" file (app/main/cover.js);
-//   - media: play/pause etc. on Myoni's own MPRIS player (Chromium's,
+//   - media: play/pause etc. on the app's own MPRIS player (Chromium's,
 //     org.mpris.MediaPlayer2.chromium.instance<browser pid>), as the lock
 //     screen does;
 //   - notifications: lipstick's org.freedesktop.Notifications (Electron's

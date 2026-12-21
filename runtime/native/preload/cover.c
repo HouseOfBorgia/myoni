@@ -576,18 +576,37 @@ static int main_link(void* surface, struct wl_display* d) {
 
 /* An address to lipstick, in pieces as qtwayland sends it (remaining = 1
  * while more follow); the main process gives only ASCII (percent-encoded). */
-/* The schemes handed to other apps (Myoni's list: app/main/lipstick.js OUTSIDE,
- * kept in step; to be the app's to say: PLAN.md, runtime split). Anything
- * else written here is not sent. */
+/* The schemes handed to other apps: the app's start script says which in
+ * SFE_OPEN_SCHEMES (names, commas or spaces between: "mailto,tel"; empty:
+ * none; read once at start, in g_schemes), or else this list (Myoni's:
+ * app/main/lipstick.js OUTSIDE, kept in step; no web addresses, which a
+ * browser keeps). Anything else written here is not sent. */
+static const char* const default_schemes[] = {
+  "mailto", "tel", "sms", "smsto", "mms", "geo", "maps", "sip", "callto", "xmpp", "matrix", "magnet",
+  "webcal", "market", "spotify", "tg", "whatsapp", "signal", "sgnl", "zoommtg", "msteams", NULL};
+static char g_schemes[1024];
+static int g_schemes_set;
+
 static int outside_scheme(const char* url) {
-  static const char* const ok[] = {
-    "mailto", "tel", "sms", "smsto", "mms", "geo", "maps", "sip", "callto", "xmpp", "matrix", "magnet",
-    "webcal", "market", "spotify", "tg", "whatsapp", "signal", "sgnl", "zoommtg", "msteams", NULL};
   const char* c = strchr(url, ':');
   if (!c || c == url || c - url > 16)
     return 0;
-  for (int i = 0; ok[i]; i++)
-    if ((size_t)(c - url) == strlen(ok[i]) && !strncasecmp(url, ok[i], (size_t)(c - url)))
+  size_t n = (size_t)(c - url);
+  if (g_schemes_set) {
+    for (const char* p = g_schemes; *p;) {
+      while (*p == ',' || *p == ' ')
+        p++;
+      const char* q = p;
+      while (*q && *q != ',' && *q != ' ')
+        q++;
+      if ((size_t)(q - p) == n && !strncasecmp(url, p, n))
+        return 1;
+      p = q;
+    }
+    return 0;
+  }
+  for (int i = 0; default_schemes[i]; i++)
+    if (n == strlen(default_schemes[i]) && !strncasecmp(url, default_schemes[i], n))
       return 1;
   return 0;
 }
@@ -806,6 +825,15 @@ __attribute__((constructor)) static void init(void) {
     return;
   const char* rt = getenv("XDG_RUNTIME_DIR");
   snprintf(g_dir, sizeof g_dir, "%s/sfe-cover-%d", rt && *rt ? rt : "/tmp", (int)getpid());
+  /* here, before the app's threads (a getenv beside a setenv is unsafe) */
+  const char* sch = getenv("SFE_OPEN_SCHEMES");
+  if (sch) {
+    g_schemes_set = 1;
+    if (strlen(sch) < sizeof g_schemes)
+      strcpy(g_schemes, sch);
+    else
+      LOG("SFE_OPEN_SCHEMES too long: no links to other apps\n");
+  }
   if (!load()) {
     LOG("libwayland-client not usable: no cover\n");
     return;

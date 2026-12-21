@@ -6,7 +6,8 @@
 Usage: gen-preload.py <in.src.js> <out.js>
 
 Sandboxed preloads can't require files of their own, so shared code
-(app/shared/*.js) is pasted in at build time. Include paths are relative to
+(app/shared/*.js; kbdfield.js there is the runtime's, runtime/js) is
+pasted in at build time. Include paths are relative to
 the source file; includes don't nest.
 """
 import os

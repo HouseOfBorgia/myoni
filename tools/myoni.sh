@@ -72,8 +72,8 @@
 # Log: ~/myoni/logs/<arm>.log. Press Enter to stop; a report follows.
 # From the Electron probe's launcher (baltic-engine commit bde08a9).
 D=$(cd "$(dirname "$0")" && pwd)
-NAME=myoni EXE="$D/myoni"
-PAT="$D/myon[i] "   # Myoni and its subprocesses, not this script
+NAME=myoni EXE="$D/electron"
+PAT="$D/electro[n] "   # Myoni and its subprocesses, not this script
 # Preloads: a stack trace if Myoni crashes; GTK hidden from Chromium;
 # swap-ahead (Chromium's swap does not wait for the GPU; arm nsa leaves it out).
 PRE="$D/libcrashtrace.so $D/libgtkhide.so"
@@ -98,9 +98,10 @@ export NO_AT_BRIDGE=1
 export MYONI_URL="${2:-}" MYONI_STATS=1 MYONI_ZOOM=2.5 MYONI_KBD=1
 export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 # Myoni for the runtime's parts (as myoni-app.sh: runtime/sfe-run.sh): the
-# preloaded libraries find the browser process by SFE_EXE; sfoshelper's
-# names on the bus (runtime/native/sfoshelper/ident.h)
-export SFE_EXE=myoni SFE_APP_NAME=Myoni SFE_ORG=org.myoni SFE_OPEN_PATH=/browser SFE_DBUS_NAME=org.myoni.browser
+# runtime's own app starts Myoni from app/ (SFE_APP_DIR); the preloaded
+# libraries find the browser process by SFE_EXE; sfoshelper's names on the
+# bus (runtime/native/sfoshelper/ident.h)
+export SFE_APP_DIR="$D/app" SFE_EXE=electron SFE_APP_NAME=Myoni SFE_ORG=org.myoni SFE_OPEN_PATH=/browser SFE_DBUS_NAME=org.myoni.browser
 
 # Scale 1 (lipstick sends no fractional scale; a forced device scale breaks
 # the input region on Wayland), page zoom 2.5x instead: pages lay out 413 CSS

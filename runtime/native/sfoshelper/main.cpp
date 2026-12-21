@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// sfoshelper -- Myoni's Sailfish side: a Qt process with no UI that does what
-// needs Qt or Sailfish D-Bus, so the Electron process stays free of Qt: the
-// keyboard bridge (kbd.cpp, from the CEF probe, engine commit bde08a9),
+// sfoshelper -- the runtime's Sailfish side, for the app that starts it: a
+// Qt process with no UI that does what needs Qt or Sailfish D-Bus, so the
+// Electron process stays free of Qt: the keyboard bridge (kbd.cpp, from the
+// CEF probe, engine commit bde08a9),
 // downloads in Sailfish Transfers (xfer.cpp), and cover buttons, media
-// commands and location (sfos.cpp). Started by app/main/helper.js.
+// commands and location (sfos.cpp). Started by runtime/js/helper.js.
 // SFE_KBD=0 leaves the keyboard out.
 //
-// stdin, one JSON object per line, from Myoni's main process:
-//   {"op":"focus","kind":"text","im":"","fc":1,"pred":1[,"rs":1][,"text":"..","cur":3,"anc":3]}
+// stdin, one JSON object per line, from the app's main process
+// (runtime/js/helper.js):
+//   {"op":"focus","kind":"text","im":"","fc":1,"pred":1[,"rs":1][,"ac":0][,"text":"..","cur":3,"anc":3]}
 //   {"op":"blur"}
 // stdout, one JSON object per line:
 //   {"ev":"commit","text":"..","rs":0,"rl":0}
@@ -18,7 +20,7 @@
 //   plus the xfer-* lines in xfer.h.
 // "[kbd]" and "[xfer]" log lines go to stderr. Exits when stdin closes or on SIGTERM/SIGINT,
 // in both cases through kbd::stop(), which hides and resets the keyboard if a
-// field had it. Word prediction follows each focus's "pred" (Myoni's setting),
+// field had it. Word prediction follows each focus's "pred" (the app's setting),
 // else SFE_KBD_PREDICT=1.
 
 #include "kbd.h"
@@ -68,6 +70,8 @@ static void handle(const QByteArray& line) {
     f.inputMode = o.value("im").toString().toStdString();
     if (o.contains("pred"))
       f.predict = o.value("pred").toInt() != 0 ? 1 : 0;
+    if (o.contains("ac") && o.value("ac").toInt() == 0)
+      f.autocap = 0;
     f.reset = o.value("rs").toInt() != 0;
     if (o.contains("text")) {
       f.hasText = true;

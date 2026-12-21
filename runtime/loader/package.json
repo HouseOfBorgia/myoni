@@ -1,0 +1,8 @@
+{
+  "name": "sailfish-electron",
+  "productName": "Sailfish Electron",
+  "description": "The Sailfish Electron runtime's loader: starts the app sfe-run.sh names",
+  "license": "GPL-3.0-or-later",
+  "main": "main.js",
+  "private": true
+}

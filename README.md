@@ -12,7 +12,8 @@ location and cameras, an ad blocker (Ghostery's) and cookie-banner handling.
 ## Installing
 
 For 64-bit phones (aarch64) with Sailfish OS 5.1 or later. Each release on
-GitHub carries the `harbour-myoni` RPM.
+GitHub carries two RPMs: `harbour-myoni` and the Electron runtime it runs on,
+`sailfish-electron45` (installed in `/usr/lib64/sailfish-electron45`).
 
 - With [Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon): add
   `https://github.com/HouseOfBorgia/myoni`, and Harpoon keeps Myoni up to
@@ -21,8 +22,8 @@ GitHub carries the `harbour-myoni` RPM.
   unless verified", the workflow to `release.yml` and the refs to
   `refs/tags/.*`, and Harpoon installs nothing else.
 - By hand: allow untrusted software (Settings, Untrusted software), download
-  the RPM from the latest release and open it, or in a terminal:
-  `devel-su pkcon install-local harbour-myoni-*.aarch64.rpm`.
+  both RPMs from the latest release, and in a terminal:
+  `devel-su pkcon install-local sailfish-electron45-*.aarch64.rpm harbour-myoni-*.aarch64.rpm`.
 
 ## Layout
 
@@ -35,9 +36,12 @@ GitHub carries the `harbour-myoni` RPM.
   graphics, the cover and camera bridges, `sfoshelper` for the keyboard and
   D-Bus, the `/usr/bin` launcher), `sfe-run.sh` (starts an app in lipstick;
   an app's own start script, Myoni's `tools/myoni-app.sh`, says who it is
-  through `SFE_*` variables) and `tools/fuses.py` (Electron's fuses)
-- `packaging/` the RPM: `harbour-myoni.spec`, the App Grid entry and
-  `/usr/bin/harbour-myoni`
+  through `SFE_*` variables, its folder in `SFE_APP_DIR`), `loader/` (the
+  runtime's own Electron app, which starts that folder), `js/` (the apps'
+  `electron-sailfish` module) and `tools/fuses.py` (Electron's fuses)
+- `packaging/` the RPMs: `sailfish-electron.spec` (the runtime),
+  `harbour-myoni.spec` (Myoni, which needs the runtime), the App Grid entry
+  and `/usr/bin/harbour-myoni`
 - `icons/` the app icon: `icon.svg` and the App Grid sizes drawn from it
   by `tools/icons.js` (run with the x64 Electron)
 - `tools/` the build (`build.sh`), the phone launch scripts, the PC test
@@ -51,9 +55,9 @@ source as `tools/deps.json` pins them (checked by sha256). `tools/build.sh`
 then needs the Sailfish SDK (`sfdk`, target SailfishOS-5.1.0.11-aarch64, or
 the Platform SDK container as in `.github/workflows/ci.yml`), with gcc-c++,
 make and ninja installed in the target; its settings are at the top of the
-script. It makes
-the phone bundle and the `harbour-myoni` RPM in `xbuild-work/myoni/`. The PC
-checks: `node tools/m1test.mjs <x64 electron> app <output dir>`.
+script. It makes the two RPMs and the phone test bundle (`~/myoni`: the
+runtime and Myoni in one folder) in `xbuild-work/myoni/`. The PC checks:
+`node tools/m1test.mjs <x64 electron> <absolute path to app> <output dir>`.
 
 A release: raise the version in `app/package.json` (and
 `app/package-lock.json`), then on main push an annotated tag with the notes,

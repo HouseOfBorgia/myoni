@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// xfer.h -- Myoni's downloads in Sailfish Transfers (Settings > Transfers and
+// xfer.h -- the app's downloads in Sailfish Transfers (Settings > Transfers and
 // the notification), through org.nemo.transferengine on the session bus.
 // The main process (app/main/downloads.js) drives it with JSON lines; the
 // Transfers page's cancel and restart buttons come back as events.
@@ -14,7 +14,8 @@ namespace xfer {
 // Sends one event line to the main process.
 using Put = std::function<void(const QJsonObject&)>;
 
-// Claims org.myoni.browser for the cancel/restart callbacks.
+// Claims the app's bus name (SFE_DBUS_NAME, ident.h; Myoni's
+// org.myoni.browser) for the cancel/restart callbacks.
 void start(Put put);
 
 // {"op":"xfer-new","dl":7,"name":"..","path":"..","mime":"..","size":123}

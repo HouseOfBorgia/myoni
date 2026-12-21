@@ -7,25 +7,29 @@
 // to lipstick (org.freedesktop.Notifications). Sites need the
 // notifications permission (the bar's prompt, perms.js), as before.
 // A tap brings Myoni up on the notification's tab and fires the page's
-// click event. Service-worker notifications (push) are not covered.
+// click event. Service-worker notifications (push) are not covered. The
+// notifications themselves and their ids are the runtime's (electron-
+// sailfish Notifications, runtime/js/notify.js); the pages, sites and tabs
+// are Myoni's, here.
 'use strict';
 
 const { ipcMain } = require('electron');
+const { Notifications } = require('electron-sailfish');
 const { log, displayHost } = require('./util');
 
 const MAX_LIVE = 50;
 
 class Notify {
-  // opts: helper (send(obj)), perms, tabOf(wc), focus(tab), raise()
+  // opts: helper (the runtime's Helper), perms, tabOf(wc), focus(tab), raise(), icon
   constructor(opts) {
-    this.helper = opts.helper;
+    this.n = new Notifications(opts.helper, { icon: opts.icon });
+    this.n.onClick = (id) => this.tapped(id);
+    this.n.onClosed = (id) => this.refused(id);
     this.perms = opts.perms;
     this.tabOf = opts.tabOf;
     this.focus = opts.focus;
     this.raise = opts.raise;
-    this.icon = require('fs').existsSync(opts.icon || '') ? opts.icon : '';
-    this.live = new Map();   // our id -> { wc, frame, pageId, origin, tag }
-    this.nextId = 1;
+    this.live = new Map();   // its id -> { wc, frame, pageId, origin, tag, tab }
   }
 
   attach() {
@@ -34,7 +38,7 @@ class Notify {
       for (const [id, n] of this.live)
         if (n.wc === e.sender && n.frame === e.senderFrame && n.pageId === (pageId | 0)) {
           this.live.delete(id);
-          this.helper.send({ op: 'notify-close', id });
+          this.n.close(id);
         }
     });
   }
@@ -57,36 +61,42 @@ class Notify {
           replaces = id;
           this.live.delete(id);
         }
-    const id = this.nextId++;
-    this.live.set(id, { wc, frame, pageId: o.pageId | 0, origin, tag, tab });
-    if (this.live.size > MAX_LIVE)
-      this.live.delete(this.live.keys().next().value);
     const host = displayHost(origin);
     const title = String(o.title || '').slice(0, 200) || host;
     const body = String(o.body || '').slice(0, 1000);
-    // the site's name with the text, as Sailfish Browser shows them
-    this.helper.send({ op: 'notify', id, replaces, title, body: body ? `${body}\n${host}` : host, silent: !!o.silent, icon: this.icon });
+    // the site's name with the text, as Sailfish Browser shows them; a
+    // random id (the runtime's: only Myoni knows it, sfoshelper takes a
+    // tap only for one that is out)
+    const id = this.n.show({ replaces, title, body: body ? `${body}\n${host}` : host, silent: !!o.silent });
+    this.live.set(id, { wc, frame, pageId: o.pageId | 0, origin, tag, tab });
+    if (this.live.size > MAX_LIVE)
+      this.live.delete(this.live.keys().next().value);
     log(`notification from ${host}`);
     return { ok: 1 };
   }
 
-  // From sfoshelper: notify-click (tapped) or notify-closed (refused).
+  // From sfoshelper (the runtime's Helper): true when it was a notification's
   event(ev) {
-    const n = this.live.get(ev.id | 0);
+    return this.n.event(ev);
+  }
+
+  tapped(id) {
+    const n = this.live.get(id);
     if (!n)
       return;
-    if (ev.ev === 'notify-closed') {
-      this.live.delete(ev.id | 0);
-      this.send(n, 'notify:closed');
+    this.live.delete(id);
+    this.raise();
+    if (n.tab && !n.wc.isDestroyed())
+      this.focus(n.tab);
+    this.send(n, 'notify:click');
+  }
+
+  refused(id) {
+    const n = this.live.get(id);
+    if (!n)
       return;
-    }
-    if (ev.ev === 'notify-click') {
-      this.live.delete(ev.id | 0);
-      this.raise();
-      if (n.tab && !n.wc.isDestroyed())
-        this.focus(n.tab);
-      this.send(n, 'notify:click');
-    }
+    this.live.delete(id);
+    this.send(n, 'notify:closed');
   }
 
   send(n, ch) {

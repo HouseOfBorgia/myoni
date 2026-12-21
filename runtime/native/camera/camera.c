@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 /* camera.c -- libsfecam.so: the phone's cameras for Chromium, preloaded
- * (myoni.sh), active only in Chromium's video capture service process
+ * (sfe-run.sh), active only in Chromium's video capture service process
  * (unsandboxed: --service-sandbox-type=none).
  *
  * Chromium on Linux captures through V4L2: it lists /dev/video*, opens one,

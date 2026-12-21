@@ -328,6 +328,8 @@ class Client : public QDBusVirtualObject {
       hints |= Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText;
     if (k == "textarea" || k == "editable")
       hints |= Qt::ImhMultiLine;
+    if (f.autocap == 0)
+      hints |= Qt::ImhNoAutoUppercase;
     if (f.predict == 0 || (f.predict < 0 && !prediction_))
       hints |= Qt::ImhNoPredictiveText;
 

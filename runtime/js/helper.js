@@ -5,9 +5,9 @@
 // Transfers), run from the app's main process, with the main-process half
 // of the Sailfish keyboard bridge.
 //
-// Fields report focus from a page script (Myoni's app/shared/kbdfield.js:
-// web pages through its page preload, any frame, the address field through
-// its bar preload) to focus(). The one that last reported focus is the
+// Fields report focus from a page script (kbdfield.js beside this: Myoni
+// pastes it into its page preload for web pages, any frame, and loads it in
+// its toolbar for the address field) to focus(). The one that last reported focus is the
 // target; sfoshelper talks to maliit-server and sends back commits,
 // preedits and keys, which go to the target. Same logic as the Electron
 // probe (engine commit bde08a9, eprobe/app/main.js). Typed text is never
@@ -111,7 +111,7 @@ class Helper {
       this.helper.stdin.write(JSON.stringify(o) + '\n');
   }
 
-  // A field's report. d: {on:1, kind, im, fc?, rs?, text?, cur?, anc?} | {on:0}.
+  // A field's report. d: {on:1, kind, im, fc?, rs?, ac?, text?, cur?, anc?} | {on:0}.
   focus(target, d, what) {
     if (!this.kbd)
       return;
@@ -121,6 +121,9 @@ class Helper {
       // drops it and takes the text afresh
       if (d.rs)
         f.rs = 1;
+      // autocapitalize off: no capital at the start
+      if (d.ac === 0)
+        f.ac = 0;
       // word prediction: the setting (sfoshelper still keeps it out of
       // passwords, addresses, emails and numbers)
       f.pred = this.predict && this.predict() ? 1 : 0;

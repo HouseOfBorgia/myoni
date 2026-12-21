@@ -17,6 +17,8 @@ struct Field {
   int cursor = -1;        // UTF-16 offsets, as in the page and in Qt
   int anchor = -1;
   int predict = -1;       // word prediction: 1 on, 0 off, -1 as at start
+  int autocap = -1;       // capital at the start: 0 never (autocapitalize="off"),
+                          // -1 as the field's kind says
   bool reset = false;     // the same field, but the word being typed is over
                           // (a tap moved the cursor): the keyboard drops it
 };

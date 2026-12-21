@@ -44,7 +44,7 @@ const DEFAULTS = {
   swipeNav: true,         // swipe from the middle of the page: back / forward
   floatBar: true,         // the bar floats over the page and folds while scrolling down (index.js)
   barBlur: false,         // ... with the page under it blurred (ui/bar.css; costs a blur each frame)
-  kbdPredict: true,       // the keyboard's word prediction in text fields (runtime/js/helper.js; never in passwords)
+  kbdPredict: true,       // the keyboard's word prediction in text fields and the address bar (runtime/js/helper.js, index.js bar:kbd; never in passwords)
   turnButton: true,       // fullscreen video: the button that turns the picture sideways (index.js)
   oledFix: true,          // black lifted to 10/255: this panel lights fully black pixels slowly (eglshim, index.js)
   translateTo: '',        // translations into: a language code; '' the system's (main/translate.js, index.js trTarget)
@@ -59,8 +59,8 @@ const DEFAULTS = {
   // Performance (0.4.0 steps 8-16: each change off until a phone A/B wins)
   perfLog: false,         // the performance log: [perf] lines, pages' frame timing (main/perf.js)
   autoplay: 'auto',       // videos start: 'auto' (as the page wants) or 'tap' (after a tap; preload/page.js)
-  earlyConnect: false,    // a connection to the site under a finger on a suggestion or dial tile (index.js preconnect)
-  sleepTabs: 'off',       // background tabs' pages closed after this many minutes: 'off', '5', '30', '120' (index.js)
+  earlyConnect: true,     // a connection to the site under a finger on a suggestion or dial tile (index.js preconnect; on since the phone A/B 2026-12-21)
+  sleepTabs: 'low',       // background tabs' pages closed: 'off', 'low' (when memory runs low), or after '5', '30', '120' minutes (index.js)
 };
 
 const HISTORY_MAX = 20000;

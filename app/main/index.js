@@ -32,6 +32,7 @@
 
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen, nativeTheme } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { log, uptime, cfg, fixup, displayHost, WEB, dropLauncherLock } = require('./util');
 const identity = require('./identity');
 const crypto = require('crypto');
@@ -83,11 +84,14 @@ if (!app.requestSingleInstanceLock()) {
   process.stderr.write(`[myoni] ${cfg.app ? 'this web app' : 'Myoni'} runs already: raising it\n`);
   app.exit(0);
 }
-// Myoni's icon in the bundle (icons/, the harbour-myoni set)
-const ICON = path.join(path.dirname(process.execPath), 'icons', '172x172', 'harbour-myoni.png');
+// Myoni's own folder: app/ (this), myoni-app.sh, icons/ (the harbour-myoni
+// set). The Electron runtime is elsewhere (/usr/lib64/sailfish-electron<major>,
+// runtime/loader starts this), or beside them in the ~/myoni test bundle.
+const HOME = path.resolve(__dirname, '..', '..');
+const ICON = path.join(HOME, 'icons', '172x172', 'harbour-myoni.png');
 // Installed from the harbour-myoni package (M3, root's /usr/share/harbour-myoni)
 // rather than unpacked in ~/myoni: the package brings its App Grid entry.
-const PACKAGED = path.dirname(process.execPath) === '/usr/share/harbour-myoni';
+const PACKAGED = HOME === '/usr/share/harbour-myoni';
 const store = new Store(app.getPath('userData'));
 const dial = new Dial(store);   // the address editor's speed dial (main/dial.js)
 // Black/white OLED fix: this panel lights pixels slowly from fully off, so
@@ -110,6 +114,24 @@ function writeLift() {
   }
 }
 writeLift();
+// One frame ahead: the EGL shim can let two of Myoni's frames wait for
+// lipstick instead of one, so a slow frame has a moment more (about a frame
+// more latency). Off: the phone A/B (2026-12-21) found it better off, and it
+// didn't cure the microstutters; the Settings switch is gone. For experiments,
+// MYONI_FRAME_AHEAD=1 (a terminal start). The file is written either way, so
+// a "2" left by the old switch is overwritten.
+const AHEAD_FILE = path.join(app.getPath('userData'), 'frame-ahead');
+process.env.EGLSHIM_AHEAD_FILE = AHEAD_FILE;
+function writeAhead() {
+  const fs = require('fs');
+  try {
+    fs.writeFileSync(AHEAD_FILE + '.new', process.env.MYONI_FRAME_AHEAD === '1' ? '2' : '1');
+    fs.renameSync(AHEAD_FILE + '.new', AHEAD_FILE);
+  } catch (e) {
+    log(`frame ahead: ${e.message}`);
+  }
+}
+writeAhead();
 const theme = new Theme(cfg.zoom);
 // The theme's icons Myoni's UI uses (icon-m-*, icon-s-*), sent to the bar at once.
 const UI_ICONS = [
@@ -121,7 +143,7 @@ const UI_ICONS = [
   'icon-m-clear', 'icon-m-input-clear', 'icon-m-delete', 'icon-m-incognito',
   'icon-m-incognito-selected', 'icon-m-browser-location', 'icon-m-browser-camera',
   'icon-m-browser-microphone', 'icon-m-browser-notifications', 'icon-m-browser-permissions',
-  'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate', 'icon-m-pin',
+  'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate',
   'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app',
   'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
 ];
@@ -357,9 +379,7 @@ kbd.onOther = (ev) => {
     }
   } else if (ev.ev === 'loc' || ev.ev === 'loc-error')
     geo.event(ev);
-  else if (ev.ev === 'notify-click' || ev.ev === 'notify-closed')
-    notify.event(ev);
-  else if (lipstick)
+  else if (!notify.event(ev) && lipstick)   // (notify: a notification's tap, or lipstick refused it)
     lipstick.event(ev);
 };
 
@@ -368,7 +388,9 @@ registerPdfScheme();
 const pdf = new Pdf({
   zoom: cfg.zoom,
   look: () => ({ dark: nativeTheme.shouldUseDarkColors, hl: theme.colors.highlightColor }),
-  changed: (what, t) => {
+  changed: (what, t, wc) => {
+    if (what === 'closed' && wc)
+      kbd.forget(wc, 'pdf closed');   // (its form field had the keyboard)
     if (what === 'show') {
       if (tabs && t === tabs.active)
         showPdf(t);
@@ -384,6 +406,9 @@ const pdf = new Pdf({
   },
   link: (t, url) => { if (!t.wc.isDestroyed()) t.load(url); },
   shown: (t) => !!tabs && tabs.active === t,
+  password: (t, wrong, cb) => askPdfPassword(t, wrong, cb),
+  save: (t, name, buf) => downloads.saveBytes(name, buf, { priv: t.priv, url: t.pdf ? t.pdf.url : '', mime: 'application/pdf' }),
+  found: (t, r) => { if (tabs && t === tabs.active) uiSend('found', { active: r.active | 0, matches: r.matches | 0 }); },
 });
 function showPdf(t) {
   if (!win || !bar || !t || !t.pdf || t.wc.isDestroyed())
@@ -400,7 +425,7 @@ const reader = new Reader({
 });
 const webApps = new WebApps({
   render: (spec) => renderCover(spec),
-  launcher: path.join(path.dirname(process.execPath), 'myoni-app.sh'),
+  launcher: path.join(HOME, 'myoni-app.sh'),
 });
 
 // Myoni in the background (lipstick hid its window: main/lipstick.js): the
@@ -795,7 +820,7 @@ function goBack(t) {
   if (h.canGoBack())
     t.nav(() => h.goBack());
   else if (tabs.openerOf(t))
-    tabs.close(t, tabs.openerOf(t));
+    tabs.closeAsking(t, tabs.openerOf(t));
 }
 
 // ------------------------------------------------------------------ bar state
@@ -830,6 +855,8 @@ function pushState() {
         desktop: t.desktop,
         reader: reader.isOpen(t),
         pdf: !!t.pdf,
+        pdfContents: !!(t.pdf && t.pdf.contents && pdf.isOpen(t)),
+        pdfFilled: !!(t.pdf && t.pdf.values && t.pdf.values.size),
         tr: trView(t),
         theme: t.theme,
         bookmarked: !t.priv && /^https?:/i.test(t.url) && store.bookmarked(t.url),
@@ -1020,6 +1047,12 @@ function fromBar(e) {
 function activePage(e) {
   return tabs && tabs.active && e.sender === tabs.active.wc ? tabs.active : null;
 }
+// The shown tab when the message comes from its PDF viewer (main/pdf.js):
+// selected text and form fields there.
+function activePdf(e) {
+  const t = tabs && tabs.active;
+  return t && pdf.isOpen(t) && pdf.view && e.sender === pdf.view.webContents ? t : null;
+}
 
 // A frame of the tab's own site: its top frame, or a frame with the top
 // page's origin (what the Web Share standard allows without allow="web-share").
@@ -1070,7 +1103,7 @@ function settleDialog(id, ok, text, stop) {
     log(`dialogs from tab ${q.tab.id} stopped by the user`);
   }
   if (q.done) {
-    q.done(!!ok);
+    q.done(!!ok, text);
   } else {
     try {
       q.e.returnValue = ok ? { ok: true, text: q.type === 'prompt' ? String(text === undefined || text === null ? '' : text).slice(0, 100000) : null }
@@ -1079,6 +1112,18 @@ function settleDialog(id, ok, text, stop) {
   }
   if (q.shown)
     uiSend('prompt-gone', q.id);
+  showDialogs();
+}
+// A PDF with a password (main/pdf.js, the viewer's PDF.js asks): Myoni's
+// dialog with a password field (the bar's keyboard); cb(text), or cb(null)
+// for Cancel.
+function askPdfPassword(t, wrong, cb) {
+  let host = '';
+  try { host = displayHost(t.pdf ? t.pdf.url : t.wc.getURL()); } catch (err) { /* none */ }
+  dialogs.push({ id: `d${nextDialog++}`, tab: t, type: 'password', host, yes: 'Open', no: 'Cancel', stop: false, shown: false,
+                 message: wrong ? 'That password was wrong. This PDF needs its password to open.' : 'This PDF has a password. Enter it to open the document.',
+                 done: (ok, text) => cb(ok && typeof text === 'string' ? text.slice(0, 1000) : null) });
+  log(`pdf: password asked${wrong ? ' again (wrong)' : ''}`);
   showDialogs();
 }
 // A page's "leave page?" stopped Myoni's step (main/tabs.js): Stay or Leave;
@@ -1102,20 +1147,38 @@ function askLeave(t, redo) {
 // Tab sleeping (Settings, Performance, "Sleep background tabs"; step 12):
 // a tab out of sight for the set time has its page closed, so its renderer's
 // memory goes; shown again it comes back from its history, scrolled where it
-// was (Tab.sleep / wake). Never: the shown tab, pinned tabs, tabs playing
+// was (Tab.sleep / wake). 'low' (the default, operator 2026-12-21, as
+// Android's browsers do: memory decides, not a clock): only while the
+// phone's memory runs low (MemAvailable under SLEEP_LOW_PC of MemTotal,
+// read every 10 s), one tab a check, the one out of sight longest; the
+// timed choices sleep on low memory too. Never: the shown tab, pinned tabs, tabs playing
 // sound or video, pages the user typed in (their text might not come back),
 // pages still loading, a PDF or a translated page, pages with a dialog or a
 // permission question waiting, notifications out, a position watch, or a
 // tab that opened another still open (a sign-in popup posts back to it).
 // MYONI_SLEEP_AFTER_S: with the setting on, seconds instead of its minutes
-// (tests).
-const SLEEP_CHOICES = ['off', '5', '30', '120'];
+// (tests); MYONI_SLEEP_LOW_PC: the low-memory line in percent (tests: 100,
+// always low).
+const SLEEP_CHOICES = ['off', 'low', '5', '30', '120'];
 const SLEEP_TEST_S = Number(process.env.MYONI_SLEEP_AFTER_S) || 0;
+const SLEEP_LOW_PC = Number(process.env.MYONI_SLEEP_LOW_PC) || 12;
+const SLEEP_LOW_MIN_MS = SLEEP_TEST_S ? SLEEP_TEST_S * 1000 : 60000;   // out of sight at least this long
 function sleepAfterMs() {
   const m = Number(store.settings.sleepTabs);
   if (!(m > 0))
     return 0;
   return SLEEP_TEST_S ? SLEEP_TEST_S * 1000 : m * 60000;
+}
+// The phone's memory: { avail, total } in MB, or null (no /proc/meminfo)
+function memNow() {
+  try {
+    const m = fs.readFileSync('/proc/meminfo', 'latin1');
+    const total = /^MemTotal:\s+(\d+)/m.exec(m);
+    const avail = /^MemAvailable:\s+(\d+)/m.exec(m);
+    return total && avail ? { avail: Math.round(avail[1] / 1024), total: Math.round(total[1] / 1024) } : null;
+  } catch (e) {
+    return null;
+  }
 }
 function maySleep(t, before) {
   if (t === tabs.active || t.pinned || t.restore || t.pending || t.loading || t.crashed || t.typed || t.playing)
@@ -1129,14 +1192,25 @@ function maySleep(t, before) {
     return false;
   return !tabs.tabs.some((x) => x.opener === t && !x.wc.isDestroyed());
 }
+let memLowSince = 0;   // when memory went under the line (0: it isn't)
 function sleepTick() {
-  const after = sleepAfterMs();
-  if (!after || !tabs)
+  if (!tabs || store.settings.sleepTabs === 'off')
     return;
   const now = Date.now();
-  for (const t of tabs.tabs) {
-    if (!maySleep(t, now - after))
-      continue;
+  const after = sleepAfterMs();
+  let due = after ? tabs.tabs.filter((t) => maySleep(t, now - after)) : [];
+  const mem = memNow();
+  const low = !!mem && mem.avail * 100 < mem.total * SLEEP_LOW_PC;
+  if (low !== !!memLowSince) {
+    memLowSince = low ? now : 0;
+    log(`memory ${low ? 'low' : 'fine again'}: ${mem.avail} MB of ${mem.total} available`);
+  }
+  if (low && !due.length) {
+    const old = tabs.tabs.filter((t) => maySleep(t, now - SLEEP_LOW_MIN_MS)).sort((a, b) => a.hiddenAt - b.hiddenAt)[0];
+    if (old)
+      due = [old];
+  }
+  for (const t of due) {
     const wc = t.wc;
     let mb = 0;
     try {
@@ -1150,9 +1224,11 @@ function sleepTick() {
     kbd.forget(wc, 'tab asleep');
     if (t.sleep())
       log(`tab ${t.id} asleep after ${Math.round((now - t.hiddenAt) / 1000)} s out of sight` +
+          `${low ? ` (memory low: ${mem.avail} MB of ${mem.total} available)` : ''}` +
           `${mb ? ` (its page's process had ${mb} MB, maybe shared)` : ''}`);
   }
-  pushState();
+  if (due.length)
+    pushState();
 }
 
 // The HTTP cache on disk (Chromium's own size limit), for the performance
@@ -1228,6 +1304,22 @@ function setupIpc() {
     e.returnValue = typeof name === 'string' ? theme.alpha(name) : null;
   });
   // A colour theme image (the text selection handles), PNG base64, or null.
+  // the selection and caret for frames a page writes (preload/written.js,
+  // preload/page.js "frames the page writes"), read once
+  let writtenJs = null;
+  ipcMain.handle('page:written', (e) => {
+    if (!tabs || !tabs.byWebContents(e.sender))
+      return '';
+    if (writtenJs === null) {
+      try {
+        writtenJs = fs.readFileSync(path.join(__dirname, '..', 'preload', 'written.js'), 'utf8');
+      } catch (err) {
+        writtenJs = '';
+        log(`written frames: ${err.message}`);
+      }
+    }
+    return writtenJs;
+  });
   ipcMain.on('page:image', (e, name) => {
     e.returnValue = typeof name === 'string' && /^icon-m-textselection-(start|end)$/.test(name) ? theme.image(name) : null;
   });
@@ -1276,10 +1368,14 @@ function setupIpc() {
     return false;
   };
   ipcMain.on('page:kbd', (e, d) => {
-    const t = activePage(e);
+    // (the page, or the PDF viewer over it: its form fields)
+    const t = activePage(e) || activePdf(e);
     if (!t || !d || typeof d !== 'object')
       return;
+    const wc = e.sender;
     if (Array.isArray(d.vp)) {
+      if (wc !== t.wc)
+        return;
       if (e.senderFrame === e.sender.mainFrame) {
         log(`page viewport now ${d.vp[0] | 0}x${d.vp[1] | 0} CSS px${kbd.shown ? ' (keyboard up)' : ''}`);
         // The keyboard took room: a field in a frame is brought into sight
@@ -1301,27 +1397,27 @@ function setupIpc() {
     }
     const frame = e.senderFrame;
     const take = () => kbd.focus({
-      wc: t.wc,
+      wc,
       apply: (...a) => { try { frame.send('kbd:apply', ...a); } catch (err) { /* frame gone */ } },
       closed: () => { try { frame.send('kbd:closed'); } catch (err) { /* frame gone */ } },
       // a cross-site frame (its own process): keys through its preload
-      key: crossProcess(t.wc, frame)
+      key: crossProcess(wc, frame)
         ? (name) => { try { frame.send('kbd:key', name); } catch (err) { /* frame gone */ } }
         : null,
-      reveal: frame && frame !== t.wc.mainFrame
+      reveal: frame && frame !== wc.mainFrame
         ? () => { try { frame.send('kbd:reveal'); } catch (err) { /* frame gone */ } }
         : null,
-    }, d, crossProcess(t.wc, frame) ? 'a frame of another site' : frame && frame !== t.wc.mainFrame ? 'a frame' : 'the page');
+    }, d, wc !== t.wc ? 'the PDF' : crossProcess(wc, frame) ? 'a frame of another site' : frame && frame !== wc.mainFrame ? 'a frame' : 'the page');
     // The typing goes to the frame that has focus in Chromium, nothing else
     // (a cross-origin iframe that asks while the user types in the page
     // would get the text otherwise). Its focus can reach Electron a moment
     // after the field's message: asked again then.
-    if (!d.on || !frame || hasFocus(t.wc, frame))
+    if (!d.on || !frame || hasFocus(wc, frame))
       return take();
     setTimeout(() => {
-      if (t.wc.isDestroyed() || tabs.active !== t)
+      if (wc.isDestroyed() || tabs.active !== t)
         return;
-      if (hasFocus(t.wc, frame))
+      if (hasFocus(wc, frame))
         take();
       else
         log('keyboard: a frame without focus asked for it (ignored)');
@@ -1330,7 +1426,8 @@ function setupIpc() {
   // ---- text selected in a page (preload/page.js): copied; the bar shows
   // "Copied to clipboard" and the selection's toolbar
   ipcMain.on('page:copy', (e, d) => {
-    const t = activePage(e);
+    // (also from the PDF viewer over the shown tab: its text layer)
+    const t = activePage(e) || activePdf(e);
     if (!t || !d || typeof d.text !== 'string' || !d.text)
       return;
     clipboard.writeText(d.text);
@@ -1566,7 +1663,9 @@ function setupIpc() {
     switch (d.a) {
       case 'new': tabs.create({ priv: false }); openEditor(); break;
       case 'newPrivate': tabs.create({ priv: true }); openEditor(); break;
-      case 'close': tabs.close(d.id ? tabs.byId(d.id) : tabs.active); break;
+      // the page menu's Close tab (the shown tab): its "leave page?" first;
+      // the tab view's close buttons: at once
+      case 'close': if (d.id) tabs.close(tabs.byId(d.id)); else tabs.closeAsking(tabs.active); break;
       case 'activate': tabs.activate(tabs.byId(d.id)); break;
       case 'pin': {           // the page menu's Pin tab / Unpin tab
         const t = d.id ? tabs.byId(d.id) : tabs.active;
@@ -1864,6 +1963,9 @@ function setupIpc() {
         } else if (d.text && !t.pdf) {   // (a PDF: the blocked page under it)
           t.wc.findInPage(String(d.text).slice(0, 200), { forward: d.back !== true, findNext: !d.next });
         }
+        // a PDF in Myoni's viewer: its own find, in the document's text
+        if (t.pdf && pdf.isOpen(t))
+          pdf.find(d.stop ? { stop: true } : { text: String(d.text || '').slice(0, 200), back: d.back === true, next: !!d.next });
         break;
       }
       case 'turn':            // the fullscreen video's picture: a quarter clockwise, the next tap back
@@ -1957,6 +2059,9 @@ function setupIpc() {
       case 'savepdf':
         pdf.download(t);
         break;
+      case 'pdfcontents':     // the PDF's outline, in the viewer
+        pdf.contents(t);
+        break;
       case 'webapp':
         if (t.priv || !/^https?:/.test(t.url))
           break;
@@ -1968,12 +2073,18 @@ function setupIpc() {
     }
   });
   ipcMain.on('reader:link', (e, url) => reader.link(e, url));
-  for (const ch of ['info', 'page', 'link', 'error', 'download'])
+  for (const ch of ['info', 'page', 'link', 'error', 'download', 'password', 'found', 'field', 'saved'])
     ipcMain.on(`pdf:${ch}`, (e, d) => pdf.message(e, ch, d));
   ipcMain.on('bar:kbd', (e, d) => {
     if (!fromBar(e) || !d || typeof d !== 'object' || Array.isArray(d.vp))
       return;
     const wc = bar.webContents;
+    // The address field (inputmode url) is mostly typed searches: with word
+    // prediction on, it asks for a text keyboard, so prediction can work
+    // (a url field never gets it); autocapitalize="off" keeps the first
+    // letter small. Off: the keyboard's address layout, as before.
+    if (d.on && d.im === 'url' && store.settings.kbdPredict)
+      d = Object.assign({}, d, { im: '' });
     kbd.focus({
       wc,
       apply: (...a) => wc.send('ui:kbd-apply', ...a),
@@ -2304,7 +2415,7 @@ app.whenReady().then(() => {
   perf.set(!!store.settings.perfLog);
   if (store.settings.perfLog)
     logCacheSize();
-  setInterval(sleepTick, SLEEP_TEST_S ? Math.max(1000, SLEEP_TEST_S * 250) : 60000);
+  setInterval(sleepTick, SLEEP_TEST_S ? Math.max(1000, SLEEP_TEST_S * 250) : 10000);
   // What Chromium settled on (GPU or CPU raster, GPU compositing): known
   // once the GPU thread has reported. At ready it still says
   // disabled_software for both, even where the GPU draws (phone 2026-12-20:

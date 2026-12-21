@@ -41,6 +41,8 @@ uint pidOf(const QString& name) {
   return r.isValid() ? r.value() : 0;
 }
 
+bool noteLive(int ours);  // a notification of ours that is out (below)
+
 class Cover : public QDBusVirtualObject {
  public:
   QString introspect(const QString&) const override {
@@ -53,20 +55,34 @@ class Cover : public QDBusVirtualObject {
     const bool tap = m.member() == QLatin1String("activate");
     if (m.member() != QLatin1String("trigger") && !tap)
       return false;
-    // only lipstick may press our cover buttons (as Silica checks): the
-    // caller's connection is the one owning com.jolla.lipstick. By name,
-    // not by process id: in sailjail the bus's ids are the host's and ours
-    // the sandbox's, and lipstick's name is visible only by the profile's
-    // dbus-user.see (packaging/harbour-myoni.profile).
-    QDBusConnectionInterface* bi = bus.interface();
-    const QString lipstick = bi ? bi->serviceOwner(QStringLiteral("com.jolla.lipstick")).value() : QString();
-    if (lipstick.isEmpty() || m.service() != lipstick) {
-      fprintf(stderr, "[cover] trigger from %s refused (lipstick is %s)\n", qPrintable(m.service()),
-              lipstick.isEmpty() ? "not visible" : qPrintable(lipstick));
-      bus.send(m.createErrorReply(QDBusError::AccessDenied, QStringLiteral("not lipstick")));
-      return true;
-    }
     const int n = m.arguments().value(0).toInt();
+    if (tap) {
+      // A notification's tap comes from a process lipstick starts for it (a
+      // new connection each time, not lipstick's own: phone log 2026-12-21),
+      // so it can't be checked by name as the buttons are. Only a
+      // notification of ours that is out, by its id instead: the app's ids
+      // are random (runtime/js/notify.js), so nobody on the bus can
+      // guess one.
+      if (!noteLive(n)) {
+        fprintf(stderr, "[notify] a tap for no notification of ours refused\n");
+        bus.send(m.createErrorReply(QDBusError::InvalidArgs, QStringLiteral("no such notification")));
+        return true;
+      }
+    } else {
+      // only lipstick may press our cover buttons (as Silica checks): the
+      // caller's connection is the one owning com.jolla.lipstick. By name,
+      // not by process id: in sailjail the bus's ids are the host's and
+      // ours the sandbox's, and lipstick's name is visible only by the
+      // profile's dbus-user.see (packaging/harbour-myoni.profile).
+      QDBusConnectionInterface* bi = bus.interface();
+      const QString lipstick = bi ? bi->serviceOwner(QStringLiteral("com.jolla.lipstick")).value() : QString();
+      if (lipstick.isEmpty() || m.service() != lipstick) {
+        fprintf(stderr, "[cover] trigger from %s refused (lipstick is %s)\n", qPrintable(m.service()),
+                lipstick.isEmpty() ? "not visible" : qPrintable(lipstick));
+        bus.send(m.createErrorReply(QDBusError::AccessDenied, QStringLiteral("not lipstick")));
+        return true;
+      }
+    }
     bus.send(m.createReply());
     if (g_put)
       g_put(tap ? QJsonObject{{"ev", "notify-click"}, {"id", n}} : QJsonObject{{"ev", "cover"}, {"n", n}});
@@ -75,7 +91,7 @@ class Cover : public QDBusVirtualObject {
 };
 Cover g_cover;
 
-// Links from other apps while Myoni runs: lipstick only raises a running
+// Links from other apps while the app runs (Myoni's names here): lipstick only raises a running
 // app's window for its entry's Exec line, so the entry names this method
 // instead (X-Maemo-Service/-Object-Path/-Method, packaging/
 // harbour-myoni.desktop), which contentaction calls with the addresses; on
@@ -108,7 +124,7 @@ class Opener : public QDBusVirtualObject {
         break;
       }
     }
-    // no address at all (a launch through the name): Myoni comes up
+    // no address at all (a launch through the name): the app comes up
     if (url.isEmpty() && urls.isEmpty()) {
       bus.send(m.createReply());
       if (g_put)
@@ -129,7 +145,7 @@ class Opener : public QDBusVirtualObject {
 Opener g_opener;
 
 // Chromium's MPRIS name: org.mpris.MediaPlayer2.chromium.instance<n>,
-// owned by Myoni's browser process (our parent).
+// owned by the app's browser process (our parent).
 QString mprisName() {
   QDBusConnectionInterface* i = QDBusConnection::sessionBus().interface();
   if (!i)
@@ -147,10 +163,14 @@ QString mprisName() {
 }
 
 // Notifications: lipstick's org.freedesktop.Notifications (Electron's need
-// libnotify, which Sailfish lacks). ours: Myoni's id; theirs: lipstick's.
+// libnotify, which Sailfish lacks). ours: the app's id; theirs: lipstick's.
 const QString kNote = QStringLiteral("org.freedesktop.Notifications");
 const QString kNotePath = QStringLiteral("/org/freedesktop/Notifications");
 QHash<int, uint> g_noteTheirs; // ours -> theirs
+
+bool noteLive(int ours) {
+  return ours != 0 && g_noteTheirs.contains(ours);
+}
 
 // A remote action argument as lipstick wants it: a QVariant in QDataStream
 // form, base64 (here an int: type 2, not null, the value; big endian).
@@ -179,7 +199,7 @@ void notify(const QJsonObject& o) {
   if (o.value("silent").toBool())
     hints["x-nemo-feedback"] = QString();
   QDBusMessage m = QDBusMessage::createMethodCall(kNote, kNotePath, kNote, "Notify");
-  // Myoni's icon (a file in the bundle), else the theme's
+  // the app's icon (a file of its own), else the theme's
   const QString icon = o.value("icon").toString();
   m << ident::appName() << replaces << (icon.isEmpty() ? QStringLiteral("icon-lock-information") : icon)
     << title << body << QStringList{QStringLiteral("default"), QStringLiteral("Open")}
@@ -300,7 +320,7 @@ void handle(const QString& op, const QJsonObject& o) {
     // The player's PlaybackStatus (Playing/Paused/Stopped), as the lock
     // screen shows it and PlayPause toggles it: the cover's button follows
     // it (a tab's media events alone can't tell which of several players
-    // paused). "" = no player of Myoni's.
+    // paused). "" = no player of the app's.
     const QString name = mprisName();
     if (name.isEmpty()) {
       g_put(QJsonObject{{"ev", "mpris-status"}, {"status", ""}});

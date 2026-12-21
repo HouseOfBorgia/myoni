@@ -53,6 +53,7 @@ class Tab {
     this.status = 0;
     this.scrolls = new Map();  // history entry ("index url") -> scroll offset, for Back
     this.restore = null;   // asleep: the history to restore when shown (sleep())
+    this.closeAsk = null;  // being closed, its page asked first: { to, at } (closeAsking)
     this.typed = false;    // the user typed in this page (preload page:typed)
     this.playing = false;  // a media element is playing
     this.hiddenAt = 0;     // when it last left the screen
@@ -154,6 +155,13 @@ class Tab {
     // page's own navigation (a tap in it): let through.
     wc.on('will-prevent-unload', (e) => {
       const now = Date.now();
+      // closing this tab (closeAsking): Stay keeps it, Leave closes it
+      if (this.closeAsk && now - this.closeAsk.at < 10000) {
+        const to = this.closeAsk.to;
+        this.closeAsk = null;
+        this.mgr.emit('ask-leave', this, () => this.mgr.close(this, to));
+        return;
+      }
       if (now - (this.leaveOK || 0) < 3000 || !this.lastNav || now - this.lastNav.at > 2000) {
         this.leaveOK = 0;
         e.preventDefault();
@@ -487,6 +495,32 @@ class TabManager extends EventEmitter {
   openerOf(t) {
     const o = t && t.opener;
     return o && this.tabs.includes(o) && !o.wc.isDestroyed() ? o : null;
+  }
+
+  // Closing the shown tab as Chrome does, its page's "leave page?" first
+  // (the audit: Myoni closed it at once): Electron's close() with
+  // waitForBeforeUnload runs the page's beforeunload; a page that objects
+  // (after a tap in it: Chromium's rule) gets Myoni's Stay/Leave (the tab's
+  // will-prevent-unload, ask-leave); otherwise its page closes, and the tab
+  // with it. Tabs closed from the tab view go at once (as Chrome on Android
+  // closes them from its tab switcher), as do asleep or crashed ones.
+  closeAsking(t, to) {
+    if (!t || !this.tabs.includes(t))
+      return;
+    if (t.wc.isDestroyed() || t.restore || t.crashed)
+      return this.close(t, to);
+    if (t.closeAsk && Date.now() - t.closeAsk.at < 10000)
+      return;   // asking already
+    const wc = t.wc;
+    t.closeAsk = { to, at: Date.now() };
+    wc.once('destroyed', () => {
+      if (t.closeAsk && t.wc === wc && this.tabs.includes(t)) {
+        const back = t.closeAsk.to;
+        t.closeAsk = null;
+        this.close(t, back);
+      }
+    });
+    wc.close({ waitForBeforeUnload: true });
   }
 
   // to: the tab to show if t was on the screen (Back to the opener).

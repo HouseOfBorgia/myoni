@@ -3,8 +3,12 @@
 // lipstick.js -- Myoni in lipstick, the Sailfish home screen, on the
 // runtime's Cover (electron-sailfish's cover.js: the cover file protocol,
 // buttons, links for other apps, raise, background):
-//   - what Myoni's cover shows: what plays (title, artist, artwork) or the
-//     shown page (a snapshot, title, site), drawn by the bar (ui/cover.js);
+//   - what Myoni's cover shows: the shown page (a snapshot, title, site),
+//     the tab a tap on the cover goes back to; what plays in another tab
+//     under it ("now playing": title, artist or site); the playing tab's
+//     artwork and title when it is the shown one (operator 2026-12-21: the
+//     cover showed the playing tab, not the one being read). Drawn by the
+//     bar (ui/cover.js);
 //   - the cover button: play/pause while a tab has media; lipstick calls the
 //     helper, which says so, and Myoni sends PlayPause to its own MPRIS
 //     player (Chromium's, the one the lock screen uses);
@@ -133,9 +137,10 @@ class Lipstick {
 
   async spec(w, h) {
     const s = { w, h, buttons: !!(this.cover.service && this.mediaTab) };
-    const m = this.mediaTab;
-    if (m && !m.wc.isDestroyed() && !m.priv) {
-      const md = await this.metadata(m);
+    const m = this.mediaTab && !this.mediaTab.wc.isDestroyed() ? this.mediaTab : null;
+    const t = this.tabs.active;
+    const md = m && !m.priv ? await this.metadata(m) : null;
+    if (m && !m.priv && (m === t || !t || t.url === 'about:blank')) {
       s.kind = 'media';
       s.playing = this.playing;
       s.title = (md && md.title) || m.title || displayHost(m.url) || 'Myoni';
@@ -145,7 +150,12 @@ class Lipstick {
         s.img = m.thumb || null;
       return s;
     }
-    const t = this.tabs.active;
+    if (m) {
+      // another tab plays: a line for it (nothing of a private tab's)
+      s.now = m.priv ? { title: 'Private tab', sub: '' }
+        : { title: (md && md.title) || m.title || displayHost(m.url) || '', sub: (md && md.artist) || displayHost(m.url) || '' };
+      s.now.playing = this.playing;
+    }
     s.kind = 'page';
     if (!t || t.url === 'about:blank') {
       s.title = 'Myoni';

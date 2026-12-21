@@ -124,6 +124,12 @@ svg {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+svg.th {
+  width: var(--icon-m);
+  height: var(--icon-m);
+  margin: 0;
+  stroke-width: var(--sw);
+}
 
 /* ---- glass: the wallpaper behind this view's place on the screen (shrunk,
    so it shows blurred), a tint, Silica's grain, a faint edge */
@@ -437,6 +443,7 @@ body.editing .bar { display: none; }
   place-items: center;
 }
 .dpin .ic, .dpin svg { width: 80%; height: 80%; }
+.dpin svg.th, .cpin svg.th { margin: 0; stroke-width: calc(var(--sw) * 2); }
 .dlabel {
   max-width: 100%;
   padding: 0 var(--pad-s);
@@ -505,6 +512,7 @@ body.menuopen .menu { display: flex; }
    the labels line up), the label, a note, a switch's light at the end */
 .menulist .mic { flex: none; width: var(--icon-w); display: grid; place-items: center; }
 .menulist .mic svg { margin: calc(var(--icon-m) * 0.19) 0; }
+.menulist .mic svg.th { margin: 0; }
 .menulist .mlabel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menulist .mnote { flex: none; margin-left: var(--pad-m); font-size: var(--fs-s); color: var(--secondary); }
 .menulist .gi { margin-right: calc(-1 * var(--pad-m)); }

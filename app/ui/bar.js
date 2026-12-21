@@ -53,7 +53,8 @@ const ICONS = {
   play: '<path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/>',
   pause: '<path d="M9 6v12M15 6v12"/>',
   call: '<path d="M6.5 4.5l3 .5 1 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1 .5 3c-.5 1-1.5 1.5-3 1.5C10.5 19 5 13.5 5 7.5c0-1.5.5-2.5 1.5-3z"/>',
-  pin: '<path d="M9 4.5h6M10 4.5v6l-3 3.5h10l-3-3.5v-6M12 14v5.5"/>',
+  // pin: Tabler's (MIT, ASSETS.md); the theme's icon-m-pin is a SIM card's PIN
+  pin: '<path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4l5.5 5.5"/>',
   share: '<circle cx="7" cy="12" r="2.2"/><circle cx="17" cy="6.5" r="2.2"/><circle cx="17" cy="17.5" r="2.2"/><path d="M9 11l6-3.5M9 13l6 3.5"/>',
 };
 
@@ -70,7 +71,18 @@ const THEME_ICON = {
   globe: 'icon-m-website', search: 'icon-m-search', delete: 'icon-m-delete', turn: 'icon-m-rotate',
   play: 'icon-l-play', pause: 'icon-l-pause', leave: 'icon-m-dismiss',
   call: 'icon-m-answer', share: 'icon-m-share', selclear: 'icon-m-input-remove', closeapp: 'icon-close-app',
-  shield: 'icon-m-browser-permissions', pin: 'icon-m-pin',
+  shield: 'icon-m-browser-permissions',
+};
+// Drawn ones that stand among the theme's (no theme icon of their own): with
+// the theme's icons they're drawn as those are (bar.css svg.th), as big (the
+// drawing about 3/4 of the icon, as the theme's icon-m-*) and with as thin a
+// line (2 px of a 64 px icon-m-*, measured): [the viewBox around the
+// drawing, its line in the viewBox's units: its size / 32].
+const LIKE_THEME = {
+  pin: ['1.5 1 21.5 21.5', 0.67],
+  reader: ['2.3 2.8 19.4 19.4', 0.61],
+  translate: ['0.95 1.35 21.8 21.8', 0.68],
+  grid: ['2.3 2.3 19.4 19.4', 0.61],
 };
 const DRAWN_AS = { newtab: 'plus', closetab: 'close', cancel: 'close', priv: 'mask', privOn: 'mask',
                    delete: 'close', search: 'find', turn: 'reload', leave: 'close', selclear: 'close', closeapp: 'close' };
@@ -82,6 +94,8 @@ function svg(name) {
   const t = THEME_ICON[name];
   if (t && themeIcons[t])
     return `<span class="ic ic-${t}${t.startsWith('icon-s-') ? ' s' : ''}" aria-hidden="true"></span>`;
+  if (LIKE_THEME[name] && Object.keys(themeIcons).length)
+    return `<svg class="th" viewBox="${LIKE_THEME[name][0]}" style="--sw:${LIKE_THEME[name][1]}" aria-hidden="true">${ICONS[name]}</svg>`;
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS[DRAWN_AS[name]] || ''}</svg>`;
 }
 
@@ -571,7 +585,7 @@ api.on('open', (what) => {
 
 // ------------------------------------------------------------- address editor
 
-const kf = myoniKbdField((o) => api.send('kbd', o));
+const kf = sfeKbdField((o) => api.send('kbd', o));
 api.on('kbd-apply', (t, isPre, rs, rl) => kf.apply(String(t), !!isPre, rs | 0, rl | 0));
 api.on('kbd-closed', () => kf.closed());
 
@@ -811,9 +825,12 @@ function menuGroups() {
     const pdfPage = [
       { icon: 'shield', label: 'Ad blocker', sw: !!st.adblock, stay: true, on: !!st.adblockReady,
         go: () => api.send('do', { a: 'set', key: 'adblock', value: !st.adblock }) },
-      { icon: 'down', label: 'Download PDF', go: () => api.send('menu', { a: 'savepdf' }) },
+      { icon: 'down', label: a.pdfFilled ? 'Save filled PDF' : 'Download PDF', go: () => api.send('menu', { a: 'savepdf' }) },
+      { icon: 'find', label: 'Find in page', go: openFind },
       { icon: 'share', label: 'Share', go: () => api.send('do', { a: 'sharepage' }) },
     ];
+    if (a.pdfContents)
+      pdfPage.splice(1, 0, { icon: 'reader', label: 'Contents', go: () => api.send('menu', { a: 'pdfcontents' }) });
     if (!st.app && !a.priv)
       pdfPage.push({ icon: 'pin', label: a.pinned ? 'Unpin tab' : 'Pin tab',
                      go: () => api.send('tab', { a: 'pin', id: a.id, on: !a.pinned }) });

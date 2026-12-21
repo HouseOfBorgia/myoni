@@ -5,7 +5,9 @@
 // clear: lipstick draws the cover background under it, as for Silica's
 // covers. The bottom is left free when lipstick draws a cover button there.
 //   media: the artwork (or the tab's picture), title, artist
-//   page:  a snapshot of the page, its title and site
+//   page:  a snapshot of the page, its title and site; with another tab
+//          playing (q.now), a note and its title and artist or site above
+//          the button row
 'use strict';
 
 (() => {
@@ -156,7 +158,10 @@
     const secondary = css('--secondary', 'rgba(255,255,255,0.6)');
     g.textBaseline = 'top';
     let y = img ? top - Math.round(h * 0.04) : top;
-    const room = h - free - y;
+    // what plays in another tab: two small lines above the button row
+    const nowSize = Math.round(w * 0.065);
+    const nowH = q.now ? Math.round(nowSize * 2.6) : 0;
+    const room = h - free - y - nowH;
 
     const big = Math.round(w * 0.092);
     g.font = `${big}px ${FONT}`;
@@ -172,13 +177,42 @@
       g.font = `${small}px ${FONT}`;
       g.fillStyle = q.kind === 'media' ? secondary : hl;
       for (const l of wrap(g, q.sub, w - 2 * pad, q.kind === 'media' ? 2 : 1)) {
-        if (y + small > h - free)
+        if (y + small > h - free - nowH)
           break;
         g.fillText(l, pad, y);
         y += Math.round(small * 1.2);
       }
     }
-    if (!q.buttons && q.kind === 'page' && q.count > 1) {
+    if (q.now) {
+      const ny = h - free - nowH;
+      const ic = Math.round(nowSize * 1.1);   // a note, drawn
+      g.save();
+      g.strokeStyle = g.fillStyle = q.now.playing ? hl : secondary;
+      g.lineWidth = Math.max(1, nowSize * 0.09);
+      const nx = pad, nt = ny + nowSize * 0.15;
+      g.beginPath();
+      g.ellipse(nx + ic * 0.28, nt + ic * 0.78, ic * 0.2, ic * 0.15, -0.35, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.moveTo(nx + ic * 0.46, nt + ic * 0.76);
+      g.lineTo(nx + ic * 0.46, nt + ic * 0.05);
+      g.quadraticCurveTo(nx + ic * 0.62, nt + ic * 0.3, nx + ic * 0.9, nt + ic * 0.38);
+      g.stroke();
+      g.restore();
+      const tx = pad + ic + Math.round(nowSize * 0.4), tw = w - tx - pad;
+      g.font = `${nowSize}px ${FONT}`;
+      g.fillStyle = primary;
+      const nl = wrap(g, q.now.title, tw, 1);
+      if (nl.length)
+        g.fillText(nl[0], tx, ny);
+      if (q.now.sub) {
+        g.fillStyle = secondary;
+        const sl = wrap(g, q.now.sub, tw, 1);
+        if (sl.length)
+          g.fillText(sl[0], tx, ny + Math.round(nowSize * 1.2));
+      }
+    }
+    if (!q.buttons && q.kind === 'page' && q.count > 1 && !q.now) {
       const small = Math.round(w * 0.065);
       g.font = `${small}px ${FONT}`;
       g.fillStyle = secondary;

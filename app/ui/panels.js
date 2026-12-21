@@ -351,7 +351,7 @@ function fillPanel() {
         s.floatBar, (v) => set('floatBar', v)));
       body.append(textSwitch('Blur behind the toolbar', 'The page under the floating toolbar blurred, as Sailfish OS\'s panels; uses more power while scrolling',
         s.barBlur, (v) => set('barBlur', v)));
-      body.append(textSwitch('Word prediction', 'The keyboard suggests words in text fields; never in password, address, email or number fields',
+      body.append(textSwitch('Word prediction', 'The keyboard suggests words in text fields and the address bar; never in password, email or number fields, or a page\'s web address fields',
         s.kbdPredict, (v) => set('kbdPredict', v)));
       body.append(textSwitch('Video turn button', 'In fullscreen, a button that turns the video sideways while the phone stays upright',
         s.turnButton, (v) => set('turnButton', v)));
@@ -406,16 +406,17 @@ function fillPanel() {
         { value: 'auto', text: 'As the page wants' },
         { value: 'tap', text: 'After a tap' },
       ], s.autoplay, (v) => set('autoplay', v),
-      'After a tap: videos stay still until you start one, muted ones too (video calls aren\'t held). For pages loaded from now on'));
+      'After a tap: videos stay still until you start one, muted ones too (video calls aren\'t held), and the page menu gets "Videos start here" for a site whose videos you want to start on their own. For pages loaded from now on'));
       body.append(textSwitch('Connect early', 'A finger on a suggestion or a speed dial tile starts the connection to its site before the tap ends, and the first letter typed one to the search engine',
         s.earlyConnect, (v) => set('earlyConnect', v)));
       body.append(comboBox('Sleep background tabs', [
         { value: 'off', text: 'Never' },
+        { value: 'low', text: 'When memory runs low' },
         { value: '5', text: 'After 5 minutes' },
         { value: '30', text: 'After 30 minutes' },
         { value: '120', text: 'After 2 hours' },
       ], s.sleepTabs, (v) => set('sleepTabs', v),
-      'A tab out of sight that long closes its page to free memory, and opens it again where you were. Not pinned tabs, tabs playing sound or video, or pages you typed in'));
+      'A tab out of sight closes its page to free memory, and opens it again where you were when you come back to it; the one unseen longest first when memory runs low. Not pinned tabs, tabs playing sound or video, or pages you typed in'));
       const traceRow = row({ title: s.tracing ? 'Recording a trace' : 'Record a trace',
         sub: s.perfLog ? 'Chromium\'s own events for 20 seconds, saved beside the log: start it, go back to the page and use it'
           : 'With the performance log on',
@@ -702,9 +703,11 @@ function showDialog(q) {
   $('promptno').style.visibility = q.type === 'alert' ? 'hidden' : '';
   const extra = $('promptextra');
   extra.textContent = '';
-  if (q.type === 'prompt') {
+  if (q.type === 'prompt' || q.type === 'password') {
     dialogField = document.createElement('input');
     dialogField.className = 'dlgfield';
+    if (q.type === 'password')
+      dialogField.type = 'password';   // (a PDF's: main/index.js askPdfPassword)
     dialogField.value = String(q.def || '');
     dialogField.addEventListener('keydown', (e) => { if (e.key === 'Enter') answer(true); });
     extra.append(dialogField);

@@ -1,192 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// lipstick.js -- Myoni in lipstick, the Sailfish home screen, through
-// libsfecover.so (runtime/native/preload/cover.c, preloaded into this
-// process by the runtime's sfe-run.sh) and sfoshelper (runtime/native/sfoshelper/sfos.cpp):
-//   - the cover: Myoni's tile in the app switcher. A picture the bar draws
-//     (ui/cover.js): what plays (title, artist, artwork) or the shown page
-//     (a snapshot, title, site), redrawn when the tile shows;
+// lipstick.js -- Myoni in lipstick, the Sailfish home screen, on the
+// runtime's Cover (electron-sailfish's cover.js: the cover file protocol,
+// buttons, links for other apps, raise, background):
+//   - what Myoni's cover shows: what plays (title, artist, artwork) or the
+//     shown page (a snapshot, title, site), drawn by the bar (ui/cover.js);
 //   - the cover button: play/pause while a tab has media; lipstick calls the
-//     helper, which sends PlayPause to Myoni's own MPRIS player (Chromium's,
-//     the one the lock screen uses);
-//   - links for other apps (mailto:, tel:, sms:, geo:, ...): lipstick opens
-//     the app for the scheme, as for Qt.openUrlExternally;
-//   - raise(): Myoni's window up (a tapped notification);
-//   - background(on): lipstick hid or showed Myoni's window (switcher,
-//     another app): index.js hides the pages meanwhile, so Chromium
-//     throttles them (no frames, slow timers, no video decoding for what
-//     nobody sees; sound plays on).
-// The library and this module share $XDG_RUNTIME_DIR/sfe-cover-<pid>/
-// (cover.c lists the files). Without the library (the PC), links go to
-// shell.openExternal and there is no cover.
+//     helper, which says so, and Myoni sends PlayPause to its own MPRIS
+//     player (Chromium's, the one the lock screen uses);
+//   - which links go to other apps (OUTSIDE: mailto:, tel:, sms:, geo:, ...).
+// index.js hides the pages while lipstick has Myoni's window in the
+// background, so Chromium throttles them (no frames, slow timers, no video
+// decoding for what nobody sees; sound plays on).
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-const { nativeImage, shell } = require('electron');
+const { Cover } = require('electron-sailfish');
 const { log, displayHost } = require('./util');
 const { fetchSafe } = require('./safefetch');
 
-const DRAW_TIMEOUT_MS = 4000;
 const ART_MAX = 4 * 1024 * 1024;
 // Schemes handed to other apps. Others stay refused (javascript:, file:,
 // chrome:, intent:, ... and anything unknown).
 const OUTSIDE = /^(mailto|tel|sms|smsto|mms|geo|maps|sip|callto|xmpp|matrix|magnet|webcal|market|spotify|tg|whatsapp|signal|sgnl|zoommtg|msteams):/i;
 
 class Lipstick {
-  // opts: helper (kbd: send(obj)), tabs, render(spec) -> Promise<dataURL png>
+  // opts: helper (send(obj)), tabs, render(spec) -> Promise<dataURL png>,
+  // background(hidden), close()
   constructor(opts) {
     this.helper = opts.helper;
     this.tabs = opts.tabs;
     this.render = opts.render;
-    this.background = opts.background || (() => {});
-    this.close = opts.close || (() => {});
-    this.appVisible = null;
-    const rt = process.env.XDG_RUNTIME_DIR || '/tmp';
-    this.dir = path.join(rt, `sfe-cover-${process.pid}`);
-    this.ready = false;
-    this.visible = false;
-    this.size = null;            // [w, h] lipstick asked for
-    this.service = '';           // the helper's cover service
     this.mediaTab = null;
     this.playing = false;
     this.statusTimer = null;
-    this.actions = null;
-    this.drawTimer = null;
-    this.drawing = false;
-    this.again = false;
-    this.opens = 0;
+    this.cover = new Cover({
+      helper: opts.helper,
+      draw: (a) => this.drawCover(a),
+      onAction: (n) => this.action(n),
+      onBackground: opts.background || (() => {}),
+      onClose: opts.close || (() => {}),
+      testOpen: process.env.MYONI_TEST_OPEN === '1',
+    });
+    this.cover.onVisible = (v) => { if (v) this.askStatus(0); };
   }
 
-  start() {
-    try {
-      try { fs.mkdirSync(this.dir, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
-      // a real folder of this user's that nobody else reads or writes (the
-      // preload checks the same); a link or anything else: no cover
-      const st = fs.lstatSync(this.dir);
-      if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077))
-        throw new Error('not a private folder of ours');
-      this.watcher = fs.watch(this.dir, (ev, name) => this.changed(String(name || '')));
-      this.watcher.on('error', () => {});
-    } catch (e) {
-      log(`cover: no ${this.dir} (${e.message})`);
-      return;
-    }
-    for (const n of ['ready', 'size', 'visible', 'app-visible'])
-      this.changed(n);
-  }
-
-  // Removes our files and the folder (only the names we know).
-  stop() {
-    this.stopped = true;  // no more writes: the folder goes
-    clearTimeout(this.drawTimer);
-    if (this.watcher)
-      this.watcher.close();
-    let names = [];
-    try {
-      names = fs.readdirSync(this.dir);
-    } catch (e) {
-      return;
-    }
-    for (const n of names)
-      if (/^(ready|size|visible|app-visible|close|actions|cover\.bin|raise|open-\d+)(\.tmp)?$/.test(n))
-        try { fs.unlinkSync(path.join(this.dir, n)); } catch (e) { /* gone */ }
-    try { fs.rmdirSync(this.dir); } catch (e) { /* not empty or gone */ }
-  }
-
-  // small state files only, never through a link
-  read(name) {
-    let fd = -1;
-    try {
-      fd = fs.openSync(path.join(this.dir, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-      const st = fs.fstatSync(fd);
-      if (!st.isFile() || st.size > 4096)
-        return null;
-      const b = Buffer.alloc(st.size);
-      const n = fs.readSync(fd, b, 0, st.size, 0);
-      return b.subarray(0, n).toString('utf8').trim();
-    } catch (e) {
-      return null;
-    } finally {
-      if (fd >= 0)
-        fs.closeSync(fd);
-    }
-  }
-
-  write(name, data) {
-    if (this.stopped)
-      return false;
-    const p = path.join(this.dir, name);
-    try {
-      // a fresh file, never through a link left in its place
-      try { fs.unlinkSync(p + '.tmp'); } catch (e) { /* none */ }
-      const fd = fs.openSync(p + '.tmp', fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
-      try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
-      fs.renameSync(p + '.tmp', p);
-      return true;
-    } catch (e) {
-      log(`cover: cannot write ${name}: ${e.message}`);
-      return false;
-    }
-  }
-
-  changed(name) {
-    if (name === 'ready' && !this.ready && this.read('ready') === '1') {
-      this.ready = true;
-      log('cover: lipstick bridge ready');
-      this.pushActions(true);
-      this.schedule(0);
-    } else if (name === 'size') {
-      const m = /^(\d+) (\d+)$/.exec(this.read('size') || '');
-      if (m) {
-        const s = [+m[1], +m[2]];
-        if (!this.size || s[0] !== this.size[0] || s[1] !== this.size[1]) {
-          this.size = s;
-          log(`cover: ${s[0]}x${s[1]}`);
-          this.schedule(0);
-        }
-      }
-    } else if (name === 'close' && this.read('close') === '1') {
-      log('lipstick closes Myoni');
-      this.close();
-    } else if (name === 'app-visible') {
-      // QWindow visibility: 0 hidden, 3 minimized = in the background
-      const v = parseInt(this.read('app-visible') || '', 10);
-      if (Number.isFinite(v)) {
-        const shown = v !== 0 && v !== 3;
-        if (shown !== this.appVisible) {
-          this.appVisible = shown;
-          log(`window ${shown ? 'shown' : 'in the background'} (lipstick: ${v})`);
-          this.background(!shown);
-        }
-      }
-    } else if (name === 'visible') {
-      const v = this.read('visible') === '1';
-      if (v !== this.visible) {
-        this.visible = v;
-        if (v) {
-          this.schedule(0, true);
-          this.askStatus(0);
-        }
-      }
-    }
-  }
+  get appVisible() { return this.cover.appVisible; }
+  start() { this.cover.start(); }
+  stop() { this.cover.stop(); }
+  raise() { this.cover.raise(); }
+  schedule(ms, fresh) { this.cover.schedule(ms, fresh); }
 
   // ---- helper events
   event(ev) {
-    if (ev.ev === 'cover-service') {
-      this.service = String(ev.service || '');
-      this.pushActions(true);
-    } else if (ev.ev === 'cover') {
-      if ((ev.n | 0) === 0 && this.mediaTab) {
-        this.helper.send({ op: 'mpris', cmd: 'PlayPause' });
-        // shown at once; the player's own state confirms it
-        this.playing = !this.playing;
-        this.pushActions();
-        this.schedule(300);
-        this.askStatus(600);
-      }
-    } else if (ev.ev === 'mpris-status') {
+    if (ev.ev === 'mpris-status') {
       // the player's state as the lock screen shows it: a tab's media
       // events don't say which player they're about (yle.fi: a second
       // player's pause left the button at play while the video played on)
@@ -200,6 +66,20 @@ class Lipstick {
           this.coverChanged(100);
         }
       }
+    } else {
+      this.cover.event(ev);
+    }
+  }
+
+  // the cover's button (the only one: play/pause)
+  action(n) {
+    if (n === 0 && this.mediaTab) {
+      this.helper.send({ op: 'mpris', cmd: 'PlayPause' });
+      // shown at once; the player's own state confirms it
+      this.playing = !this.playing;
+      this.pushActions();
+      this.cover.schedule(300);
+      this.askStatus(600);
     }
   }
 
@@ -236,77 +116,23 @@ class Lipstick {
     this.coverChanged(500);
   }
 
-  // Something the cover shows changed. Drawn only while lipstick shows the
-  // cover: each picture is a commit lipstick handles (System Monitor flagged
-  // lipstick redrawing "without cause" while autoplaying previews on
-  // Reddit/yle.fi started and paused, each a cover picture). Coming into
-  // view draws it fresh anyway ('visible' below).
   coverChanged(ms) {
-    if (this.visible)
-      this.schedule(ms);
+    this.cover.changed(ms);
   }
 
-  pushActions(force) {
-    if (!this.ready)
-      return;
-    const a = this.service && this.mediaTab
-      ? `${this.service}\ntrigger\n0\nimage://theme/icon-cover-${this.playing ? 'pause' : 'play'}\n0`
-      : '';
-    if (a !== this.actions || force) {
-      this.actions = a;
-      this.write('actions', a + '\n');
-    }
+  pushActions() {
+    this.cover.setActions(this.mediaTab ? [`image://theme/icon-cover-${this.playing ? 'pause' : 'play'}`] : []);
   }
 
-  // ---- the picture
-  schedule(ms, fresh) {
-    if (!this.ready)
-      return;
+  // ---- the picture: the bar draws it from spec()
+  async drawCover({ w, h, fresh }) {
     if (fresh)
       this.fresh = true;
-    clearTimeout(this.drawTimer);
-    this.drawTimer = setTimeout(() => this.draw(), ms);
+    return this.render(await this.spec(w, h));
   }
 
-  async draw() {
-    if (this.drawing) {
-      this.again = true;
-      return;
-    }
-    this.drawing = true;
-    try {
-      const spec = await this.spec();
-      const png = await Promise.race([
-        this.render(spec),
-        new Promise((r) => setTimeout(() => r(null), DRAW_TIMEOUT_MS)),
-      ]);
-      if (typeof png === 'string' && png.startsWith('data:image/png')) {
-        const img = nativeImage.createFromDataURL(png);
-        const { width: w, height: h } = img.getSize();
-        const px = img.toBitmap();  // BGRA, premultiplied: wl_shm ARGB8888
-        if (w > 0 && h > 0 && px.length === w * h * 4) {
-          const head = Buffer.alloc(12);
-          head.write('MYCV', 0, 'latin1');
-          head.writeInt32LE(w, 4);
-          head.writeInt32LE(h, 8);
-          this.write('cover.bin', Buffer.concat([head, px]));
-          this.draws = (this.draws | 0) + 1;
-          log(`cover: picture ${this.draws} (${w}x${h})${this.visible ? '' : ' while not shown'}`);
-        }
-      }
-    } catch (e) {
-      log(`cover: drawing failed: ${e.message}`);
-    }
-    this.drawing = false;
-    if (this.again) {
-      this.again = false;
-      this.schedule(100);
-    }
-  }
-
-  async spec() {
-    const [w, h] = this.size || [330, 528];
-    const s = { w, h, buttons: !!(this.service && this.mediaTab) };
+  async spec(w, h) {
+    const s = { w, h, buttons: !!(this.cover.service && this.mediaTab) };
     const m = this.mediaTab;
     if (m && !m.wc.isDestroyed() && !m.priv) {
       const md = await this.metadata(m);
@@ -405,32 +231,8 @@ class Lipstick {
     return OUTSIDE.test(String(url || ''));
   }
 
-  // Hands the address to lipstick (the app for its scheme). ASCII only:
-  // anything else is percent-encoded.
   open(url) {
-    let u = String(url || '').slice(0, 8000);
-    u = u.replace(/[^\x21-\x7e]/g, (c) => encodeURIComponent(c));
-    const scheme = u.split(':')[0].toLowerCase();
-    if (process.env.MYONI_TEST_OPEN === '1') {  // the PC tests: nothing opened
-      log(`outside (test): ${u.slice(0, 80)}`);
-      return true;
-    }
-    if (this.ready) {
-      this.opens += 1;
-      if (this.write(`open-${Date.now()}${this.opens}`, u + '\n')) {
-        log(`opened in another app: ${scheme}:`);
-        return true;
-      }
-      return false;
-    }
-    shell.openExternal(u).then(() => log(`opened outside: ${scheme}:`),
-                               (e) => log(`could not open ${scheme}: (${e.message})`));
-    return true;
-  }
-
-  raise() {
-    if (this.ready)
-      this.write('raise', '1\n');
+    return this.cover.open(url);
   }
 }
 

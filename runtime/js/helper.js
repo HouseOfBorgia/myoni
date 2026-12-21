@@ -1,24 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// kbd.js -- the main-process half of the Sailfish keyboard bridge.
+// helper.js -- sfoshelper, the runtime's Sailfish side (runtime/native/
+// sfoshelper: keyboard, cover buttons, notifications, location, sharing,
+// Transfers), run from the app's main process, with the main-process half
+// of the Sailfish keyboard bridge.
 //
-// Fields report focus from shared/kbdfield.js: web pages through the page
-// preload (any frame), the bar's address field through the bar preload. The
-// one that last reported focus is the target; sfoshelper talks to
-// maliit-server and sends back commits, preedits and keys, which go to the
-// target. Same logic as the Electron probe (engine commit bde08a9,
-// eprobe/app/main.js). Typed text is never logged.
+// Fields report focus from a page script (Myoni's app/shared/kbdfield.js:
+// web pages through its page preload, any frame, the address field through
+// its bar preload) to focus(). The one that last reported focus is the
+// target; sfoshelper talks to maliit-server and sends back commits,
+// preedits and keys, which go to the target. Same logic as the Electron
+// probe (engine commit bde08a9, eprobe/app/main.js). Typed text is never
+// logged.
 //
-// The helper also does Sailfish Transfers (main/downloads.js), so it runs
-// even with the keyboard bridge off (SFE_KBD=0 tells it to skip maliit);
-// its xfer-* events go to onXfer.
+// The helper runs even with the keyboard bridge off (SFE_KBD=0 tells it to
+// skip maliit): xfer-* events go to onXfer, the rest to onOther; send()
+// asks it for the rest (sfoshelper/main.cpp lists the ops).
+//   new Helper({ kbd: true, predict: () => bool, exe })
+//     kbd      the keyboard bridge on (default true)
+//     predict  word prediction, asked at each field's focus (default off)
+//     exe      sfoshelper's path (default beside the Electron binary)
 'use strict';
 
 const TEXT_MAX = 65536;   // characters of a field's text sent to sfoshelper
 
 const { spawn } = require('child_process');
 const path = require('path');
-const { log, cfg } = require('./util');
+const { log } = require('./log');
 
 // Keys the keyboard sends as keys (Qt key codes) become real key events.
 const KEYS = {
@@ -28,8 +36,11 @@ const KEYS = {
   0x01000013: 'Up', 0x01000014: 'Right', 0x01000015: 'Down',
 };
 
-class Kbd {
-  constructor() {
+class Helper {
+  constructor(opts = {}) {
+    this.kbd = opts.kbd !== false;
+    this.predict = typeof opts.predict === 'function' ? opts.predict : null;
+    this.exe = opts.exe || path.join(path.dirname(process.execPath), 'sfoshelper');
     this.helper = null;
     this.shown = false;
     this.hideGen = 0;
@@ -38,18 +49,16 @@ class Kbd {
     this.counts = { commits: 0, chars: 0, preedits: 0, keys: 0 };
     this.onXfer = null;
     this.onOther = null;  // the helper's other events (cover, loc, notify, open)
-    this.predict = null;  // () => word prediction on (the setting)
   }
 
   start() {
     if (this.helper)
       return;
-    const exe = path.join(path.dirname(process.execPath), 'sfoshelper');
-    const h = spawn(exe, [], {
+    const h = spawn(this.exe, [], {
       stdio: ['pipe', 'pipe', 'inherit'],
       env: Object.assign({}, process.env, {
-        SFE_KBD: cfg.kbd ? '1' : '0',
-        SFE_KBD_PREDICT: cfg.kbdPredict ? '1' : '0',
+        SFE_KBD: this.kbd ? '1' : '0',
+        SFE_KBD_PREDICT: this.predict && this.predict() ? '1' : '0',
       }),
     });
     this.helper = h;
@@ -104,7 +113,7 @@ class Kbd {
 
   // A field's report. d: {on:1, kind, im, fc?, rs?, text?, cur?, anc?} | {on:0}.
   focus(target, d, what) {
-    if (!cfg.kbd)
+    if (!this.kbd)
       return;
     if (d.on) {
       const f = { op: 'focus', kind: String(d.kind || ''), im: String(d.im || ''), fc: d.fc ? 1 : 0 };
@@ -114,7 +123,7 @@ class Kbd {
         f.rs = 1;
       // word prediction: the setting (sfoshelper still keeps it out of
       // passwords, addresses, emails and numbers)
-      f.pred = (this.predict ? this.predict() : cfg.kbdPredict) ? 1 : 0;
+      f.pred = this.predict && this.predict() ? 1 : 0;
       if (typeof d.text === 'string') {
         // the keyboard's surrounding text: at most TEXT_MAX of it, around
         // the cursor (sfoshelper holds it for prediction)
@@ -221,4 +230,4 @@ class Kbd {
   }
 }
 
-module.exports = { Kbd };
+module.exports = { Helper };

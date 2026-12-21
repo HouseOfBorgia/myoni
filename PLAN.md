@@ -1234,6 +1234,31 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   everything but Electron's own files (10 MB of 135). Fuses are the runtime's, for every
   app (fine as policy). Each app keeps its own sailjail profile. Runtime majors at
   Electron's own dates (above: 46 about 2027-01-05, 47 2027-03-02).
+  STARTED 2026-12-21, before the release (operator: "then the split"): stage (1) done on the
+  PC, not on the phone yet. Part 1 (85f1601): runtime/ = native/ (moved), tools/fuses.py,
+  sfe-run.sh (the generic start: Sailfish environment, graphics, preloads, log; Myoni's
+  myoni-app.sh keeps Myoni/web apps/links and passes SFE_EXE, SFE_LOG, SFE_RUN_LINE,
+  SFE_APP_NAME, SFE_ORG, SFE_DBUS_NAME (only Myoni itself, not web apps), SFE_OPEN_PATH);
+  sfoshelper reads those (ident.h), so Myoni keeps org.myoni.browser, /browser and
+  org.sailfishos.coveraction.org.myoni.pid<n>.id1; the helper's own interfaces are
+  io.github.HouseOfBorgia.SailfishElectron.Cover/.Transfers; libsfecover.so,
+  libsfecam(-gecko).so, sfe-camtest, $XDG_RUNTIME_DIR/sfe-cover-<pid>, SFE_COVER, SFE_CAM,
+  SFE_TOUCH_TIME, SFE_SWAP_AHEAD, SFE_KBD(_PREDICT), SFE_DEBUG_PORT (MYONI_DEBUG_PORT still
+  works); the preloads find the browser process by SFE_EXE (myoni); the launcher is built
+  per app (CMake SFE_APP_ID, SFE_START_SCRIPT). Part 2: runtime/js = electron-sailfish
+  (Helper: sfoshelper + keyboard bridge, was app/main/kbd.js; Theme: was app/main/theme.js,
+  SFE_THEME_*, forUi(iconNames) with Myoni's list in index.js; Cover: lipstick's cover
+  protocol, buttons (setActions), links (open), raise, background, from app/main/
+  lipstick.js, which keeps what Myoni's cover shows, its play/pause and OUTSIDE; setLog);
+  app/package.json "electron-sailfish": "file:../runtime/js" (npm links it; build.sh copies
+  it into the bundle). PC: m1test 90/90, perf.mjs 17/17, hostile, sleep.mjs 17/17, vx.mjs
+  12/12 also with the module copied as in the bundle. LEFT for stage (2) (a second app will
+  show): the page half of the keyboard bridge (app/shared/kbdfield.js, inlined by
+  gen-preload.py) belongs with runtime/js; cover.c's scheme list for other apps is Myoni's
+  (to be the app's: SFE_OPEN_SCHEMES?; a generic app wants https: to the browser); web
+  notifications (app/main/notify.js) stay Myoni's, a generic notify() for apps later; the
+  binary is still named myoni (SFE_EXE) until stage (3) names the runtime's; ~25 comments in
+  runtime/native still say Myoni.
 
 - **Translate in the text selection toolbar** (operator 2026-12-16): a Translate button for
   the selected words, as the page menu's. Needs the selection's language, which a page's

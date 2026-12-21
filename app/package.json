@@ -10,6 +10,7 @@
     "@ghostery/adblocker": "2.20.3",
     "@ghostery/adblocker-electron": "2.20.3",
     "@ghostery/adblocker-electron-preload": "2.20.3",
+    "electron-sailfish": "file:../runtime/js",
     "tldts-experimental": "7.6.6"
   }
 }

@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// theme.js -- Sailfish's look for Myoni's own UI, read the way Silica reads
+// theme.js -- Sailfish's look for an app's own UI, read the way Silica reads
 // it: the ambience colours (dconf /desktop/jolla/theme/color/<name>, e.g.
 // color/highlight for Theme.highlightColor; the colours an ambience leaves
 // out are derived from the highlight as Silica does), the text size
 // (font/sizeCategory), the theme pixel ratio
 // (/desktop/sailfish/silica/theme_pixel_ratio) and the theme's monochrome
 // icons (/usr/share/themes/sailfish-default/silica/z<ratio>/icons-monochrome:
-// white glyphs that Myoni tints, as Silica does). Nothing is copied into
-// Myoni: on a PC without them the bar draws its own icons. Both dconf groups
+// white glyphs the app tints, as Silica does). Nothing is copied into the
+// app: on a PC without them it draws its own icons (Myoni's bar does). Both dconf groups
 // are logged at start, so a phone run shows the real values.
-//   MYONI_THEME_ICONS=<dir>  another icon directory (PC tests: the SDK
+//   SFE_THEME_ICONS=<dir>    another icon directory (PC tests: the SDK
 //                            sysroot's z1.0)
-//   MYONI_THEME_RATIO=<r>    the pixel ratio where dconf has none
-//   MYONI_THEME_WALLPAPER=<image>  the wallpaper where dconf has none
+//   SFE_THEME_RATIO=<r>      the pixel ratio where dconf has none
+//   SFE_THEME_WALLPAPER=<image>  the wallpaper where dconf has none
 // The glass behind the bar and its panels is the wallpaper apps show
 // (/desktop/jolla/background/portrait/app_picture_filename), shrunk to a
 // few dozen pixels: drawn stretched, it is the blurred wallpaper Atlantic
@@ -25,7 +25,7 @@ const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { EventEmitter } = require('events');
 const { nativeImage } = require('electron');
-const { log, env } = require('./util');
+const { log, env } = require('./log');
 
 const SILICA = '/usr/share/themes/sailfish-default/silica';
 
@@ -46,22 +46,8 @@ const DEFAULT_COLORS = {
   backgroundGlowColor: 'transparent',
 };
 
-// The icons Myoni's UI uses (icon-m-*, icon-s-*), sent to the bar at once.
 // GlassItem's measured core and grain per Silica unit from the centre (glass())
 const GLASS_FITS = {"on": [[1, 0.986, 0.963, 0.912, 0.857, 0.793, 0.719, 0.636, 0.558, 0.479, 0.415, 0.35, 0.295, 0.249, 0.217, 0.184, 0.166, 0.143, 0.124, 0.111, 0.092, 0.078, 0.065, 0.06, 0.051, 0.041, 0.032, 0.028, 0.023, 0.018, 0.014, 0.014, 0.014], [6.667, 6.667, 6.667, 6.667, 6.667, 0.791, 0.699, 0.699, 0.699, 0.699, 0.683, 0.545, 0.545, 0.514, 0.514, 0.499, 0.392, 0.392, 0.361, 0.284, 0.284, 0.246, 0.223, 0.176, 0.153, 0.13, 0.13, 0.092, 0.084, 0.084, 0.058, 0.054, 0.038]], "off": [[0.304, 0.3, 0.28, 0.251, 0.217, 0.179, 0.145, 0.111, 0.082, 0.058, 0.043, 0.029, 0.019, 0.014, 0.014, 0.01, 0.01, 0.005, 0.005, 0.005, 0.005, 0.005, 0.005], [0.415, 0.415, 0.415, 0.415, 0.415, 0.415, 0.415, 0.415, 0.367, 0.367, 0.286, 0.19, 0.174, 0.109, 0.077, 0.046, 0.029, 0.029, 0.029, 0.013, 0.006, 0.001, 0.001]], "back": [[1, 0.991, 0.982, 0.959, 0.905, 0.869, 0.819, 0.76, 0.697, 0.643, 0.579, 0.516, 0.462, 0.412, 0.357, 0.308, 0.271, 0.235, 0.204, 0.176, 0.149, 0.136, 0.118, 0.104, 0.095, 0.081, 0.072, 0.063, 0.054, 0.045, 0.041, 0.032, 0.032], [6.667, 6.667, 6.667, 6.667, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051, 0.051]]};
-const UI_ICONS = [
-  'icon-m-back', 'icon-m-forward', 'icon-m-refresh', 'icon-m-reset', 'icon-m-tabs', 'icon-m-browser-permissions',
-  'icon-m-menu', 'icon-m-favorite', 'icon-m-favorite-selected', 'icon-m-search-on-page',
-  'icon-m-link', 'icon-m-history', 'icon-m-downloads', 'icon-m-computer', 'icon-m-phone',
-  'icon-m-tab-new', 'icon-m-incognito-new', 'icon-m-tab-close', 'icon-m-setting',
-  'icon-m-dismiss', 'icon-m-close', 'icon-m-add', 'icon-m-up', 'icon-m-down',
-  'icon-m-clear', 'icon-m-input-clear', 'icon-m-delete', 'icon-m-incognito',
-  'icon-m-incognito-selected', 'icon-m-browser-location', 'icon-m-browser-camera',
-  'icon-m-browser-microphone', 'icon-m-browser-notifications', 'icon-m-browser-permissions',
-  'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate', 'icon-m-pin',
-  'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app',
-  'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
-];
 
 // Silica's font sizes at pixel ratio 1 (Theme.fontSizeExtraSmall .. ExtraLarge).
 const FONT_BASE = { tiny: 20, xs: 24, s: 28, m: 32, l: 40, xl: 50 };
@@ -169,7 +155,7 @@ class Theme extends EventEmitter {
       log(`theme: /desktop/sailfish/silica: ${show(s) || '(nothing)'}`);
       log(`theme: /desktop/jolla/background: ${show(b) || '(nothing)'}`);
     }
-    this.wallFile = env('MYONI_THEME_WALLPAPER', '') || b['portrait/app_picture_filename'] ||
+    this.wallFile = env('SFE_THEME_WALLPAPER', '') || b['portrait/app_picture_filename'] ||
                     b['portrait/home_picture_filename'] || '';
     this.wall = undefined;
     // color_scheme: 0 light on dark, 1 dark on light (Silica's ColorScheme)
@@ -189,7 +175,7 @@ class Theme extends EventEmitter {
     const mult = parseFloat(t['font/sizeMultiplier']);
     this.fontMult = mult > 0 ? mult : (SIZE_CATEGORY[t['font/sizeCategory']] || 1);
     this.fontCap = parseInt(t['font/sizeThreshold'], 10) || 0;
-    const r = parseFloat(s.theme_pixel_ratio || env('MYONI_THEME_RATIO', ''));
+    const r = parseFloat(s.theme_pixel_ratio || env('SFE_THEME_RATIO', ''));
     this.ratioKnown = r > 0.5 && r < 5;
     this.ratio = this.ratioKnown ? r : 1.25;
     // Screen.topCutout (device px): the camera notch's height, from the
@@ -240,7 +226,7 @@ class Theme extends EventEmitter {
   }
 
   findIcons(subdir) {
-    const own = env('MYONI_THEME_ICONS', '');
+    const own = env('SFE_THEME_ICONS', '');
     if (own)
       return fs.existsSync(own) ? own : null;
     const at = (z) => path.join(SILICA, z, 'icons-monochrome');
@@ -340,7 +326,7 @@ class Theme extends EventEmitter {
 
   // Silica's GlassItem lights, as masks for the bar (bar.css .gi): a
   // TextSwitch on and off, the page stack's back indicator. Made here from
-  // the phone's own grain texture (Jolla's theme, not shipped with Myoni):
+  // the phone's own grain texture (Jolla's theme, not shipped with the app):
   // a smooth core plus the lit grain, alpha = min(1, core(d) + grain(d) *
   // texel), d in Silica units from the centre; 96 px = 64 units at ratio
   // 1.5. The core and grain curves were measured on the phone (Jolla Phone
@@ -388,7 +374,7 @@ class Theme extends EventEmitter {
   }
 
   // CSS px per Silica unit (Silica's sizes are given at pixel ratio 1).
-  // Without a known ratio: half a CSS px, the scale Myoni's UI had.
+  // Without a known ratio: half a CSS px (the scale Myoni's UI had).
   unit() {
     return this.ratioKnown ? this.ratio / this.zoom : 0.5;
   }
@@ -414,10 +400,11 @@ class Theme extends EventEmitter {
     return out;
   }
 
-  // What the bar needs: colours, sizes, the icons and the glass.
-  forUi() {
+  // What an app's UI needs: colours, sizes, the named icons (icon-m-*,
+  // icon-s-*: the ones it uses, sent at once) and the glass.
+  forUi(iconNames = []) {
     const icons = {};
-    for (const n of UI_ICONS) {
+    for (const n of iconNames) {
       const u = this.icon(n);
       if (u)
         icons[n] = u;

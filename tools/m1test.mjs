@@ -1637,7 +1637,7 @@ try {
     const dir2 = join(runDir, `sfe-cover-${run2.child.pid}`);
     writeFileSync(join(dir2, 'close'), '1\n');
     await waitFor(async () => run2.child.exitCode !== null || run2.child.signalCode !== null, 6000);
-    check('lipstick\'s close quits Myoni (saved)', /lipstick closes Myoni/.test(run2.log()) && /exit now \(saved\)/.test(run2.log()));
+    check('lipstick\'s close quits Myoni (saved)', /lipstick closes the app/.test(run2.log()) && /exit now \(saved\)/.test(run2.log()));
     barC2.close();
   } finally {
     writeFileSync(join(out, 'myoni2.log'), run2.log());

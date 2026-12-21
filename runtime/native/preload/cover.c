@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-/* cover.c -- libsfecover.so: Myoni's side of lipstick that Qt apps get
+/* cover.c -- libsfecover.so: an Electron app's side of lipstick that Qt apps get
  * from Silica and qtwayland:
  *   - the cover in the app switcher (the tile of a minimised app), with
  *     cover buttons;
  *   - links for other apps (mailto:, tel:, ...): qt_windowmanager.open_url,
  *     as Qt.openUrlExternally does; lipstick picks the app for the scheme;
- *   - raising Myoni's window (a tapped notification).
+ *   - raising the app's window (a tapped notification).
  *
  * How Sailfish apps do it (Silica, read from lipstick-jolla-home's QML,
  * lipstick's source and Silica's cover log):
@@ -23,13 +23,14 @@
  *   requests (qtwayland's surface-extension.xml), the value a QVariant
  *   serialised by QDataStream.
  *
- * This library is preloaded into Myoni's browser process (myoni.sh) and only
- * acts there (no --type= argument, SFE_COVER not 0). Its thread:
+ * This library is preloaded into the app's browser process (sfe-run.sh) and
+ * only acts there (no --type= argument, its binary SFE_EXE, SFE_COVER not 0).
+ * Its thread:
  *   - opens its own Wayland connection (same process, so lipstick takes the
- *     cover as Myoni's) and maps the cover with wl_shell, drawn from
- *     $XDG_RUNTIME_DIR/myoni-cover-<pid>/cover.bin, which the main process
- *     writes (app/main/cover.js; "MYCV", width, height, premultiplied BGRA);
- *   - on Myoni's own connection (the display and the window surface that
+ *     cover as the app's) and maps the cover with wl_shell, drawn from
+ *     $XDG_RUNTIME_DIR/sfe-cover-<pid>/cover.bin, which the main process
+ *     writes (runtime/js/cover.js; "MYCV", width, height, premultiplied BGRA);
+ *   - on the app's own connection (the display and the window surface that
  *     libswapahead.so saw hybris draw to: sfe_main_surface()), sets the
  *     window's SAILFISH_COVER_WINDOW and _APP_COVER_ACTION (from "actions",
  *     also written by the main process) through its own event queue, as
@@ -38,7 +39,7 @@
  *     the cover shows or hides, for the main process to draw again;
  *   - sends the addresses in "open-<n>" files to lipstick, and raises the
  *     window when a "raise" file appears;
- *   - writes "app-visible" when lipstick shows or hides Myoni's window, and
+ *   - writes "app-visible" when lipstick shows or hides the app's window, and
  *     "close" when lipstick closes it (the switcher's close button).
  * libwayland-client is the system one, opened with dlopen (the SDK target
  * has no development files for it); its protocol objects are declared here.
@@ -242,7 +243,7 @@ static void set_prop(struct wl_proxy* es, const char* name, struct buf* b) {
 /* ---- the files shared with the main process
  *   written by us: ready, size, visible
  *   read by us: cover.bin, actions, open-<n> (an address to open in
- *   another app; removed once sent), raise (bring Myoni's window up) */
+ *   another app; removed once sent), raise (bring the app's window up) */
 
 static char g_dir[256];
 static void write_file(const char* name, const char* text) {
@@ -290,7 +291,7 @@ static char* read_file(const char* name, size_t* len) {
 
 /* ---- the cover connection */
 
-/* Myoni's own window, on Myoni's (Chromium's) connection */
+/* the app's own window, on its (Chromium's) connection */
 static struct {
   struct wl_display* d;
   struct wl_event_queue* q;
@@ -312,7 +313,7 @@ static void reg_global(void* data, struct wl_proxy* reg, uint32_t name, const ch
   struct wl_proxy** slot = NULL;
   const struct wl_interface* in = NULL;
   uint32_t v = 1;
-  /* data: &C on the cover connection, else the slot for Myoni's
+  /* data: &C on the cover connection, else the slot for the app's
    * connection's qt_surface_extension */
   int mine = data == (void*)&C;
   if (!strcmp(iface, "qt_surface_extension"))
@@ -517,9 +518,9 @@ static int cover_connect(void) {
   return 1;
 }
 
-/* ---- Myoni's own window, on Myoni's (Chromium's) connection */
+/* ---- the app's own window, on its (Chromium's) connection */
 
-/* Lipstick's onscreen_visibility for Myoni's own window (a QWindow
+/* Lipstick's onscreen_visibility for the app's own window (a QWindow
  * visibility: 0 hidden, 2 windowed, 3 minimized, 5 full screen ...): to
  * "app-visible", so the main process hides its pages in the background. */
 static int g_app_vis = -1;
@@ -534,7 +535,7 @@ static void main_es_visibility(void* data, struct wl_proxy* es, int32_t v) {
   write_file("app-visible", t);
 }
 /* Lipstick closes Qt windows with qt_extended_surface.close (the
- * switcher's close): Myoni quits ("close" file for the main process). */
+ * switcher's close): the app quits ("close" file for the main process). */
 static void main_es_close(void* data, struct wl_proxy* es) {
   (void)data, (void)es;
   LOG("lipstick closes the window\n");
@@ -575,8 +576,9 @@ static int main_link(void* surface, struct wl_display* d) {
 
 /* An address to lipstick, in pieces as qtwayland sends it (remaining = 1
  * while more follow); the main process gives only ASCII (percent-encoded). */
-/* The schemes Myoni hands to other apps: app/main/lipstick.js OUTSIDE,
- * kept in step. Anything else written here is not sent. */
+/* The schemes handed to other apps (Myoni's list: app/main/lipstick.js OUTSIDE,
+ * kept in step; to be the app's to say: PLAN.md, runtime split). Anything
+ * else written here is not sent. */
 static int outside_scheme(const char* url) {
   static const char* const ok[] = {
     "mailto", "tel", "sms", "smsto", "mms", "geo", "maps", "sip", "callto", "xmpp", "matrix", "magnet",
@@ -644,7 +646,7 @@ static void take_opens(void) {
   closedir(dir);
 }
 
-/* qt_extended_surface.raise on Myoni's window: lipstick brings it up
+/* qt_extended_surface.raise on the app's window: lipstick brings it up
  * (a tapped notification) */
 static void take_raise(void) {
   char p[300];
@@ -733,7 +735,7 @@ static void* thread(void* arg) {
       draw();
     }
     struct pollfd p[2] = {{W.get_fd(C.d), POLLIN, 0}, {in, POLLIN, 0}};
-    /* Myoni's window's events reach our queue through Chromium's reading
+    /* The app's window's events reach our queue through Chromium's reading
      * of its connection: looked at 5 times a second */
     int r = poll(p, in >= 0 ? 2 : 1, 200);
     if (r < 0 && errno != EINTR)

@@ -1,0 +1,8 @@
+{
+  "name": "electron-sailfish",
+  "version": "0.1.0",
+  "description": "Sailfish OS for Electron apps on the Sailfish Electron runtime: keyboard, cover, theme",
+  "license": "GPL-3.0-or-later",
+  "main": "index.js",
+  "private": true
+}

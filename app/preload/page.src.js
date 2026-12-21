@@ -96,7 +96,7 @@ function styleInto(root, css) {
   } catch (e) { /* no constructed sheets */ }
   root.append(styleEl(css));
 }
-// A theme icon (main/theme.js) as a white canvas, or null without the theme.
+// A theme icon (runtime/js/theme.js) as a white canvas, or null without the theme.
 function themeIcon(name) {
   let ic = null;
   try {

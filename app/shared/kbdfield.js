@@ -17,7 +17,7 @@
 //                                   cur?, anc?} | {on:0} | {vp:[w,h]}
 //   k.apply(text, isPreedit, replaceStart, replaceLength)
 //   k.closed()                      the keyboard was closed on its own side
-//   k.key(name)                     a key (main/kbd.js KEYS) in a frame of
+//   k.key(name)                     a key (runtime/js/helper.js KEYS) in a frame of
 //                                   its own process
 //   k.show()                        report the focused field now (after a
 //                                   programmatic focus, which has no tap)
@@ -171,7 +171,7 @@ function myoniKbdField(send) {
       if (t.length) d.execCommand('insertText', false, t);
       pre = isPre ? t.length : 0;
     },
-    // A key (main/kbd.js KEYS names) for a frame whose process the main
+    // A key (runtime/js/helper.js KEYS names) for a frame whose process the main
     // process's key events don't reach (a cross-site iframe): untrusted
     // keydown/keypress/keyup for the page's scripts, and unless the page
     // cancels the keydown, what the key does in the field.

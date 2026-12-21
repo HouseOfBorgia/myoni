@@ -112,6 +112,9 @@ done
 # says; npm's peer install of a second Electron is left out.
 (cd "$R/app" && npm ci --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund >/dev/null)
 cp -a "$R/app/node_modules" "$A/"
+# the runtime's JS (runtime/js, electron-sailfish): npm links it into
+# node_modules; the bundle gets a copy
+rm -f "$A/node_modules/electron-sailfish" && cp -a "$R/runtime/js" "$A/node_modules/electron-sailfish"
 # The ad blocker's filter engines (one per kind of list), compiled here from
 # today's lists so the phone only loads them (app/main/privacy.js). Kept in
 # app/ too for PC tests.

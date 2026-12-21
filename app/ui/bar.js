@@ -11,7 +11,7 @@
 // through window.myoni (preload/bar.js).
 //
 // The look is Silica's (bar.css): the theme's icons, colours and wallpaper
-// come from main/theme.js ('theme'), and where this view sits on the screen
+// come from runtime/js/theme.js ('theme'), and where this view sits on the screen
 // ('place') lines its glass up with the wallpaper. In fullscreen the view
 // is only the button that turns the video's picture ('turn').
 'use strict';
@@ -57,7 +57,7 @@ const ICONS = {
   share: '<circle cx="7" cy="12" r="2.2"/><circle cx="17" cy="6.5" r="2.2"/><circle cx="17" cy="17.5" r="2.2"/><path d="M9 11l6-3.5M9 13l6 3.5"/>',
 };
 
-// Myoni's icon names: the theme's icon for each (main/theme.js sends them).
+// Myoni's icon names: the theme's icon for each (runtime/js/theme.js sends them).
 const THEME_ICON = {
   back: 'icon-m-back', forward: 'icon-m-forward', reload: 'icon-m-refresh', stop: 'icon-m-reset',
   tabs: 'icon-m-tabs', menu: 'icon-m-menu', lock: 'icon-s-outline-secure', warn: 'icon-s-warning',
@@ -127,7 +127,7 @@ function applyTheme(t) {
   // page zoom's 2.5x: big dots)
   const texSize = `calc(${(t.textureSize | 0) || 16} * var(--dev))`;
   r.setProperty('--tex', t.texture ? `url("${t.texture}") 0 0 / ${texSize} repeat` : 'none');
-  // GlassItem's lights, made from the phone's grain (main/theme.js glass())
+  // GlassItem's lights, made from the phone's grain (runtime/js/theme.js glass())
   for (const k of ['on', 'off', 'back'])
     r.setProperty(`--gi-${k}`, t.glass && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(t.glass[k] || '') ? `url("${t.glass[k]}")` : 'none');
   lightScheme = !!t.light;

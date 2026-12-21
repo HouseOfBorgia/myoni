@@ -17,8 +17,10 @@
 //   perms.js      what pages may use (asked in the bar)
 //   downloads.js  downloads, Sailfish Transfers, resuming
 //   tabs.js       tabs and session restore
-//   kbd.js        the Sailfish keyboard, and the sfoshelper process
-//   lipstick.js   the cover, cover buttons, links for other apps
+//   lipstick.js   what the cover shows, its play/pause button, which links
+//                 go to other apps
+// and from the runtime (electron-sailfish, runtime/js): Helper (sfoshelper,
+// the Sailfish keyboard), Theme (the ambience), Cover (lipstick).
 //   geo.js        location for pages (Qt Positioning via sfoshelper)
 //   notify.js     web notifications in lipstick
 //   files.js      the file picker for uploads; consent.js cookie pop-ups
@@ -39,12 +41,13 @@ const FP_SECRET = crypto.randomBytes(16);   // the noise seeds' secret, new each
 for (const p of dropLauncherLock())
   log(`App Grid launcher's lock let go: ${p}`);
 const { TabManager } = require('./tabs');
-const { Kbd } = require('./kbd');
+const { Helper, Theme, setLog } = require('electron-sailfish');   // the runtime's JS (runtime/js)
+setLog(log);   // the runtime's lines in Myoni's log
 const { Store } = require('./store');
 const { Privacy } = require('./privacy');
 const { Perms } = require('./perms');
 const { Downloads } = require('./downloads');
-const { Theme } = require('./theme');
+
 const { Consent } = require('./consent');
 const { Files } = require('./files');
 const { Choices } = require('./choices');
@@ -108,6 +111,20 @@ function writeLift() {
 }
 writeLift();
 const theme = new Theme(cfg.zoom);
+// The theme's icons Myoni's UI uses (icon-m-*, icon-s-*), sent to the bar at once.
+const UI_ICONS = [
+  'icon-m-back', 'icon-m-forward', 'icon-m-refresh', 'icon-m-reset', 'icon-m-tabs', 'icon-m-browser-permissions',
+  'icon-m-menu', 'icon-m-favorite', 'icon-m-favorite-selected', 'icon-m-search-on-page',
+  'icon-m-link', 'icon-m-history', 'icon-m-downloads', 'icon-m-computer', 'icon-m-phone',
+  'icon-m-tab-new', 'icon-m-incognito-new', 'icon-m-tab-close', 'icon-m-setting',
+  'icon-m-dismiss', 'icon-m-close', 'icon-m-add', 'icon-m-up', 'icon-m-down',
+  'icon-m-clear', 'icon-m-input-clear', 'icon-m-delete', 'icon-m-incognito',
+  'icon-m-incognito-selected', 'icon-m-browser-location', 'icon-m-browser-camera',
+  'icon-m-browser-microphone', 'icon-m-browser-notifications', 'icon-m-browser-permissions',
+  'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate', 'icon-m-pin',
+  'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app',
+  'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
+];
 seedDefaultZoom(app.getPath('userData'), cfg.zoom);
 
 // Every site's starting zoom. Chromium keeps zoom per site, so a new site
@@ -239,8 +256,8 @@ Menu.setApplicationMenu(null);
 let win = null;
 let bar = null;      // the bar's WebContentsView
 let tabs = null;
-const kbd = new Kbd();
-kbd.predict = () => !!store.settings.kbdPredict;   // read at each field's focus
+// sfoshelper and the keyboard bridge; word prediction read at each field's focus
+const kbd = new Helper({ kbd: cfg.kbd, predict: () => !!store.settings.kbdPredict });
 const tabOf = (wc) => (tabs ? tabs.byWebContents(wc) : null);
 const translations = new Translations(path.join(app.getPath('userData'), 'translations'));
 // the performance log (Settings, Performance; main/perf.js): page processes
@@ -705,7 +722,7 @@ function placeBar(H, top, left = 0) {
 }
 
 function themeForUi() {
-  const t = Object.assign(theme.forUi(), { barH: barCss() });
+  const t = Object.assign(theme.forUi(UI_ICONS), { barH: barCss() });
   // lipstick keeps an xdg window (Myoni's) below the notch and off the
   // rounded corners (XdgWindowWrapper.qml: 2186 of 2272 px): nothing of
   // Myoni's is under the notch then, so its headers need no room for it

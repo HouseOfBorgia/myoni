@@ -44,7 +44,7 @@ const DEFAULTS = {
   swipeNav: true,         // swipe from the middle of the page: back / forward
   floatBar: true,         // the bar floats over the page and folds while scrolling down (index.js)
   barBlur: false,         // ... with the page under it blurred (ui/bar.css; costs a blur each frame)
-  kbdPredict: true,       // the keyboard's word prediction in text fields (main/kbd.js; never in passwords)
+  kbdPredict: true,       // the keyboard's word prediction in text fields (runtime/js/helper.js; never in passwords)
   turnButton: true,       // fullscreen video: the button that turns the picture sideways (index.js)
   oledFix: true,          // black lifted to 10/255: this panel lights fully black pixels slowly (eglshim, index.js)
   translateTo: '',        // translations into: a language code; '' the system's (main/translate.js, index.js trTarget)

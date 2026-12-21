@@ -216,12 +216,12 @@ doesn't expose it, so it would need our own Electron build later.
       | Electron | Chromium | stable | end of life | Myoni |
       |---|---|---|---|---|
       | 45 | 156 | 2026-10-20 | 2027-04-27 | now |
-      | 46 | 160 | 2027-01-05 | 2027-06-22 | port Jan-Feb 2027 (after its first patches), release by March |
-      | 47 | 164 | 2027-03-02 | 2027-08-17 | port by June 2027 |
+      | 46 | 160 | 2027-01-05 | 2027-06-22 | port at its release, ~2027-01-05/06 |
+      | 47 | 164 | 2027-03-02 | 2027-08-17 | port at its release, ~2027-03-02 |
 
-      Rhythm that follows: one major port every 8 weeks or so, each done before the one
-      it replaces reaches end of life; staying one major behind the newest is fine (three
-      are supported), two behind gives under 2 months of fixes.
+      Rhythm (operator 2026-12-20): each major ported near Electron's own stable date,
+      every 8 weeks or so (46 about 5-6 January, 47 on 2 March, and so on), not kept one
+      behind.
   - Progress (2026-12-14):
     - fuses (tools/fuses.py, set by build.sh on the bundle's binary): off: run as Node,
       NODE_OPTIONS, --inspect arguments, extra file:// rights; kept: cookie encryption
@@ -663,6 +663,215 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   Phone run (operator): log on; yle.fi, reddit.com, hs.fi each loaded, scrolled ~20 s
   with flings; again with the ad blocker off; again with videos after a tap; one trace
   on Reddit while scrolling. Then perfsum, and the trace for steps 13/14.
+  PHONE RESULTS 2026-12-20 (0.4.0-0.202612201338; log + trace in
+  scratch/perf-1220; perfsum now leaves out time in the background, counts drags,
+  flings and held videos):
+  - Ad blocker: its hooks take 2-5 ms/s of the browser main thread while a page loads
+    (calls at most 3.8-5.5 ms), ~0 while scrolling; on vs off: same CPU and frames
+    (Reddit 255/228% of a core, 55/58 fps by rAF). Blocks 3-10 requests a page. Step 10:
+    nothing to win now.
+  - Videos after a tap: 30 held; yle.fi's media thread 40% of a core -> 0, hs.fi 16% ->
+    3%. CPU (battery, heat) yes; smoothness not measurably (sessions differ).
+  - Clocks: cpufreq readable in sailjail (governor not): cpus 0-3 A55 up to 2000 MHz,
+    capacity 288; 4-7 A78 up to 2400, capacity 1024. Scrolling: both clusters ~1.6-2.0
+    GHz, load spread evenly over little and big cores. Step 9 (devel-su) not needed.
+  - Background tabs: 0.1% of a core (lazy loading, Chromium's throttling). Step 12 has
+    no CPU to win (memory not measured yet).
+  - Trace (Reddit, 21 s; Perfetto protobuf, not JSON: perf.js now names it .pftrace.gz;
+    read with a small decoder, scratchpad): swaps in motion 82% within a 90 Hz vsync,
+    14% 13-17 ms, 3% one missed, 2 longer. GPU thread busy 35%: eglSwapBuffers 2.7 ms
+    mean (p90 5.2), 2.5 render passes a swap (viz 3.5 DrawRenderPass a frame),
+    FinishPaintRenderPass 1.2 ms median. Reddit's main thread busy 43%: its custom
+    elements (837 ms task adding posts), IntersectionObservers 0.6 s, a touch hit test
+    forcing a 127 ms layout (non-blocking: Myoni's page-wide touch listeners are all
+    passive). The page's own [drag]/[fling] late-frame numbers come from rAF on that
+    main thread: worse than what reaches the screen.
+  - Next to try (each a switch, A/B on the phone): the drawing threads (GPU, viz, page
+    compositor) on the big cores (sched_setaffinity, own threads); the log to say which
+    cluster each busy thread ran on (/proc stat field 39) and memory per process. (The
+    bar blur: not a cause, measured 2026-12-15, late frames 2.2% off / 2.8% on; PC
+    trace: 1.00 vs 1.01 render passes a frame. Reddit's extra passes are its own.)
+- **Performance, step 14 A/B: big cores** (2026-12-20; tried on the phone, no win, REMOVED):
+  Settings, Performance, "Big cores": As the system decides (off, default) / For drawing
+  (the GPU thread and viz compositor: the browser process's, or a GPU process's own main
+  thread and viz; the shown page's compositor) / For drawing and pages (also the browser
+  main thread and the shown page's main thread). main/cores.js every 2 s and at a tab
+  switch: new threads onto the big cluster (perf.js bigCpus: the highest cpu_capacity
+  cluster; MYONI_BIG_CPUS for tests), threads that left the set (the last page's) back on
+  every core, off: all back. sched_setaffinity through sfoshelper's new op "affinity"
+  ([cores] on stderr), taskset on a PC. The performance log: busy threads now "gpu 49 w6
+  b70" (w: % of the window runnable but waiting for a core, schedstat; b: % of 100 ms
+  looks on a big core), and every 10 s of work "[perf] mem" (resident MB per part);
+  perfsum splits by the setting and shows wait, big share, memory. PC: bc.mjs 10/10
+  (log fields, draw/all/off affinity, tab switch release), perf.mjs, m1test 90/90.
+  Phone run: Reddit and yle.fi scrolled ~20 s each with Big cores off, For drawing, For
+  drawing and pages.
+  PHONE RESULTS 2026-12-20 (0.4.0-0.202612201807; log in scratch/perf-1220b): the
+  pinning works (sfoshelper "[cores] N threads set (4 cores)", the threads then 95-100% of
+  looks on a big core) but wins nothing. Operator: Reddit the same in all three; yle.fi
+  with drawing and pages "a teeny tiny bit smoother"; a few Reddit videos may have
+  flickered as they started with drawing and pages ("could be anything").
+  - Wait: every busy thread runnable but without a core 1-7% of the time, in all three.
+    The drawing threads were not short of CPU.
+  - Off already: the kernel ran yle.fi's main thread 99% and the GPU thread 94% on big
+    cores; on Reddit 55% / 65%.
+  - Frames (rAF, late >17 ms a second / fps / fling late frames): yle.fi off 10.0 / 71 /
+    11%, drawing 4.9 / 70 / 11%, drawing and pages 11.0 / 65 / 15%. Reddit 5.0 / 77 /
+    22%, 8.5 / 70 / 20%, 9.8 / 70 / 21%, but Reddit's later sessions played more video
+    (media thread 4% of a core off, 18-23% after). No winner: noise and content.
+  - So the late frames are not CPU scheduling: GPU work (eglSwapBuffers 2.7 ms, 2.5
+    render passes a swap in the trace), the sites' own main-thread work, or the
+    compositor. Points to steps 13/14 (raster, tiles, MSAA, commits).
+  - Memory (resident, shared pages counted in each process, so the total is high):
+    over the session total 1.8 -> 2.6 GB, pages 0.5 -> 0.9 GB, browser (with the
+    in-process GPU's buffers) 0.76 -> 1.08 GB, with long Reddit/yle.fi scrolls. Step 12
+    (tab sleeping) now has something to win; check it falls when tabs close.
+  Removed (operator: "the big cores made no diff. gone."): main/cores.js, the setting,
+  sfoshelper's affinity op. Kept: the log's w (wait for a core), b (share on big cores)
+  and [perf] mem, perfsum's columns for them.
+  Not tested by this: the clock. Pinning chose the cores, not their speed: while
+  scrolling the big cores averaged 1.3-1.9 GHz of 2.4. A Sailfish porter (forum thread
+  "Jolla Phone 2026 scrolling smoothness", 2026-12-20): micro-stutters on most ports,
+  nobody knows why; the GPU stays near idle ("it's just not doing much to require higher
+  clock and no increasing clock does not help. Locking cpu to max freq does help.");
+  120 Hz devices (pipa, miami) as smooth as Android.
+  Next A/B, by hand, no build: devel-su, each policy's scaling_min_freq set to its
+  cpuinfo_max_freq (reboot restores), scroll with the log on (its clocks line shows the
+  floor held), compare. If it wins: a boost while touching needs root (uclamp is refused
+  from sailjail), so a small root service, later.
+  PHONE RESULT 2026-12-20 (log scratch/perf-1220c; Big cores still "for drawing and pages"
+  on that build, as in its baseline): operator "not a huge diff, if any". The floor held
+  (82 windows at p0 2000/2000, p4 2400/2400). Reddit 132 s: 71.8 fps, late >17 ms 8.9 a
+  second, >33 ms 1.3, flings late 18% (normal clocks: 70.1, 9.8, 1.2, 21%). yle.fi 18 s:
+  58.6 fps, 11.0, 1.9, flings 16% (normal: 64.7, 11.0, 1.4, 15%). Wait for a core 0-6%.
+  So on this phone neither which cores nor how fast changes Myoni's frames: not the CPU.
+  Left: how frames reach the screen (the trace's 13-17 ms swap intervals at 90 Hz),
+  the GPU work (step 14), the sites' own scripts.
+- **Performance, step 14: Chromium's drawing switches** (2026-12-20; tried on the phone,
+  no winner, REMOVED: the setting, DRAW_TESTS, perfsum's split; kept: the gpu status line): Settings, Performance, "Drawing test" (store drawTest, read at start;
+  index.js DRAW_TESTS): Chromium's own (default) / No multisampling
+  (--gpu-rasterization-msaa-sample-count=0: GPU raster without MSAA; myoni.sh arm m0,
+  never run on the phone) / Raster on the CPU (--disable-gpu-rasterization: tiles drawn
+  by raster workers and uploaded; arm cr, 2026-12-09 before swap-ahead: "hard to tell,
+  maybe slightly smoother but content loads late") / Low-end mode
+  (--enable-low-end-device-mode: Chromium's low-memory phone mode, smaller tile and
+  image budgets; also touches memory, step 12). One at a time; the row says "Close and
+  reopen Myoni to use it" until a restart. At ready: "drawing test: <name> (<switch>);
+  raster <status>, compositing <status>" (app.getGPUFeatureStatus: the phone should say
+  raster enabled with Chromium's own, so this also confirms GPU raster is on); perfsum
+  splits by it (from each run's line; --all across restarts). Setting changes now log
+  values with digits too ("to msaa0"). Left out: raster thread count and tile size
+  (only CPU raster uses them: the phone's raster workers had no measurable work; with
+  GPU raster Chromium sizes tiles from the viewport, not --default-tile-*); try them if
+  CPU raster wins. PC: dt.mjs 20/20 (each choice survives a restart, the log line, MSAA
+  and low-end switches in every page process, CPU raster's on the GPU side only, unknown
+  value refused, pages draw), the Settings row and its note, perf.mjs 17/17, m1test
+  90/90. (The PC has no GPU: raster/compositing "disabled_software" in every run.)
+  Phone run: each choice, Myoni closed and reopened, Reddit and yle.fi ~20 s with
+  flings, the log on.
+  PHONE RESULTS 2026-12-20 (0.4.0-0.202612202037, scratch/perf-1220d): operator
+  "1 bad on reddit 2 same as before 3 worse 4 worse". perfsum (late >17 ms a second,
+  >33 ms a second, fling frames late), Reddit / yle.fi:
+  Chromium's own 9.3, 1.9, 25% / 9.9, 1.0, 24%; no MSAA 6.9, 1.2, 19% / 18.5, 1.7, 13%;
+  CPU raster 10.5, 2.3, 20% / 15.2, 1.5, 13% (GPU thread 51% of a core vs 24-33%:
+  uploads); low-end 2.7, 1.3, 21% (34 s, 5 flings) / 9.5, 2.7, 20%, browser memory
+  -230 MB. rAF numbers can't see what low-end trades (smaller tile budget: blank or
+  soft patches in flings), so "worse" stands. No winner: Chromium's own stays.
+  The ready-time status ("raster disabled_software" on the phone too) was wrong:
+  Electron's getGPUFeatureStatus says disabled_software until the GPU thread's first
+  gpu-info-update (PC: at ready disabled_software, after the event enabled, also with
+  --in-process-gpu). The phone trace had DoRasterCHROMIUM and SkiaRenderer: GPU raster
+  and GPU compositing. Now a separate "gpu status: raster <s>, compositing <s>" line
+  after that event (10 s fallback); dt.mjs 20/20, the CPU choice logs raster
+  disabled_software, the others enabled. perfsum: a new run resets "window in the
+  background" (closing Myoni logs it; restarts were all left out before).
+- **Performance, step 13: the browser's ui commits in flings** (2026-12-20, from the
+  phone's Reddit trace of 17:24, 21 s; scratchpad fling2.py/clock.py/late.py/gpuwhat.py):
+  NOTHING TO CHANGE. 291 ui commits (14/s), ~0.2 s of browser main in all; flings are the
+  smoothest motion: swap intervals >13 ms 12.8% / >17 ms 0.3% in flings vs 21% / 5.4% in
+  the rest. Fling steps follow the browser's BeginFrames (9-13 ms 87%). viz's clock
+  (DelayBasedBeginFrameSource) 95% within 9-13 ms; swaps 77%: the late frames come after
+  the tick. Viz draw -> GPU swap, median per frame: on time 4.7 ms (p90 6.7), late
+  (13-17 ms) 6.8 (p90 10.8), >17 ms 8.2 (p90 14.9). In late frames, on the one GPU thread
+  (in-process GPU: page raster, video and the screen's frame share it): render passes
+  2.84 vs 1.77 ms, the frame 2.58 vs 2.11, page tile raster tasks run before the swap
+  1.46 vs 0.53. So: heavier composition plus raster queued ahead of the frame. Chromium
+  orders raster against display work inside its GPU scheduler; no switch for it in
+  Electron 45 (Android's separate display-compositor thread, DrDc, isn't on Linux).
+  The swap call blocks 2.5 ms median in on-time frames (lipstick's frame callback),
+  0.7 in late ones.
+- **Performance, step 12: background tabs hidden, then asleep** (coded 2026-12-20, PC-tested,
+  not on the phone). Hidden: ALREADY (PC: a tab taken off the window is visibility hidden,
+  rAF 0/s, a 100 ms timer 1/s; phone 0.1% of a core). Asleep: Settings, Performance, "Sleep
+  background tabs": Never (default) / after 5 / 30 minutes / 2 hours (store sleepTabs).
+  index.js sleepTick every minute: a tab out of sight that long (Tab.hiddenAt) has its
+  page closed and a new empty one put in (Tab.sleep: navigationHistory.getAllEntries +
+  getActiveIndex kept, makeView(), the old webContents closed; an empty page starts no
+  renderer, PC); shown again, Tab.wake: navigationHistory.restore (entries carry each
+  page's state: scroll position and form fields come back once Chromium has synced them,
+  a few seconds after a change; PC: scrollY 1500 and a typed field back, history and
+  Back kept). Never asleep (maySleep): the shown tab, pinned, playing (media-started-
+  playing, WebAudio too) or audible, typed in (preload page:typed, the first trusted
+  input event a document, any frame; reset on navigation), loading, crashed, lazy
+  (never loaded), a PDF or translated page, a dialog or permission question waiting,
+  notifications out (notify.hasWc), a position watch (geo.hasWc), a tab that opened one
+  still open (sign-in popups post back). Muted videos sleep: Chromium pauses them out of
+  sight anyway. Log: "tab N asleep after S s out of sight (its page's process had M MB,
+  maybe shared)"; the tab list's info has asleep. MYONI_SLEEP_AFTER_S (setting on):
+  seconds instead of minutes, for tests. PC: sleep.mjs 17/17, m1test 90/90, hostile,
+  perf.mjs 17/17. Phone A/B (memory): ~8 tabs of busy sites, Never vs 5 minutes, the
+  performance log's mem lines; and waking feels right (scroll position, Back).
+- **Performance, step 15: connect early; DNS and HTTP cache** (coded 2026-12-20, PC-tested,
+  not on the phone). Settings, Performance, "Connect early" (store earlyConnect, off by
+  default): a finger on a suggestion (Go to, History, Bookmark, Search) or a speed dial tile
+  (pointerdown, 100-300 ms before the tap ends) sends bar 'do' preconnect; the first key
+  typed in the field, the search engine (most typing ends in a search). index.js
+  preconnect(): http(s) origins only, once per origin in 10 s, session.preconnect one
+  socket, a private tab's in the private session; "[perf] connect early <origin>" with the
+  log on. Measuring: [nav] lines now have dns= and setup= (the page's own lookup and
+  connection with TLS; 0 = reused), perfsum sums new loads (type navigate) by the
+  setting: ttfb, dns and setup medians, loads with no lookup or connection of their own;
+  "[perf] http cache N MB on disk" once with the log on (Chromium's own disk cache, its
+  own size limit). DNS: measure first (dns= on the phone) before touching the resolver
+  (the system's through connman unless encrypted DNS is on). PC: ec.mjs 9/9 (a counting
+  server: the first key and a finger each open one connection, the page comes over the
+  early one; off: none), m1test 90/90, perf.mjs, hostile, sleep.mjs.
+  Phone A/B: the log on; with Connect early off, then on, open ~10 sites from
+  suggestions and the speed dial (sites not opened in the last minutes); perfsum's
+  page loads.
+- **Performance, step 11, the rest** (2026-12-20). (a) Site exceptions: CODED, PC-tested,
+  not on the phone: with "Videos start: After a tap", the page menu has a "Videos start
+  here" switch (icon play) for the shown site in a normal tab; it stores the site
+  permission autoplay (allowed), shown in Settings, Site permissions as "Videos start on
+  their own" with Forget. privacy.js autoplayHere: the top page's origin decides for the
+  page and its frames (an embedded player of another site starts too); private tabs read
+  no stored answers (held); from the next load (toast). PC: vx.mjs 12/12. (b) Media in
+  background tabs: NOTHING TO DO: Chromium pauses silent video when its tab leaves the
+  screen (sleep.mjs: media paused 3 s after), sound goes on (music, as wanted). (c)
+  h264ify: NOT NEEDED: every video stream in every phone log is H.264 (avc1, 957 [media]
+  codec lines; audio mp4a), none VP9 or AV1: with the Android identity sites already
+  serve H.264. m1test 90/90, perf.mjs 17/17, hostile.
+- **Performance, step 16 (mobile mode instead of page zoom)**: PROBED 2026-12-20 on the PC,
+  NO-GO. (a) DevTools mobile emulation (Emulation.setDeviceMetricsOverride: width/height in
+  CSS px, deviceScaleFactor 2.5, mobile true, scale 2.5; Myoni's identity code already holds
+  the debugger) gives Android's viewport: desktop-only pages lay out at 980 and fit (scale
+  0.42), overlay scrollbars, sharp at full resolution (text crops equal to page zoom), input
+  mapped right. BUT every cross-site frame (site isolation: embeds, captchas, payment forms)
+  lays out at 1/2.5 of its box and draws 2.5x too big, with a desktop scrollbar, and gets no
+  clicks (frame of 300 CSS px: innerWidth 120; screen.width not emulated); same at emulation
+  scale 1: a Chromium bug, no switch around it. Text autosizing did not kick in either (13 px
+  desktop text stays 13 px at 0.42). Electron's enableDeviceEmulation sets the scale but no
+  mobile viewport (desktop pages still 900 wide). (b) Chromium's viewport switches with page
+  zoom (--enable-viewport, blink-settings viewportStyle=1, viewportMetaEnabled,
+  shrinksViewportContentToFit): no effect (blink-settings do reach pages: hideScrollbars
+  works). (c) A real device scale (--force-device-scale-factor=2.5) is the only clean route
+  and is what broke touch in the CEF probe (2026-12-08: Chromium sets the input region in
+  DIPs, lipstick drops presses outside px/3; lipstick has no fractional scale): needs a
+  Wayland shim for the input region and touch coordinates, plus a mobile viewport that (b)
+  shows the switches don't give: not now. Left as a later idea: --enable-prefer-
+  compositing-to-lcd-text (composited inner scrollers; only matters if the phone's fonts use
+  subpixel text, else Chromium already prefers compositing). Probes: scratchpad emu.*,
+  emu2.* (not in the repo).
 - **Release flow**: written 2026-12-20, not run on GitHub yet. Merging electron-watch.yml's
   pull request (github-actions[bot], branch electron-*, this repository, into main, only
   tools/deps.json and app/package*.json changed) releases it: electron-release.yml tags
@@ -1007,6 +1216,24 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   typing, passwords, the PDF viewer ("everything seems to hold up and work").
 
 ## Backlog (keep an eye on)
+
+- **A Sailfish Electron runtime, apart from the browser** (operator 2026-12-20, after a
+  chat about it): Electron and our platform parts as a runtime any arm64 Electron app can
+  use (an app.asar and a .desktop file), Myoni one app on it. After 0.4.0, in this order:
+  (1) the repo split: runtime/ (Electron, fuses, eglshim, libgtkhide, libatk, camera.c,
+  cover library, sfoshelper, the launcher) and app/ (the browser), the launcher passing
+  the app's id, D-Bus name, cover folder name, window marker and log folder (now fixed
+  to Myoni: libmyonicover's myoni-cover-<pid>, WINID / myoni-browser, sfoshelper's MPRIS
+  identity and org.myoni.browser, myoni-app.sh's log paths); the JS glue from app/main
+  (theme, notifications, lipstick and cover, Transfers, keyboard) as a module, maybe on
+  npm (electron-sailfish). (2) a second app on it (Electron's hello world, then a real
+  asar) to find what still assumes Myoni. (3) only then two RPMs: sailfish-electron<major>
+  (the major in the name, so two can be installed side by side and each app depends on
+  the one it was tested with) and a small harbour-myoni needing it; for Chum, OpenRepos
+  and Harpoon (no Jolla Store anyway). Already apart: build.sh's myoni-update.tar.gz is
+  everything but Electron's own files (10 MB of 135). Fuses are the runtime's, for every
+  app (fine as policy). Each app keeps its own sailjail profile. Runtime majors at
+  Electron's own dates (above: 46 about 2027-01-05, 47 2027-03-02).
 
 - **Translate in the text selection toolbar** (operator 2026-12-16): a Translate button for
   the selected words, as the page menu's. Needs the selection's language, which a page's

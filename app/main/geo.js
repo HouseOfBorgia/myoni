@@ -113,6 +113,14 @@ class Geo {
     this.update();
   }
 
+  // A page watching the position (tab sleeping leaves it awake)
+  hasWc(wc) {
+    for (const w of this.watches.values())
+      if (w.wc === wc)
+        return true;
+    return false;
+  }
+
   // The tab navigated or closed: its watches end.
   dropWc(wc) {
     for (const [k, w] of this.watches)

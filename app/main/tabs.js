@@ -52,6 +52,17 @@ class Tab {
     this.thumb = null;
     this.status = 0;
     this.scrolls = new Map();  // history entry ("index url") -> scroll offset, for Back
+    this.restore = null;   // asleep: the history to restore when shown (sleep())
+    this.typed = false;    // the user typed in this page (preload page:typed)
+    this.playing = false;  // a media element is playing
+    this.hiddenAt = 0;     // when it last left the screen
+    this.makeView();
+  }
+
+  // The tab's view and its page (webContents), set up as Myoni's tabs are.
+  // A new one when the tab wakes from sleep.
+  makeView() {
+    const priv = this.priv, mgr = this.mgr;
     this.view = new WebContentsView({
       webPreferences: {
         session: priv ? mgr.privateSession() : session.defaultSession,
@@ -156,6 +167,8 @@ class Tab {
     wc.on('did-navigate', () => {
       this.lastInput = 0;
       this.autoDownloads = 0;
+      this.typed = false;
+      this.playing = false;
       this.reloadWhenShown = false;   // a new page has the settings of now
     });
     wc.on('did-start-navigation', (e) => {
@@ -235,10 +248,12 @@ class Tab {
     wc.on('leave-html-full-screen', () => this.mgr.emit('fullscreen', this, false));
     wc.on('media-started-playing', () => {
       log(`media started playing tab=${this.id}`);
+      this.playing = true;
       this.mgr.emit('media', this, true);
     });
     wc.on('media-paused', () => {
       log(`media paused tab=${this.id}`);
+      this.playing = false;
       this.mgr.emit('media', this, false);
     });
     wc.on('console-message', (e) => {
@@ -299,6 +314,40 @@ class Tab {
       this.wc.close();
   }
 
+  // Tab sleeping (main/index.js decides which, Settings, Performance): the
+  // page closes, its renderer's memory goes; the tab keeps its history
+  // (entries with each page's state: scroll position, form fields) and gets
+  // a new, empty page, which starts no renderer until it loads. Shown again,
+  // wake() restores the history, as Chrome brings back a discarded tab.
+  sleep() {
+    const old = this.view;
+    let entries, index;
+    try {
+      entries = old.webContents.navigationHistory.getAllEntries();
+      index = old.webContents.navigationHistory.getActiveIndex();
+    } catch (e) {
+      return false;
+    }
+    if (!entries.length || index < 0 || index >= entries.length)
+      return false;
+    this.restore = { entries, index };
+    this.makeView();
+    old.webContents.close();
+    return true;
+  }
+
+  wake() {
+    const r = this.restore;
+    this.restore = null;
+    if (!r)
+      return;
+    this.lastNav = { fn: () => this.load(r.entries[r.index].url), at: Date.now() };
+    Promise.resolve(this.wc.navigationHistory.restore(r)).catch((e) => {
+      log(`tab ${this.id}: history not restored (${e.message}), loading its address`);
+      this.load(r.entries[r.index].url);
+    });
+  }
+
   info() {
     return {
       id: this.id,
@@ -306,6 +355,7 @@ class Tab {
       title: this.title,
       priv: this.priv,
       pinned: this.pinned,
+      asleep: !!this.restore,
       thumb: this.thumb,
       active: this.mgr.active === this,
     };
@@ -369,6 +419,8 @@ class TabManager extends EventEmitter {
       at = this.tabs.length;
     this.tabs.splice(t.pinned ? Math.min(at, pins) : Math.max(at, pins), 0, t);
     log(`tab ${t.id} opened${priv ? ' (private)' : ''}${background ? ' in the background' : ''}`);
+    if (background && this.active)
+      t.hiddenAt = Date.now();
     if (lazy && url)
       t.pending = url;
     else
@@ -389,7 +441,12 @@ class TabManager extends EventEmitter {
       if (t.wc.isDestroyed())
         return;
       this.active = t;
-      if (t.pending) {
+      if (old && old !== t)
+        old.hiddenAt = Date.now();
+      if (t.restore) {
+        t.wake();
+        t.pending = null;
+      } else if (t.pending) {
         t.load(t.pending);
         t.pending = null;
       }

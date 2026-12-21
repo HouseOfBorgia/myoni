@@ -154,6 +154,19 @@ try {
 //     session, from main): one site's fingerprint doesn't match another's
 //     or the next session's, and reading twice gives the same answer (bot
 //     checks notice answers that change). As Brave's "farbling".
+// Tab sleeping (main/index.js): a page the user typed in isn't put to sleep
+// (its text might not come back). Told once a document, from any frame; a
+// key the page sends itself (untrusted) doesn't count.
+{
+  let told = false;
+  addEventListener('input', (e) => {
+    if (told || !e.isTrusted)
+      return;
+    told = true;
+    ipcRenderer.send('page:typed');
+  }, true);
+}
+
 try {
   const fp = ipcRenderer.sendSync('page:fp');
   if (fp && (fp.android || fp.noise)) {
@@ -3115,7 +3128,10 @@ if (isTop) {
       let bytes = 0;
       for (const r of res)
         bytes += r.transferSize || 0;
+      // dns, setup: the page's own DNS lookup and connection (TCP, TLS); 0
+      // when it reused one (connected early, or kept from before)
       ipcRenderer.send('page:raf', `[nav] ${location.host} ${n.type} ttfb=${Math.round(n.responseStart)} ` +
+        `dns=${Math.round(n.domainLookupEnd - n.domainLookupStart)} setup=${Math.round(n.connectEnd - n.connectStart)} ` +
         `dcl=${Math.round(n.domContentLoadedEventEnd)} load=${Math.round(n.loadEventEnd)} lcp=${Math.round(lcp)} ` +
         `requests=${res.length}${res.length >= 250 ? '+' : ''} kb=${Math.round(bytes / 1024)} longtasks=${longs}`);
     }, 3000);

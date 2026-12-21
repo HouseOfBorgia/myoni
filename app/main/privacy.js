@@ -212,6 +212,25 @@ class Privacy {
 
   // ---- per session
 
+  // "Videos start: After a tap" has site exceptions: the page menu's
+  // "Videos start here" (a site permission, autoplay allowed), for the top
+  // page's site and its frames; normal tabs only (a private tab reads no
+  // stored answers).
+  autoplayHere(e, url) {
+    const t = this.tabOf ? this.tabOf(e.sender) : null;
+    if (!t || t.priv)
+      return false;
+    let top = url;
+    try {
+      if (e.senderFrame && e.senderFrame.parent && e.senderFrame.top)
+        top = e.senderFrame.top.url;
+      const o = new URL(top);
+      return /^https?:$/.test(o.protocol) && this.store.perm(o.origin, 'autoplay') === true;
+    } catch (err) {
+      return false;
+    }
+  }
+
   attach(s, { priv } = {}) {
     if (this.sessions.has(s))
       return;
@@ -225,7 +244,7 @@ class Privacy {
         // (each frame's one synchronous call at its start: the scriptlets, and
         // whether videos wait for a tap, Settings, Performance: preload/page.js)
         ipcMain.on('page:scriptlets', this.timed('scriptlets', (e, url) => {
-          e.returnValue = { scripts: this.scriptlets(url), autoplay: this.store.settings.autoplay === 'tap' ? 'tap' : 'auto' };
+          e.returnValue = { scripts: this.scriptlets(url), autoplay: this.store.settings.autoplay === 'tap' && !this.autoplayHere(e, url) ? 'tap' : 'auto' };
         }));
         ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', () =>
           this.on() ? this.blocker.config.enableMutationObserver : false);

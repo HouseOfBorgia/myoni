@@ -59,6 +59,8 @@ const DEFAULTS = {
   // Performance (0.4.0 steps 8-16: each change off until a phone A/B wins)
   perfLog: false,         // the performance log: [perf] lines, pages' frame timing (main/perf.js)
   autoplay: 'auto',       // videos start: 'auto' (as the page wants) or 'tap' (after a tap; preload/page.js)
+  earlyConnect: false,    // a connection to the site under a finger on a suggestion or dial tile (index.js preconnect)
+  sleepTabs: 'off',       // background tabs' pages closed after this many minutes: 'off', '5', '30', '120' (index.js)
 };
 
 const HISTORY_MAX = 20000;

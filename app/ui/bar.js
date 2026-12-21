@@ -624,12 +624,13 @@ function suggest() {
   if (!q || !typed)
     return;   // the speed dial instead
   const items = [];
+  // pre: where a finger on it connects early (main/index.js preconnect)
   if (looksLikeAddress(q))
-    items.push({ kind: 'Go to', icon: 'globe', text: q, go: () => api.send('nav', { a: 'go', url: q }) });
+    items.push({ kind: 'Go to', icon: 'globe', text: q, go: () => api.send('nav', { a: 'go', url: q }), pre: { go: q } });
   for (const r of stored.slice(0, 5))
     items.push({ kind: r.bookmark ? 'Bookmark' : 'History', icon: r.bookmark ? 'books' : 'clock', text: r.title || r.url, sub: r.url,
-                 go: () => api.send('do', { a: 'open', url: r.url }) });
-  items.push({ kind: 'Search', icon: 'search', text: q, go: () => api.send('nav', { a: 'go', url: q, search: true }) });
+                 go: () => api.send('do', { a: 'open', url: r.url }), pre: { url: r.url } });
+  items.push({ kind: 'Search', icon: 'search', text: q, go: () => api.send('nav', { a: 'go', url: q, search: true }), pre: { search: true } });
   const lq = q.toLowerCase();
   for (const t of tabList) {
     if (t.active || items.length >= 7)
@@ -657,6 +658,8 @@ function suggest() {
       txt.append(u);
     }
     li.append(txt);
+    if (it.pre)
+      li.addEventListener('pointerdown', () => connectEarly(it.pre));
     li.addEventListener('click', () => { it.go(); setMode('bar'); });
     ul.append(li);
   }
@@ -667,6 +670,10 @@ function suggest() {
 // (Sailfish Browser's favourites grid): pinned ones, bookmarks, the most
 // visited. A tap opens one in this tab; press and hold for its menu.
 let typed = false;      // typed in the field since the editor opened
+// Connect early (Settings, Performance): the main process ignores it when off
+function connectEarly(pre) {
+  api.send('do', { a: 'preconnect', ...pre });
+}
 let dialList = [];
 function loadDial() {
   dialList = [];
@@ -730,6 +737,7 @@ function dialTile(d, i) {
     setMode('bar');
   });
   b.addEventListener('contextmenu', (e) => e.preventDefault());
+  b.addEventListener('pointerdown', () => connectEarly({ url: d.url }));
   // touch events, as the tab view's covers (pressable): Chromium's own long
   // press cancels a held pointer at 500 ms
   {
@@ -767,7 +775,14 @@ function dialOp(op, d) {
   setTimeout(loadDial, 50);
 }
 
-$('addr').addEventListener('input', () => { typed = true; renderDial(); suggest(); fetchSuggest(); });
+$('addr').addEventListener('input', () => {
+  if (!typed && $('addr').value.trim())
+    connectEarly({ search: true });   // the first key: most typing ends in a search
+  typed = true;
+  renderDial();
+  suggest();
+  fetchSuggest();
+});
 $('addr').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -826,6 +841,10 @@ function menuGroups() {
   // a web app (App Grid): its page only
   if (st.app)
     return [page];
+  // with "Videos start: After a tap": this site's exception (main/privacy.js)
+  if (a.autoplayHere !== null && a.autoplayHere !== undefined)
+    page.push({ icon: 'play', label: 'Videos start here', sw: !!a.autoplayHere, stay: true,
+                go: () => api.send('do', { a: 'autoplayHere', on: !a.autoplayHere }) });
   page.push({ icon: 'grid', label: 'Add to App Grid', on: web && !a.priv,
               go: () => api.send('menu', { a: 'webapp' }) });
   if (!a.priv)

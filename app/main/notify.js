@@ -97,6 +97,14 @@ class Notify {
     } catch (e) { /* the page went */ }
   }
 
+  // notifications still out from a page (a tap on one shows its tab)
+  hasWc(wc) {
+    for (const n of this.live.values())
+      if (n.wc === wc)
+        return true;
+    return false;
+  }
+
   dropWc(wc) {
     for (const [id, n] of this.live)
       if (n.wc === wc)

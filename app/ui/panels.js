@@ -388,7 +388,7 @@ function fillPanel() {
       body.append(section('Site permissions'));
       if (!perms.length)
         body.append(el('div', 'empty small', 'Sites ask before using your camera, microphone, location or notifications. Your answers show up here.'));
-      const PN = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications' };
+      const PN = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications', autoplay: 'Videos start on their own' };
       for (const p of perms) {
         const r = row({ title: p.host, sub: `${PN[p.perm] || p.perm}: ${p.allow ? 'allowed' : 'blocked'}`,
           menu: () => [{ text: 'Forget (ask again)', go: () => remorseItem(r, 'Forgetting', () => {
@@ -407,6 +407,15 @@ function fillPanel() {
         { value: 'tap', text: 'After a tap' },
       ], s.autoplay, (v) => set('autoplay', v),
       'After a tap: videos stay still until you start one, muted ones too (video calls aren\'t held). For pages loaded from now on'));
+      body.append(textSwitch('Connect early', 'A finger on a suggestion or a speed dial tile starts the connection to its site before the tap ends, and the first letter typed one to the search engine',
+        s.earlyConnect, (v) => set('earlyConnect', v)));
+      body.append(comboBox('Sleep background tabs', [
+        { value: 'off', text: 'Never' },
+        { value: '5', text: 'After 5 minutes' },
+        { value: '30', text: 'After 30 minutes' },
+        { value: '120', text: 'After 2 hours' },
+      ], s.sleepTabs, (v) => set('sleepTabs', v),
+      'A tab out of sight that long closes its page to free memory, and opens it again where you were. Not pinned tabs, tabs playing sound or video, or pages you typed in'));
       const traceRow = row({ title: s.tracing ? 'Recording a trace' : 'Record a trace',
         sub: s.perfLog ? 'Chromium\'s own events for 20 seconds, saved beside the log: start it, go back to the page and use it'
           : 'With the performance log on',

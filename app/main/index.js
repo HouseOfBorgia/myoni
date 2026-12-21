@@ -817,6 +817,9 @@ function pushState() {
         theme: t.theme,
         bookmarked: !t.priv && /^https?:/i.test(t.url) && store.bookmarked(t.url),
         blocked: privacy.on() ? privacy.blockedOn(t.wc) : -1,
+        // "Videos start here" in the page menu, with "After a tap" (privacy.js autoplayHere)
+        autoplayHere: store.settings.autoplay === 'tap' && !t.priv && /^https?:/i.test(t.url)
+          ? store.perm(new URL(t.url).origin, 'autoplay') === true : null,
       },
       fullscreen: L.fullscreen,
       app: !!cfg.app,
@@ -871,7 +874,7 @@ function settingsView() {
     adblockAds: st.adblockAds, adblockTrackers: st.adblockTrackers, adblockAnnoyances: st.adblockAnnoyances,
     cookiePopups: st.cookiePopups,
     identity: st.identity, fpNoise: st.fpNoise, httpsUpgrade: st.httpsUpgrade, dns: st.dns,
-    perfLog: st.perfLog, autoplay: st.autoplay, tracing: perf.tracing,
+    perfLog: st.perfLog, autoplay: st.autoplay, sleepTabs: st.sleepTabs, earlyConnect: st.earlyConnect, tracing: perf.tracing,
     swipeNav: st.swipeNav, floatBar: st.floatBar, barBlur: st.barBlur, turnButton: st.turnButton, oledFix: st.oledFix, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
     translateTo: st.translateTo, translateAuto: langName(trTarget()),
@@ -1079,6 +1082,97 @@ function askLeave(t, redo) {
   log(`leave page? asked for ${host || 'a page'}`);
   showDialogs();
 }
+// Tab sleeping (Settings, Performance, "Sleep background tabs"; step 12):
+// a tab out of sight for the set time has its page closed, so its renderer's
+// memory goes; shown again it comes back from its history, scrolled where it
+// was (Tab.sleep / wake). Never: the shown tab, pinned tabs, tabs playing
+// sound or video, pages the user typed in (their text might not come back),
+// pages still loading, a PDF or a translated page, pages with a dialog or a
+// permission question waiting, notifications out, a position watch, or a
+// tab that opened another still open (a sign-in popup posts back to it).
+// MYONI_SLEEP_AFTER_S: with the setting on, seconds instead of its minutes
+// (tests).
+const SLEEP_CHOICES = ['off', '5', '30', '120'];
+const SLEEP_TEST_S = Number(process.env.MYONI_SLEEP_AFTER_S) || 0;
+function sleepAfterMs() {
+  const m = Number(store.settings.sleepTabs);
+  if (!(m > 0))
+    return 0;
+  return SLEEP_TEST_S ? SLEEP_TEST_S * 1000 : m * 60000;
+}
+function maySleep(t, before) {
+  if (t === tabs.active || t.pinned || t.restore || t.pending || t.loading || t.crashed || t.typed || t.playing)
+    return false;
+  if (!t.hiddenAt || t.hiddenAt > before || t.pdf || (t.tr && t.tr.state === 'on') || t.url === 'about:blank')
+    return false;
+  const wc = t.wc;
+  if (wc.isDestroyed() || wc.isCurrentlyAudible())
+    return false;
+  if (dialogs.some((q) => q.tab === t) || perms.hasPending(t) || geo.hasWc(wc) || notify.hasWc(wc))
+    return false;
+  return !tabs.tabs.some((x) => x.opener === t && !x.wc.isDestroyed());
+}
+function sleepTick() {
+  const after = sleepAfterMs();
+  if (!after || !tabs)
+    return;
+  const now = Date.now();
+  for (const t of tabs.tabs) {
+    if (!maySleep(t, now - after))
+      continue;
+    const wc = t.wc;
+    let mb = 0;
+    try {
+      const pid = wc.getOSProcessId();
+      const m = app.getAppMetrics().find((x) => x.pid === pid);
+      mb = m && m.memory ? Math.round(m.memory.workingSetSize / 1024) : 0;
+    } catch (e) { /* */ }
+    // what closing a tab ends for its page (tabs.on('closing'))
+    files.tabGone(wc);
+    choices.tabGone(wc);
+    kbd.forget(wc, 'tab asleep');
+    if (t.sleep())
+      log(`tab ${t.id} asleep after ${Math.round((now - t.hiddenAt) / 1000)} s out of sight` +
+          `${mb ? ` (its page's process had ${mb} MB, maybe shared)` : ''}`);
+  }
+  pushState();
+}
+
+// The HTTP cache on disk (Chromium's own size limit), for the performance
+// log: is it used
+function logCacheSize() {
+  session.defaultSession.getCacheSize().then((b) => log(`[perf] http cache ${Math.round(b / 1048576)} MB on disk`)).catch(() => {});
+}
+
+// Connect early (Settings, Performance; step 15): a finger on a suggestion
+// or a speed dial tile, 100-300 ms before the tap ends, starts the
+// connection to its site (DNS, TCP, TLS), as Chrome's address bar does; the
+// first key typed in the field, to the search engine. Once per site in 10 s;
+// a private tab's in its own session.
+const warmed = new Map();   // origin -> when (this run)
+function preconnect(t, url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch (e) {
+    return;
+  }
+  if (!/^https?:$/.test(u.protocol))
+    return;
+  const now = Date.now();
+  if (now - (warmed.get(u.origin) || 0) < 10000)
+    return;
+  warmed.set(u.origin, now);
+  const ses = t && t.priv ? tabs.privateSession() : session.defaultSession;
+  try {
+    ses.preconnect({ url: u.origin, numSockets: 1 });
+  } catch (e) {
+    return;
+  }
+  if (store.settings.perfLog)
+    log(`[perf] connect early ${u.origin}`);
+}
+
 function dropDialogs(t) {
   for (const q of dialogs.filter((x) => x.tab === t))
     settleDialog(q.id, false);
@@ -1380,6 +1474,12 @@ function setupIpc() {
       `before: ${s(d.before, 12)}; 1.5 s: ${s(d.soon, 60)}; 6 s: ${s(d.later, 60)}`);
   });
   const handlesLog = [];
+  // the user typed in a page (preload/page.js): that tab doesn't sleep
+  ipcMain.on('page:typed', (e) => {
+    const t = tabOf(e.sender);
+    if (t)
+      t.typed = true;
+  });
   ipcMain.on('page:raf', (e, line) => {
     // frames' handle sizes: always, at most 10 lines a minute
     if (typeof line === 'string' && line.startsWith('[handles] frame: ') && activePage(e)) {
@@ -1528,6 +1628,14 @@ function setupIpc() {
         if (dial)
           dial.mark(d.op, d.url, d.title);
         break;
+      case 'preconnect': {    // a finger on a suggestion or a dial tile (preconnect above)
+        if (!store.settings.earlyConnect)
+          break;
+        const url = d.search ? cfg.search.replace('%s', 'x') : d.go ? fixup(String(d.go)) : String(d.url || '');
+        if (url)
+          preconnect(t, url);
+        break;
+      }
       case 'open': {          // an address from a list: in this tab
         const url = String(d.url || '');
         if (WEB.test(url))
@@ -1625,6 +1733,16 @@ function setupIpc() {
       case 'permReset':
         perms.reset(String(d.origin || ''), String(d.perm || ''));
         break;
+      case 'autoplayHere': {  // the page menu's "Videos start here" (privacy.js autoplayHere)
+        if (t.priv || !/^https?:/i.test(t.url))
+          break;
+        const origin = new URL(t.url).origin;
+        store.setPerm(origin, 'autoplay', d.on ? true : null);
+        log(`videos start on their own: ${d.on ? 'allowed' : 'as the setting'} on ${displayHost(origin)}`);
+        toast(d.on ? 'Videos here start on their own from the next load' : 'Videos here wait for a tap from the next load');
+        pushState();
+        break;
+      }
       case 'set': {
         const key = String(d.key || '');
         if (key === 'tabsSide' && d.value !== 'left' && d.value !== 'right')
@@ -1635,12 +1753,14 @@ function setupIpc() {
           break;
         if (key === 'autoplay' && d.value !== 'auto' && d.value !== 'tap')
           break;
+        if (key === 'sleepTabs' && !SLEEP_CHOICES.includes(d.value))
+          break;
         if (key === 'translateTo' && d.value !== '' && !translations.languages().some((x) => x.code === d.value))
           break;
         if (store.set(key, d.value)) {
           // (switches and choices with their new value: the performance log's
           // runs are told apart by them; not the search address)
-          const shown = typeof d.value === 'boolean' || (typeof d.value === 'string' && /^[a-z]{1,12}$/.test(d.value)) ? ` to ${d.value}` : '';
+          const shown = typeof d.value === 'boolean' || (typeof d.value === 'string' && /^[a-z][a-z0-9]{0,11}$/.test(d.value)) ? ` to ${d.value}` : '';
           log(`setting ${key} changed${shown}`);
           if (key === 'search')
             cfg.search = d.value;
@@ -1674,7 +1794,7 @@ function setupIpc() {
                 x.applyIdentity();
               if (x === tabs.active)
                 x.wc.reload();
-              else if (!x.pending)
+              else if (!x.pending && !x.restore)   // (lazy and sleeping tabs load anew anyway)
                 x.reloadWhenShown = true;
             }
           }
@@ -1682,6 +1802,8 @@ function setupIpc() {
             applyDns();
           if (key === 'perfLog')
             perf.set(d.value);
+          if (key === 'perfLog' && d.value)
+            logCacheSize();
           if (key === 'perfLog' || key === 'autoplay')
             sendPageCfg();   // pages loaded from now on (and frames: at their next load)
           if (/^adblock(Ads|Trackers|Annoyances)$/.test(key))
@@ -2163,6 +2285,30 @@ app.whenReady().then(() => {
   if (!cfg.app)
     webApps.ensureLauncher(ICON, PACKAGED);
   perf.set(!!store.settings.perfLog);
+  if (store.settings.perfLog)
+    logCacheSize();
+  setInterval(sleepTick, SLEEP_TEST_S ? Math.max(1000, SLEEP_TEST_S * 250) : 60000);
+  // What Chromium settled on (GPU or CPU raster, GPU compositing): known
+  // once the GPU thread has reported. At ready it still says
+  // disabled_software for both, even where the GPU draws (phone 2026-12-20:
+  // the trace showed DoRasterCHROMIUM and SkiaRenderer). Chromium's drawing
+  // switches (no MSAA, CPU raster, low-end mode) were tried on the phone and
+  // left out: PLAN.md step 14.
+  {
+    let said = false;
+    const gpuStatus = () => {
+      if (said)
+        return;
+      said = true;
+      let f = {};
+      try {
+        f = app.getGPUFeatureStatus() || {};
+      } catch (e) { /* */ }
+      log(`gpu status: raster ${f.rasterization || '?'}, compositing ${f.gpu_compositing || '?'}`);
+    };
+    app.once('gpu-info-update', () => setTimeout(gpuStatus, 500));
+    setTimeout(gpuStatus, 10000);
+  }
   if (statsOn()) {
     app.getGPUInfo('complete').then((i) => {
       const a = i.auxAttributes || {};

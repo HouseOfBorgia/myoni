@@ -168,6 +168,11 @@ class Perms {
     this.showNext();
   }
 
+  // a question waiting for an answer in the tab
+  hasPending(tab) {
+    return this.pending.some((x) => x.tab === tab);
+  }
+
   // The tab navigated or closed: its questions are void.
   dropTab(tab, why) {
     for (const q of this.pending.filter((x) => x.tab === tab))

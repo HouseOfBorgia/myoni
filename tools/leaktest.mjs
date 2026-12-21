@@ -3,7 +3,7 @@
 // leaktest.mjs -- does Myoni give back what it takes? Rounds of browsing on
 // the PC against a local server: new tabs, a heavy page (a cross-site iframe,
 // a worker, timers, a canvas), a popup, the reader view, translation and Show
-// original, the camera (native/camera's test patterns), a private tab; then
+// original, the camera (runtime/native/camera's test patterns), a private tab; then
 // every tab but the first closed. After each round, with garbage collected,
 // it records Myoni's processes (how many, PSS, file descriptors, threads),
 // the main process's JS heap, the toolbar's heap, DOM nodes and listeners,
@@ -107,9 +107,9 @@ const base = `http://127.0.0.1:${P}`;
 // ---- the camera's test patterns, built for the PC (as tools/m1test.mjs)
 let camLib = '';
 try {
-  camLib = join(out, 'libmyonicam.so');
+  camLib = join(out, 'libsfecam.so');
   execFileSync('gcc', ['-shared', '-fPIC', '-O2', '-fvisibility=hidden', '-o', camLib,
-    join(appDir, '..', 'native', 'camera', 'camera.c'), '-ldl', '-lpthread']);
+    join(appDir, '..', 'runtime', 'native', 'camera', 'camera.c'), '-ldl', '-lpthread']);
 } catch (e) {
   console.log(`no camera library: ${e.message}`);
   camLib = '';
@@ -120,7 +120,7 @@ const INSPECT = 9349;
 const run = launch(electron, appDir, out, `${base}/idle`,
   { MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir,
     ...(trAssets ? { MYONI_TR_RELEASE: `${base}/models/`, MYONI_TR_WORKERS: '2' } : {}),
-    ...(camLib ? { LD_PRELOAD: camLib, MYONI_CAM: 'pattern' } : {}) }, 9344, [],
+    ...(camLib ? { LD_PRELOAD: camLib, SFE_CAM: 'pattern' } : {}) }, 9344, [],
   [`--inspect=${INSPECT}`]);
 
 const list = async (port) => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json());

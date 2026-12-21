@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-/* camtest.c -- myoni-camtest: the phone's cameras through
- * libmyonicam-gecko.so, without the browser. Lists them, captures a few
+/* camtest.c -- sfe-camtest: the phone's cameras through
+ * libsfecam-gecko.so, without the browser. Lists them, captures a few
  * seconds from each at the size nearest 1280x720, and writes one frame per
  * camera, turned upright and in colour at half size, to
  * ~/myoni-camera-<n>.ppm (to check which way up it is and its colours).
- *   myoni-camtest [seconds] */
+ *   sfe-camtest [seconds] */
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +77,7 @@ static void write_ppm(const char *path, const uint8_t *i420, int w, int h)
 int main(int argc, char **argv)
 {
   const int secs = argc > 1 ? atoi(argv[1]) : 3;
-  const struct cam_source *s = myonicam_gecko();
+  const struct cam_source *s = sfecam_gecko();
   const int n = s->count();
   printf("%d camera(s)\n", n);
   for (int i = 0; i < n; i++) {
@@ -113,7 +113,7 @@ int main(int argc, char **argv)
            caps[best].fps, frames / dt);
     if (shot) {
       char path[512];
-      snprintf(path, sizeof path, "%s/myoni-camera-%d.ppm", getenv("HOME") ? getenv("HOME") : ".", i);
+      snprintf(path, sizeof path, "%s/sfe-camera-%d.ppm", getenv("HOME") ? getenv("HOME") : ".", i);
       write_ppm(path, shot, shot_w, shot_h);
       printf("  turned frame: %s (%dx%d at half size)\n", path, shot_w, shot_h);
       free(shot);

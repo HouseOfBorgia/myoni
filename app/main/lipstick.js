@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 // lipstick.js -- Myoni in lipstick, the Sailfish home screen, through
-// libmyonicover.so (native/preload/cover.c, preloaded into this process by
-// myoni.sh) and sfoshelper (native/sfoshelper/sfos.cpp):
+// libsfecover.so (runtime/native/preload/cover.c, preloaded into this
+// process by the runtime's sfe-run.sh) and sfoshelper (runtime/native/sfoshelper/sfos.cpp):
 //   - the cover: Myoni's tile in the app switcher. A picture the bar draws
 //     (ui/cover.js): what plays (title, artist, artwork) or the shown page
 //     (a snapshot, title, site), redrawn when the tile shows;
@@ -16,7 +16,7 @@
 //     another app): index.js hides the pages meanwhile, so Chromium
 //     throttles them (no frames, slow timers, no video decoding for what
 //     nobody sees; sound plays on).
-// The library and this module share $XDG_RUNTIME_DIR/myoni-cover-<pid>/
+// The library and this module share $XDG_RUNTIME_DIR/sfe-cover-<pid>/
 // (cover.c lists the files). Without the library (the PC), links go to
 // shell.openExternal and there is no cover.
 'use strict';
@@ -43,7 +43,7 @@ class Lipstick {
     this.close = opts.close || (() => {});
     this.appVisible = null;
     const rt = process.env.XDG_RUNTIME_DIR || '/tmp';
-    this.dir = path.join(rt, `myoni-cover-${process.pid}`);
+    this.dir = path.join(rt, `sfe-cover-${process.pid}`);
     this.ready = false;
     this.visible = false;
     this.size = null;            // [w, h] lipstick asked for

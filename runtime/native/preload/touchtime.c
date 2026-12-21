@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 /* touchtime.c -- touch timing: what lipstick's touches look like when they
- * reach Chromium, and (MYONI_TOUCH_TIME=1) Chromium given lipstick's own
+ * reach Chromium, and (SFE_TOUCH_TIME=1) Chromium given lipstick's own
  * times for them instead of the moment they arrived. Preloaded by
  * myoni.sh only (test runs); nothing on the phone changes.
  *
@@ -30,7 +30,7 @@
  *   - every 2 s with touches: a [touch] line on stderr (Myoni's log):
  *     lipstick's intervals, the arrival intervals, how bunched arrivals
  *     are, and how late each touch arrived against lipstick's time.
- * MYONI_TOUCH_TIME=1 returns lipstick's mapped times; otherwise the
+ * SFE_TOUCH_TIME=1 returns lipstick's mapped times; otherwise the
  * arrival time as before (statistics only).
  */
 #define _GNU_SOURCE
@@ -200,7 +200,7 @@ static int find_main(struct dl_phdr_info* info, size_t size, void* data)
   return 1;
 }
 
-static int is_myoni(void)
+static int is_app_exe(void)
 {
   char exe[512];
   ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
@@ -209,7 +209,10 @@ static int is_myoni(void)
   exe[n] = 0;
   const char* b = strrchr(exe, '/');
   b = b ? b + 1 : exe;
-  return !strcmp(b, "myoni") || !strcmp(b, "electron");
+  /* the app's Electron binary ($SFE_EXE from the runtime's start script),
+   * or electron on a PC */
+  const char* want = getenv("SFE_EXE");
+  return !strcmp(b, want && *want ? want : "electron") || !strcmp(b, "electron");
 }
 
 static int is_browser(void)
@@ -229,9 +232,9 @@ static int is_browser(void)
 
 __attribute__((constructor)) static void touchtime_init(void)
 {
-  if (!is_myoni() || !is_browser())
+  if (!is_app_exe() || !is_browser())
     return;
-  const char* e = getenv("MYONI_TOUCH_TIME");
+  const char* e = getenv("SFE_TOUCH_TIME");
   if (e && !strcmp(e, "off"))
     return;
   use_lipstick = e && !strcmp(e, "1");

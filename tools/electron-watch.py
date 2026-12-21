@@ -182,7 +182,7 @@ def main():
         left = (eol - today).days
         summary.append('')
         summary.append(f'Electron {major} gets fixes until {eol} ({left} days).')
-        plan = ('Port Myoni to a newer major (tools/deps.json, the GTK stubs from native/stubs/gen-stubs.py, '
+        plan = ('Port Myoni to a newer major (tools/deps.json, the GTK stubs from runtime/native/stubs/gen-stubs.py, '
                 'tools/m1test.mjs on the PC, a phone build), then release.')
         if left <= EOL_WARN_DAYS:
             events.append((f'Electron {major} reaches end of life on {eol}',

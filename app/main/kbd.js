@@ -10,7 +10,7 @@
 // eprobe/app/main.js). Typed text is never logged.
 //
 // The helper also does Sailfish Transfers (main/downloads.js), so it runs
-// even with the keyboard bridge off (MYONI_KBD=0 tells it to skip maliit);
+// even with the keyboard bridge off (SFE_KBD=0 tells it to skip maliit);
 // its xfer-* events go to onXfer.
 'use strict';
 
@@ -48,8 +48,8 @@ class Kbd {
     const h = spawn(exe, [], {
       stdio: ['pipe', 'pipe', 'inherit'],
       env: Object.assign({}, process.env, {
-        MYONI_KBD: cfg.kbd ? '1' : '0',
-        MYONI_KBD_PREDICT: cfg.kbdPredict ? '1' : '0',
+        SFE_KBD: cfg.kbd ? '1' : '0',
+        SFE_KBD_PREDICT: cfg.kbdPredict ? '1' : '0',
       }),
     });
     this.helper = h;

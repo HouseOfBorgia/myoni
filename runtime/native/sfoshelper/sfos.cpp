@@ -22,6 +22,8 @@
 
 #include <unistd.h>
 
+#include "ident.h"
+
 #include <cstdio>
 #include <cstdlib>
 
@@ -42,8 +44,7 @@ uint pidOf(const QString& name) {
 class Cover : public QDBusVirtualObject {
  public:
   QString introspect(const QString&) const override {
-    return QStringLiteral(
-        "<interface name=\"org.myoni.Cover\">"
+    return QStringLiteral("<interface name=\"") + ident::iface("Cover") + QStringLiteral("\">"
         "<method name=\"trigger\"><arg name=\"id\" type=\"i\" direction=\"in\"/></method>"
         "<method name=\"activate\"><arg name=\"id\" type=\"i\" direction=\"in\"/></method>"
         "</interface>");
@@ -82,12 +83,10 @@ Cover g_cover;
 // when nobody has it: org.myoni.browser.service). Anyone on the bus may ask,
 // as anyone may run the entry: http(s) only, one address, checked again in
 // Myoni (main/index.js openLink).
-const QString kOpenPath = QStringLiteral("/browser");
 class Opener : public QDBusVirtualObject {
  public:
   QString introspect(const QString&) const override {
-    return QStringLiteral(
-        "<interface name=\"org.myoni.browser\">"
+    return QStringLiteral("<interface name=\"") + ident::dbusName() + QStringLiteral("\">"
         "<method name=\"openUrl\"><arg name=\"urls\" type=\"as\" direction=\"in\"/></method>"
         "</interface>");
   }
@@ -176,13 +175,13 @@ void notify(const QJsonObject& o) {
   hints["category"] = QStringLiteral("x-nemo.general");
   // a tap calls activate(<id>) on our cover object (lipstick only)
   hints["x-nemo-remote-action-default"] =
-      QString("%1 %2 org.myoni.Cover activate %3").arg(g_service, g_path, remoteInt(ours));
+      QString("%1 %2 %3 activate %4").arg(g_service, g_path, ident::iface("Cover"), remoteInt(ours));
   if (o.value("silent").toBool())
     hints["x-nemo-feedback"] = QString();
   QDBusMessage m = QDBusMessage::createMethodCall(kNote, kNotePath, kNote, "Notify");
   // Myoni's icon (a file in the bundle), else the theme's
   const QString icon = o.value("icon").toString();
-  m << QStringLiteral("Myoni") << replaces << (icon.isEmpty() ? QStringLiteral("icon-lock-information") : icon)
+  m << ident::appName() << replaces << (icon.isEmpty() ? QStringLiteral("icon-lock-information") : icon)
     << title << body << QStringList{QStringLiteral("default"), QStringLiteral("Open")}
     << hints << int(-1);
   QDBusPendingCallWatcher* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m));
@@ -263,14 +262,19 @@ void locStop() {
 
 void start(Put put) {
   g_put = std::move(put);
-  const int pid = int(getppid());  // Myoni's browser process started us
-  g_service = QString("org.sailfishos.coveraction.org.myoni.pid%1.id1").arg(pid);
-  g_path = "/" + QString(g_service).replace('.', '/');
+  const int pid = int(getppid());  // the app's browser process started us
   QDBusConnection bus = QDBusConnection::sessionBus();
-  // Myoni itself only (web apps have MYONI_APP): links open in the browser
-  const char* app = getenv("MYONI_APP");
-  if (!(app && *app) && !bus.registerVirtualObject(kOpenPath, &g_opener))
-    fprintf(stderr, "[open] could not register %s\n", qPrintable(kOpenPath));
+  // links from other apps: only the instance owning the app's name
+  // (ident.h: not Myoni's web apps)
+  const QString open = ident::openPath();
+  if (!open.isEmpty() && !ident::dbusName().isEmpty() && !bus.registerVirtualObject(open, &g_opener))
+    fprintf(stderr, "[open] could not register %s\n", qPrintable(open));
+  if (ident::org().isEmpty()) {
+    fprintf(stderr, "[cover] no SFE_ORG: no cover buttons\n");
+    return;
+  }
+  g_service = QString("org.sailfishos.coveraction.%1.pid%2.id1").arg(ident::org()).arg(pid);
+  g_path = "/" + QString(g_service).replace('.', '/');
   if (bus.registerVirtualObject(g_path, &g_cover) && bus.registerService(g_service)) {
     g_put(QJsonObject{{"ev", "cover-service"}, {"service", g_service}});
   } else {
@@ -286,7 +290,7 @@ void handle(const QString& op, const QJsonObject& o) {
       return;
     const QString name = mprisName();
     if (name.isEmpty()) {
-      fprintf(stderr, "[cover] no media player of Myoni's on the bus\n");
+      fprintf(stderr, "[cover] no media player of the app's on the bus\n");
       return;
     }
     QDBusMessage m = QDBusMessage::createMethodCall(name, "/org/mpris/MediaPlayer2",

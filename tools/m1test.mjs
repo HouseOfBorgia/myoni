@@ -304,12 +304,12 @@ const base = `http://127.0.0.1:${P}`;
 // a fixed position for location; the cover's files under out/run
 const runDir = join(out, 'run');
 mkdirSync(runDir, { recursive: true });
-// the phone's cameras as test patterns (native/camera, built for the PC here)
+// the phone's cameras as test patterns (runtime/native/camera, built for the PC here)
 let camLib = '';
 try {
-  camLib = join(out, 'libmyonicam.so');
+  camLib = join(out, 'libsfecam.so');
   execFileSync('gcc', ['-shared', '-fPIC', '-O2', '-fvisibility=hidden', '-o', camLib,
-    join(appDir, '..', 'native', 'camera', 'camera.c'), '-ldl', '-lpthread']);
+    join(appDir, '..', 'runtime', 'native', 'camera', 'camera.c'), '-ldl', '-lpthread']);
 } catch (e) {
   console.log(`no camera library: ${e.message}`);
   camLib = '';
@@ -317,7 +317,7 @@ try {
 const run = launch(electron, appDir, out, `${base}/a`,
   { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', MYONI_TEST_LOCAL: '1', XDG_RUNTIME_DIR: runDir,
     ...(trAssets ? { MYONI_TR_RELEASE: `${base}/models/` } : {}),
-    ...(camLib ? { LD_PRELOAD: camLib, MYONI_CAM: 'pattern' } : {}) }, 9334,
+    ...(camLib ? { LD_PRELOAD: camLib, SFE_CAM: 'pattern' } : {}) }, 9334,
   ['myoni-entry:/myoni-browser'],   // as myoni-app.sh starts Myoni
   // a made-up name for this server, for the https-first check
   ['--host-resolver-rules=MAP up.myoni-test.net 127.0.0.1']);
@@ -1322,7 +1322,7 @@ try {
   check('location reaches the page', where === '60.17 24.94 15 true 60.17', String(where));
   check('a location watch gets positions', await waitFor(async () => evalIn(pageC, 'window.watched >= 1'), 3000));
 
-  // ---- the cameras (native/camera, test patterns): asked for the camera, a
+  // ---- the cameras (runtime/native/camera, test patterns): asked for the camera, a
   // page wanting the selfie camera gets the front one, upright (the
   // pattern's block in the top left), facingMode in its settings; an exact
   // environment gets the back one
@@ -1473,9 +1473,9 @@ try {
     opener.split('\n').slice(1, 7).join(' / '));
   check('the web app gets the site\'s icon, 256 px', pngSize === '256x256' && png.length > 500, `${pngSize}, ${png.length} bytes`);
 
-  // ---- the cover (main/lipstick.js): as libmyonicover.so would, say the
+  // ---- the cover (main/lipstick.js): as libsfecover.so would, say the
   // bridge is ready and the size lipstick asks for; a picture comes
-  const coverDir = join(runDir, `myoni-cover-${run.child.pid}`);
+  const coverDir = join(runDir, `sfe-cover-${run.child.pid}`);
   writeFileSync(join(coverDir, 'size'), '200 320\n');
   writeFileSync(join(coverDir, 'ready'), '1\n');
   writeFileSync(join(coverDir, 'visible'), '1\n');
@@ -1634,7 +1634,7 @@ try {
 
     // ---- lipstick's close (the switcher's close button, via the cover
     // library's "close" file): Myoni quits, saved
-    const dir2 = join(runDir, `myoni-cover-${run2.child.pid}`);
+    const dir2 = join(runDir, `sfe-cover-${run2.child.pid}`);
     writeFileSync(join(dir2, 'close'), '1\n');
     await waitFor(async () => run2.child.exitCode !== null || run2.child.signalCode !== null, 6000);
     check('lipstick\'s close quits Myoni (saved)', /lipstick closes Myoni/.test(run2.log()) && /exit now \(saved\)/.test(run2.log()));

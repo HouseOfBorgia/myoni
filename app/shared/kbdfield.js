@@ -4,7 +4,7 @@
 //
 // Lipstick gives Chromium's window no on-screen keyboard, so Myoni watches
 // which text field has focus and tells the main process, which drives the
-// keyboard through sfoshelper (native/sfoshelper/kbd.cpp). Text the keyboard
+// keyboard through sfoshelper (runtime/native/sfoshelper/kbd.cpp). Text the keyboard
 // commits comes back here and is typed with execCommand, so the page sees
 // ordinary input events. From the CEF probe's page script (engine commit
 // bde08a9, cefprobe/main.cpp kKbdScript).

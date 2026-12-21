@@ -3,6 +3,7 @@
 // xfer.cpp -- see xfer.h. Written from the public org.nemo.transferengine
 // D-Bus interface (TransferEngine-qt5/transferengineinterface.h).
 #include "xfer.h"
+#include "ident.h"
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -21,9 +22,9 @@ namespace {
 const QString kService = QStringLiteral("org.nemo.transferengine");
 const QString kPath = QStringLiteral("/org/nemo/transferengine");
 const QString kIface = QStringLiteral("org.nemo.transferengine");
-const QString kOwnName = QStringLiteral("org.myoni.browser");
 const QString kOwnPath = QStringLiteral("/transfers");
-const QString kOwnIface = QStringLiteral("org.myoni.Transfers");
+const QString kOwnIface = ident::iface("Transfers");
+QString g_ownName;  // ident.h: the app's bus name, or none
 const QString kIcon = QStringLiteral("icon-m-cloud-download");
 
 Put g_put;
@@ -50,8 +51,7 @@ void fire(const QString& method, const QVariantList& args) {
 class Callbacks : public QDBusVirtualObject {
  public:
   QString introspect(const QString&) const override {
-    return QStringLiteral(
-        "<interface name=\"org.myoni.Transfers\">"
+    return QStringLiteral("<interface name=\"") + kOwnIface + QStringLiteral("\">"
         "<method name=\"cancelTransfer\"><arg name=\"id\" type=\"i\" direction=\"in\"/></method>"
         "<method name=\"restartTransfer\"><arg name=\"id\" type=\"i\" direction=\"in\"/></method>"
         "</interface>");
@@ -84,22 +84,23 @@ void start(Put put) {
   static Callbacks cb;
   if (!bus.registerVirtualObject(kOwnPath, &cb))
     fprintf(stderr, "[xfer] could not register %s\n", qPrintable(kOwnPath));
-  // Myoni itself only: a web app (MYONI_APP) holding the name would get
-  // the links from other apps (sfos.cpp Opener) and keep Myoni from it
-  const char* app = getenv("MYONI_APP");
-  if (app && *app)
+  // only the instance the start script gave the app's name (ident.h): a
+  // second one holding it would get the links from other apps (sfos.cpp
+  // Opener) and keep the first from it
+  g_ownName = ident::dbusName();
+  if (g_ownName.isEmpty())
     return;
-  g_haveName = bus.registerService(kOwnName);
+  g_haveName = bus.registerService(g_ownName);
   if (!g_haveName)
     fprintf(stderr, "[xfer] %s taken: Transfers' cancel/restart buttons go to the unique name\n",
-            qPrintable(kOwnName));
+            qPrintable(g_ownName));
 }
 
 void handle(const QString& op, const QJsonObject& o) {
   if (op == QLatin1String("xfer-new")) {
     const int dl = o.value("dl").toInt();
     QDBusConnection bus = QDBusConnection::sessionBus();
-    const QString me = g_haveName ? kOwnName : bus.baseService();
+    const QString me = g_haveName ? g_ownName : bus.baseService();
     const QStringList callback{me, kOwnPath, kOwnIface};
     auto* w = new QDBusPendingCallWatcher(bus.asyncCall(call(QStringLiteral("createDownload"), {
         o.value("name").toString(), kIcon, kIcon, o.value("path").toString(),

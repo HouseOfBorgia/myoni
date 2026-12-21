@@ -5,7 +5,7 @@
 //     Myoni's cover is tapped (Silica's scheme: a service
 //     org.sailfishos.coveraction.<app>.pid<pid>.id1, the path from its name,
 //     trigger(int32), callers other than lipstick refused). The window
-//     property that lists the buttons is set by libmyonicover.so from the
+//     property that lists the buttons is set by libsfecover.so from the
 //     main process's "actions" file (app/main/cover.js);
 //   - media: play/pause etc. on Myoni's own MPRIS player (Chromium's,
 //     org.mpris.MediaPlayer2.chromium.instance<browser pid>), as the lock

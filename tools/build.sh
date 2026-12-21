@@ -50,7 +50,7 @@ sdk() {
 
 rm -rf "$OUT" && mkdir -p "$OUT/electron" "$OUT/reallibs"
 unzip -q "$EZIP" -d "$OUT/electron"
-cp -a "$R/native" "$OUT/src"
+cp -a "$R/runtime/native" "$OUT/src"
 # Real ATK first: gen-stubs.py must see it so no ATK symbol gets a stand-in.
 sdk "
 set -e
@@ -60,13 +60,13 @@ strip --strip-unneeded -o '$OUT/reallibs/libatk-1.0.so.0' '$OUT/atk-build/libatk
 " > "$OUT/atk-build.log" 2>&1 || { tail -40 "$OUT/atk-build.log"; exit 1; }
 # Electron's own libffmpeg.so ships with it, so it counts as present.
 cp "$OUT/electron/libffmpeg.so" "$OUT/reallibs/"
-python3 -I "$R/native/stubs/gen-stubs.py" "$OUT/electron/electron" "$SYSROOT" "$OUT/stubs-src" "$OUT/reallibs"
+python3 -I "$R/runtime/native/stubs/gen-stubs.py" "$OUT/electron/electron" "$SYSROOT" "$OUT/stubs-src" "$OUT/reallibs"
 
 sdk "
 set -e
-cmake -S '$OUT/src' -B '$OUT/build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUBS_DIR='$OUT/stubs-src'
+cmake -S '$OUT/src' -B '$OUT/build' -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUBS_DIR='$OUT/stubs-src' -DSFE_APP_ID=harbour-myoni -DSFE_START_SCRIPT=/usr/share/harbour-myoni/myoni-app.sh
 ninja -C '$OUT/build' -j${NPROC:-10}
-strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so' '$OUT/build/libmyonicover.so' '$OUT/build/libtouchtime.so' '$OUT/build/libmyonicam.so' '$OUT/build/libmyonicam-gecko.so' '$OUT/build/myoni-camtest' '$OUT/build/harbour-myoni'
+strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so' '$OUT/build/libsfecover.so' '$OUT/build/libtouchtime.so' '$OUT/build/libsfecam.so' '$OUT/build/libsfecam-gecko.so' '$OUT/build/sfe-camtest' '$OUT/build/harbour-myoni'
 " > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
 
 B="$OUT/bundle/myoni"
@@ -75,7 +75,7 @@ mkdir -p "$B/locales"
 # user namespaces here) and Electron's default app.
 (cd "$OUT/electron" && cp -a $(ls | grep -vx 'chrome-sandbox\|locales\|electron') "$B/")
 cp "$OUT/electron/electron" "$B/myoni"
-python3 -I "$R/tools/fuses.py" "$B/myoni" --set   # Electron's fuses (M3): no Node mode, NODE_OPTIONS, --inspect, file:// extras
+python3 -I "$R/runtime/tools/fuses.py" "$B/myoni" --set   # Electron's fuses (M3): no Node mode, NODE_OPTIONS, --inspect, file:// extras
 # All of Chromium's locales (2.3 MB packed): pages' dates and numbers (Intl)
 # follow the phone's language; with en-US alone an en-GB phone showed en-US
 # formats beside en-GB languages, a mismatch fingerprinting scripts notice
@@ -90,9 +90,9 @@ cp "$OUT/build/libpixbufstub.so" "$B/libgdk_pixbuf-2.0.so.0"
 cp "$OUT/reallibs/libatk-1.0.so.0" "$B/"
 cp "$OUT/build/libeglshim.so" "$B/libEGL.so.1"
 install -m 755 "$OUT/build/sfoshelper" "$B/sfoshelper"
-cp "$OUT/build/libcrashtrace.so" "$OUT/build/libgtkhide.so" "$OUT/build/libswapahead.so" "$OUT/build/libmyonicover.so" "$OUT/build/libtouchtime.so" "$B/"   # preloaded by myoni.sh
-cp "$OUT/build/libmyonicam.so" "$OUT/build/libmyonicam-gecko.so" "$B/"   # the cameras (libmyonicam.so preloaded)
-install -m 755 "$OUT/build/myoni-camtest" "$B/myoni-camtest"
+cp "$OUT/build/libcrashtrace.so" "$OUT/build/libgtkhide.so" "$OUT/build/libswapahead.so" "$OUT/build/libsfecover.so" "$OUT/build/libtouchtime.so" "$B/"   # preloaded by sfe-run.sh, myoni.sh
+cp "$OUT/build/libsfecam.so" "$OUT/build/libsfecam-gecko.so" "$B/"   # the cameras (libsfecam.so preloaded)
+install -m 755 "$OUT/build/sfe-camtest" "$B/sfe-camtest"
 # The app. Preloads are generated (shared code inlined); the .src.js stays out.
 A="$B/resources/app"
 mkdir -p "$A"
@@ -121,15 +121,16 @@ cp -r "$R/app/adblock" "$A/"
 echo "$(date -u +%Y%m%d-%H%M) $(git -C "$R" rev-parse --short HEAD 2>/dev/null || echo nogit)$(git -C "$R" diff --quiet HEAD 2>/dev/null || echo +changes)" > "$A/build-id"
 install -m 755 "$R/tools/myoni.sh" "$B/myoni.sh"
 install -m 755 "$R/tools/myoni-app.sh" "$B/myoni-app.sh"
+install -m 755 "$R/runtime/sfe-run.sh" "$B/sfe-run.sh"   # the runtime's start, run by myoni-app.sh
 mkdir -p "$B/icons" && cp -r "$R/icons/." "$B/icons/"   # harbour-myoni (App Grid, notifications)
 chmod 755 "$B"/*.so* "$B/myoni"
 
 tar -C "$OUT/bundle" -czf "$OUT/myoni-bundle.tar.gz" myoni
-(cd "$OUT/bundle" && { ls myoni/myoni.sh myoni/myoni-app.sh myoni/sfoshelper; find myoni/icons myoni/resources/app -type f
+(cd "$OUT/bundle" && { ls myoni/myoni.sh myoni/myoni-app.sh myoni/sfe-run.sh myoni/sfoshelper; find myoni/icons myoni/resources/app -type f
    sed 's|^|myoni/|' "$OUT/stubs-src/stubs.list" | grep .
    echo myoni/libgdk_pixbuf-2.0.so.0; echo myoni/libatk-1.0.so.0; echo myoni/libEGL.so.1
-   echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; echo myoni/libswapahead.so; echo myoni/libmyonicover.so; echo myoni/libtouchtime.so
-   echo myoni/libmyonicam.so; echo myoni/libmyonicam-gecko.so; echo myoni/myoni-camtest; } \
+   echo myoni/libcrashtrace.so; echo myoni/libgtkhide.so; echo myoni/libswapahead.so; echo myoni/libsfecover.so; echo myoni/libtouchtime.so
+   echo myoni/libsfecam.so; echo myoni/libsfecam-gecko.so; echo myoni/sfe-camtest; } \
    | tar -czf "$OUT/myoni-update.tar.gz" -T -)
 
 # The RPM, in the SDK's target (its rpm is the phone's). The bundle's own

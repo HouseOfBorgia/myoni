@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// gecko.cpp -- libmyonicam-gecko.so: the phone's cameras for camera.c, through
+// gecko.cpp -- libsfecam-gecko.so: the phone's cameras for camera.c, through
 // Jolla's gecko-camera (libgeckocamera.so.0, LGPL-2.1+, the library the
 // Sailfish browser uses for WebRTC; its droid plugin drives droidmedia). The
 // library is loaded at run time; geckocamera.h is its public header
 // (sailfishos/gecko-camera 3c0cc92). Loaded only in Chromium's video capture
-// process, or by myoni-camtest.
+// process, or by sfe-camtest.
 #include "geckocamera.h"
 #include "source.h"
 
@@ -181,7 +181,7 @@ const cam_source source = { "gecko-camera", count, info, caps, start, stop };
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default"))) const cam_source *myonicam_gecko(void)
+extern "C" __attribute__((visibility("default"))) const cam_source *sfecam_gecko(void)
 {
   return &source;
 }

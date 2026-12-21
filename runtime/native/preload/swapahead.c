@@ -13,7 +13,7 @@
  * its work on the next frame cannot overlap the GPU's work on this one
  * (M1.4 phone runs: 7-8 ms of Chromium plus 3.5 ms of GPU per frame).
  *
- * Inside a swap (eglshim calls myoni_swap_begin/end around the real swap,
+ * Inside a swap (eglshim calls sfe_swap_begin/end around the real swap,
  * on the swapping thread) this library:
  *   - sync_wait(): keeps a copy of the render fence and returns at once;
  *   - wl_surface attach / damage / damage_buffer / commit: holds them back.
@@ -40,7 +40,7 @@
  * helper waited for the GPU, time from the commit to sending it, waits for
  * the helper, other surface requests inside swaps, wl_display.sync requests
  * inside swaps (hybris's throttle at swap interval 0, where it has no frame
- * callback to wait for). MYONI_SWAP_AHEAD=0 turns it off.
+ * callback to wait for). SFE_SWAP_AHEAD=0 turns it off.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -167,7 +167,7 @@ static double now_ms(void) {
 
 static int on(void) {
   if (enabled < 0) {
-    const char* e = getenv("MYONI_SWAP_AHEAD");
+    const char* e = getenv("SFE_SWAP_AHEAD");
     load_wayland();
     enabled = !(e && *e == '0') && real_marshal_array && real_display_flush &&
               real_proxy_destroy && real_wrapper_destroy;
@@ -336,7 +336,7 @@ static void submit(void) {
 
 /* ------------------------------------------------- hooks for the EGL shim */
 
-void myoni_swap_begin(void) {
+void sfe_swap_begin(void) {
   if (!on())
     return;
   in_swap = 1;
@@ -344,7 +344,7 @@ void myoni_swap_begin(void) {
   kept_fence = -1;
 }
 
-void myoni_swap_end(void) {
+void sfe_swap_end(void) {
   if (!in_swap)
     return;
   in_swap = 0;
@@ -415,11 +415,11 @@ static int args_from_va(const char* sig, union wl_argument* args, va_list ap) {
 }
 
 /* Myoni's window surface and display (Chromium's connection), as hybris
- * uses them: libmyonicover.so adds the cover's window properties there. */
+ * uses them: libsfecover.so adds the cover's window properties there. */
 static void* g_main_surface;
 static void* g_main_display;
-void* myoni_main_surface(void) { return __atomic_load_n(&g_main_surface, __ATOMIC_ACQUIRE); }
-void* myoni_main_display(void) { return myoni_main_surface() ? g_main_display : NULL; }
+void* sfe_main_surface(void) { return __atomic_load_n(&g_main_surface, __ATOMIC_ACQUIRE); }
+void* sfe_main_display(void) { return sfe_main_surface() ? g_main_display : NULL; }
 
 struct wl_proxy* wl_proxy_marshal_flags(struct wl_proxy* proxy, uint32_t opcode,
                                         const struct wl_interface* iface,
@@ -440,7 +440,7 @@ struct wl_proxy* wl_proxy_marshal_flags(struct wl_proxy* proxy, uint32_t opcode,
   int na = args_from_va(pi->methods[opcode].signature, args, ap);
   va_end(ap);
 
-  /* the window surface hybris draws to, for libmyonicover.so */
+  /* the window surface hybris draws to, for libsfecover.so */
   if (!g_main_surface && opcode == ATTACH && !strcmp(pi->name, "wl_surface") && args[0].o) {
     g_main_display = real_get_display ? real_get_display(proxy) : NULL;
     __atomic_store_n(&g_main_surface, (void*)proxy, __ATOMIC_RELEASE);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-/* source.h -- a camera source for libmyonicam.so (camera.c): the phone's
- * cameras through gecko-camera (gecko.cpp, libmyonicam-gecko.so), or a test
+/* source.h -- a camera source for libsfecam.so (camera.c): the phone's
+ * cameras through gecko-camera (gecko.cpp, libsfecam-gecko.so), or a test
  * pattern on the PC (camera.c). Plain C, so the C++ side stays in its own
  * library, loaded only where Chromium captures. */
 #ifndef MYONICAM_SOURCE_H
@@ -37,8 +37,8 @@ struct cam_source {
   void (*stop)(int i);   /* returns once no callback runs any more */
 };
 
-/* libmyonicam-gecko.so's entry point */
-const struct cam_source *myonicam_gecko(void);
+/* libsfecam-gecko.so's entry point */
+const struct cam_source *sfecam_gecko(void);
 
 #ifdef __cplusplus
 }

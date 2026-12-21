@@ -23,12 +23,13 @@
 # '/': myoni-entry:/<marker>; the part after the title's last '/' is then
 # exactly the marker. (Positional, so it stays last: Chromium puts switches
 # before arguments.)
+# This is Myoni's part: which run (Myoni, a web app, a link), its log and
+# its name on the bus; the runtime's sfe-run.sh beside it does the rest (the
+# Sailfish environment, graphics, the preloaded libraries) and runs Electron.
 # POSIX sh (BusyBox); sits next to myoni.sh in ~/myoni/, or in
 # /usr/share/harbour-myoni/ (the harbour-myoni package: /usr/bin/harbour-myoni
-# runs it). The setup is myoni.sh's default arm (std, swap-ahead); keep the
-# two in step. No report: the log is logs/myoni.log or app-<key>.log, runs
-# appended (a second start must not empty the running copy's log), "[run]"
-# lines between them; moved to .old past 4 MB. logs/ is beside the bundle
+# runs it). No report: the log is logs/myoni.log or app-<key>.log, runs
+# appended, "[run]" lines between them. logs/ is beside the bundle
 # (~/myoni/logs), or for the package (root's, read-only) in
 # ~/.cache/harbour-myoni/logs.
 D=$(cd "$(dirname "$0")" && pwd)
@@ -65,44 +66,17 @@ case "$URL" in
   *) echo "usage: $0 [https address]" >&2; exit 2 ;;
 esac
 
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/100000}"
-export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/100000/dbus/user_bus_socket}"
-export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-../../display/wayland-0}"
-export QT_QPA_PLATFORM=wayland
-export NO_AT_BRIDGE=1
 export MYONI_APP="$URL" MYONI_URL="" MYONI_ZOOM=2.5 MYONI_KBD=1
-export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
-# The languages pages see (navigator.languages, Accept-Language): from LANG
-# alone Chromium lists each twice ("en-GB, en, en"), which no phone's
-# browser does; LANGUAGE set to the same gives "en-GB, en"
-# (no LANG, or C/POSIX: en_US, as Chromium's default, so workers list it the
-# same way too: "en-US, en", not "en-US" against the pages' "en-US, en")
-if [ -z "$LANGUAGE" ]; then
-  case "${LANG%%.*}" in
-    ""|C|POSIX) export LANGUAGE=en_US ;;
-    *) export LANGUAGE="${LANG%%.*}" ;;
-  esac
-fi
-
-FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
-# Debugging from the build PC (started by hand only, never by the launcher):
-# MYONI_DEBUG_PORT=9222 opens Chromium's DevTools port on the phone's own
-# loopback address, reached through an SSH tunnel (ssh -L 9222:127.0.0.1:9222)
-case "${MYONI_DEBUG_PORT:-}" in
-  "") ;;
-  *[!0-9]*) echo "MYONI_DEBUG_PORT: a port number" >&2; exit 2 ;;
-  *) FLAGS="$FLAGS --remote-debugging-address=127.0.0.1 --remote-debugging-port=$MYONI_DEBUG_PORT"
-     echo "DevTools on 127.0.0.1:$MYONI_DEBUG_PORT" >&2 ;;
-esac
-GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
-PRE="$D/libcrashtrace.so $D/libgtkhide.so $D/libswapahead.so"
-[ -f "$D/libmyonicover.so" ] && PRE="$PRE $D/libmyonicover.so"
-[ -f "$D/libmyonicam.so" ] && PRE="$PRE $D/libmyonicam.so"
-
-cd "$D" || exit 1
-[ -f "$L" ] && [ "$(wc -c < "$L")" -gt 4000000 ] && mv -f "$L" "$L.old"
-echo "[run] ${URL:+web app }${URL:-myoni (App Grid)}${OPEN:+, a link from another app} $(date '+%Y-%m-%d %H:%M:%S') pid $$" >> "$L"
+# Myoni for the runtime (runtime/sfe-run.sh): its binary, log and name on
+# the bus. Only Myoni itself owns org.myoni.browser (links from other apps,
+# Transfers' buttons); a web app holding it would take the links. The cover
+# service follows sailjail's OrganizationName (packaging/harbour-myoni.desktop).
+export SFE_EXE=myoni SFE_LOG="$L" SFE_APP_NAME=Myoni SFE_ORG=org.myoni SFE_OPEN_PATH=/browser
+if [ -z "$URL" ]; then export SFE_DBUS_NAME=org.myoni.browser; else export SFE_DBUS_NAME=""; fi
+export SFE_RUN_LINE="[run] ${URL:+web app }${URL:-myoni (App Grid)}${OPEN:+, a link from another app} $(date '+%Y-%m-%d %H:%M:%S') pid $$"
+# Debugging from the build PC: MYONI_DEBUG_PORT=9222 (sfe-run.sh)
+[ -n "${MYONI_DEBUG_PORT:-}" ] && export SFE_DEBUG_PORT="$MYONI_DEBUG_PORT"
 # the marker stays the last argument (above); the link goes before it
 set -- "myoni-entry:/$MARK"
 [ -n "$OPEN" ] && set -- "myoni-open:$OPEN" "$@"
-LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/myoni" $GFX $FLAGS "$@" < /dev/null >> "$L" 2>&1
+exec /bin/sh "$D/sfe-run.sh" "$@"

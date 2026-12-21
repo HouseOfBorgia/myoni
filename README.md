@@ -29,9 +29,13 @@ GitHub carries the `harbour-myoni` RPM.
 - `app/` the Electron app: `main/` (main process), `preload/` (pages and
   the toolbar), `ui/` (the toolbar, tab view and settings), `vendor/`
   (Readability, autoconsent)
-- `native/` built in the Sailfish SDK: stand-in libraries for what Electron
-  expects from a desktop, the EGL adapter for the phone's graphics, the
-  camera bridge, `sfoshelper` (keyboard, D-Bus)
+- `runtime/` the Sailfish Electron runtime, for any Electron app (Myoni is
+  the first): `native/` built in the Sailfish SDK (stand-in libraries for
+  what Electron expects from a desktop, the EGL adapter for the phone's
+  graphics, the cover and camera bridges, `sfoshelper` for the keyboard and
+  D-Bus, the `/usr/bin` launcher), `sfe-run.sh` (starts an app in lipstick;
+  an app's own start script, Myoni's `tools/myoni-app.sh`, says who it is
+  through `SFE_*` variables) and `tools/fuses.py` (Electron's fuses)
 - `packaging/` the RPM: `harbour-myoni.spec`, the App Grid entry and
   `/usr/bin/harbour-myoni`
 - `icons/` the app icon: `icon.svg` and the App Grid sizes drawn from it

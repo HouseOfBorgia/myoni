@@ -5,7 +5,7 @@
 // keyboard bridge (kbd.cpp, from the CEF probe, engine commit bde08a9),
 // downloads in Sailfish Transfers (xfer.cpp), and cover buttons, media
 // commands and location (sfos.cpp). Started by app/main/helper.js.
-// MYONI_KBD=0 leaves the keyboard out.
+// SFE_KBD=0 leaves the keyboard out.
 //
 // stdin, one JSON object per line, from Myoni's main process:
 //   {"op":"focus","kind":"text","im":"","fc":1,"pred":1[,"rs":1][,"text":"..","cur":3,"anc":3]}
@@ -19,7 +19,7 @@
 // "[kbd]" and "[xfer]" log lines go to stderr. Exits when stdin closes or on SIGTERM/SIGINT,
 // in both cases through kbd::stop(), which hides and resets the keyboard if a
 // field had it. Word prediction follows each focus's "pred" (Myoni's setting),
-// else MYONI_KBD_PREDICT=1.
+// else SFE_KBD_PREDICT=1.
 
 #include "kbd.h"
 #include "sfos.h"
@@ -100,9 +100,9 @@ int main(int argc, char* argv[]) {
     sigs = new QSocketNotifier(g_sigPipe[0], QSocketNotifier::Read, &app);
     QObject::connect(sigs, &QSocketNotifier::activated, [](int) { QCoreApplication::quit(); });
   }
-  const char* k = getenv("MYONI_KBD");
+  const char* k = getenv("SFE_KBD");
   const bool useKbd = !(k && (!strcmp(k, "0") || !strcmp(k, "false")));
-  const char* p = getenv("MYONI_KBD_PREDICT");
+  const char* p = getenv("SFE_KBD_PREDICT");
   const bool predict = p && (!strcmp(p, "1") || !strcmp(p, "true"));
 
   kbd::Sink s;

@@ -51,7 +51,7 @@
 namespace kbd {
 namespace {
 
-const char kConn[] = "myoni-maliit";
+const char kConn[] = "sfe-maliit";
 const char kServerPath[] = "/com/meego/inputmethod/uiserver1";
 const char kServerIface[] = "com.meego.inputmethod.uiserver1";
 const char kContextPath[] = "/com/meego/inputmethod/inputcontext";

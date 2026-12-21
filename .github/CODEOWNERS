@@ -6,11 +6,11 @@
 /tools/deps.json         @HouseOfBorgia
 /tools/fetch.sh          @HouseOfBorgia
 /tools/build.sh          @HouseOfBorgia
-/tools/fuses.py          @HouseOfBorgia
 /tools/gen-preload.py    @HouseOfBorgia
 /tools/electron-watch.py @HouseOfBorgia
 /tools/myoni.sh          @HouseOfBorgia
 /tools/myoni-app.sh      @HouseOfBorgia
+/runtime/                @HouseOfBorgia
 /app/package.json        @HouseOfBorgia
 /app/package-lock.json   @HouseOfBorgia
 /packaging/              @HouseOfBorgia

@@ -41,7 +41,7 @@
  *       Without the fence extension every wait counts as late_comp (as
  *       before). With libswapahead.so preloaded (myoni.sh default since
  *       M1.5; arm nsa leaves it out) the GPU wait moves to that library's
- *       helper thread: the shim calls its myoni_swap_begin/end around each
+ *       helper thread: the shim calls its sfe_swap_begin/end around each
  *       real swap and makes no fences (the swap only waits for the frame
  *       callback; GPU times are in the "[swapahead]" lines). thr_run/thr_rq:
  *       per gap between swaps, ms the swapping thread (Chromium's GPU
@@ -317,8 +317,8 @@ __attribute__((constructor)) static void shim_init(void) {
   const char* any = getenv("EGLSHIM_LOCK_ANY");
   lock_any = any && *any && *any != '0';
   LOG("loaded %s", path);
-  swap_begin_hook = (void (*)(void))dlsym(RTLD_DEFAULT, "myoni_swap_begin");
-  swap_end_hook = (void (*)(void))dlsym(RTLD_DEFAULT, "myoni_swap_end");
+  swap_begin_hook = (void (*)(void))dlsym(RTLD_DEFAULT, "sfe_swap_begin");
+  swap_end_hook = (void (*)(void))dlsym(RTLD_DEFAULT, "sfe_swap_end");
   if (!swap_begin_hook || !swap_end_hook)
     swap_begin_hook = swap_end_hook = NULL;
   else

@@ -89,7 +89,7 @@ const store = new Store(app.getPath('userData'));
 const dial = new Dial(store);   // the address editor's speed dial (main/dial.js)
 // Black/white OLED fix: this panel lights pixels slowly from fully off, so
 // white text moving on pure black dims and turns purple until it stops (phone
-// video 2026-12-16; Sailfish Browser too). The EGL shim (native/eglshim)
+// video 2026-12-16; Sailfish Browser too). The EGL shim (runtime/native/eglshim)
 // raises every colour channel to at least LIFT_LEVEL/255 before each swap,
 // reading the level from this file on its first swap and every 2 s after (so
 // the setting applies at once). 10 (#0a0a0a) looked best on the phone of the

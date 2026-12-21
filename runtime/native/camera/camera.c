@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-/* camera.c -- libmyonicam.so: the phone's cameras for Chromium, preloaded
+/* camera.c -- libsfecam.so: the phone's cameras for Chromium, preloaded
  * (myoni.sh), active only in Chromium's video capture service process
  * (unsandboxed: --service-sandbox-type=none).
  *
@@ -11,12 +11,12 @@
  * devices: /dev/video90 the back camera, /dev/video91 the front one (Chromium
  * lists them in that order; their names say which). A device is an eventfd:
  * poll() works as is, readable while frames wait. Frames come from a
- * source.h source -- gecko-camera (libmyonicam-gecko.so) on the phone, a
- * test pattern on the PC (MYONI_CAM=pattern) -- turned upright (the
+ * source.h source -- gecko-camera (libsfecam-gecko.so) on the phone, a
+ * test pattern on the PC (SFE_CAM=pattern) -- turned upright (the
  * sensor's mounting angle) into I420. Chromium's own /dev/video* nodes
  * (the phone's video codecs) are hidden from it here.
  *
- * MYONI_CAM: unset = gecko-camera, "pattern" = the test pattern, "off". */
+ * SFE_CAM: unset = gecko-camera, "pattern" = the test pattern, "off". */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <dlfcn.h>
@@ -184,13 +184,13 @@ static const struct cam_source *load_gecko(void)
   char *slash = strrchr(path, '/');
   if (!slash)
     return NULL;
-  snprintf(slash + 1, sizeof path - (size_t)(slash + 1 - path), "libmyonicam-gecko.so");
+  snprintf(slash + 1, sizeof path - (size_t)(slash + 1 - path), "libsfecam-gecko.so");
   void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   if (!h) {
     say("no camera source: %s", dlerror());
     return NULL;
   }
-  const struct cam_source *(*get)(void) = (const struct cam_source *(*)(void))dlsym(h, "myonicam_gecko");
+  const struct cam_source *(*get)(void) = (const struct cam_source *(*)(void))dlsym(h, "sfecam_gecko");
   return get ? get() : NULL;
 }
 
@@ -213,7 +213,7 @@ static void find_locked(void)
   struct cam found[MAXCAM];
   int nfound = 0;
   __atomic_store_n(&ncams, 0, __ATOMIC_RELEASE);   /* a call from inside the lookup sees none yet */
-  const char *mode = getenv("MYONI_CAM");
+  const char *mode = getenv("SFE_CAM");
   src = mode && !strcmp(mode, "pattern") ? &pattern : load_gecko();
   if (!src)
     return;
@@ -470,9 +470,9 @@ static int fake_ioctl(struct dev *d, unsigned int req, void *arg)
   case VIDIOC_QUERYCAP: {
     struct v4l2_capability *q = arg;
     memset(q, 0, sizeof *q);
-    snprintf((char *)q->driver, sizeof q->driver, "myoni");
+    snprintf((char *)q->driver, sizeof q->driver, "sailfish");
     snprintf((char *)q->card, sizeof q->card, "%s", c->name);
-    snprintf((char *)q->bus_info, sizeof q->bus_info, "platform:myoni-camera-%d", d->cam);
+    snprintf((char *)q->bus_info, sizeof q->bus_info, "platform:sailfish-camera-%d", d->cam);
     q->version = 0x050a00;
     q->device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
     q->capabilities = q->device_caps | V4L2_CAP_DEVICE_CAPS;
@@ -1054,7 +1054,7 @@ EXPORT int statx(int dirfd, const char *path, int flags, unsigned int mask, stru
 
 __attribute__((constructor)) static void init(void)
 {
-  const char *mode = getenv("MYONI_CAM");
+  const char *mode = getenv("SFE_CAM");
   if (mode && !strcmp(mode, "off"))
     return;
   char cmd[4096];

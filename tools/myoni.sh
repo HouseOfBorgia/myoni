@@ -78,10 +78,10 @@ PAT="$D/myon[i] "   # Myoni and its subprocesses, not this script
 # swap-ahead (Chromium's swap does not wait for the GPU; arm nsa leaves it out).
 PRE="$D/libcrashtrace.so $D/libgtkhide.so"
 SA="$D/libswapahead.so"
-# the cover in the app switcher (needs swap-ahead's window; MYONI_COVER=0 off)
-[ -f "$D/libmyonicover.so" ] && PRE="$PRE $D/libmyonicover.so"
-# the cameras for Chromium's capture process (MYONI_CAM=off: none)
-[ -f "$D/libmyonicam.so" ] && PRE="$PRE $D/libmyonicam.so"
+# the cover in the app switcher (needs swap-ahead's window; SFE_COVER=0 off)
+[ -f "$D/libsfecover.so" ] && PRE="$PRE $D/libsfecover.so"
+# the cameras for Chromium's capture process (SFE_CAM=off: none)
+[ -f "$D/libsfecam.so" ] && PRE="$PRE $D/libsfecam.so"
 # touch timing ([touch] lines; arm tt: lipstick's times; arm nt: left out)
 TT=""
 [ -f "$D/libtouchtime.so" ] && TT="$D/libtouchtime.so"
@@ -97,6 +97,10 @@ export QT_QPA_PLATFORM=wayland
 export NO_AT_BRIDGE=1
 export MYONI_URL="${2:-}" MYONI_STATS=1 MYONI_ZOOM=2.5 MYONI_KBD=1
 export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
+# Myoni for the runtime's parts (as myoni-app.sh: runtime/sfe-run.sh): the
+# preloaded libraries find the browser process by SFE_EXE; sfoshelper's
+# names on the bus (runtime/native/sfoshelper/ident.h)
+export SFE_EXE=myoni SFE_APP_NAME=Myoni SFE_ORG=org.myoni SFE_OPEN_PATH=/browser SFE_DBUS_NAME=org.myoni.browser
 
 # Scale 1 (lipstick sends no fractional scale; a forced device scale breaks
 # the input region on Wayland), page zoom 2.5x instead: pages lay out 413 CSS
@@ -125,7 +129,7 @@ for a in "$@"; do
     ni)   NICE="nice -n 10" ;;
     cb)   CB=1 ;;
     rn)   RN=1 ;;
-    tt)   export MYONI_TOUCH_TIME=1 ;;
+    tt)   export SFE_TOUCH_TIME=1 ;;
     nt)   TT="" ;;
     kal)  FEAT="$FEAT,ResamplingScrollEvents:predictor/kalman" ;;
     eq)   FEAT="$FEAT,WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue" ;;
@@ -302,7 +306,7 @@ report() {
       echo "journal (mpris/amber lines this run): ${j:-none readable}"
     fi
   fi
-  # M2: the cover (libmyonicover.so, main/lipstick.js), links for other
+  # M2: the cover (libsfecover.so, main/lipstick.js), links for other
   # apps, location, notifications, reader view, web apps
   if grep -q -E '^\[(cover|loc|notify)\]|\] t=[0-9.]+ (cover:|opened in another app|location|notification|reader view|web app|window lost focus|window has focus|pages hidden|pages shown|window shown|window in the background)' "$L"; then
     echo "-- Sailfish integration (cover, links, location, notifications, reader, web apps)"

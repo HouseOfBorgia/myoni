@@ -1,0 +1,67 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The Myoni authors
+# sfe-run.sh -- the Sailfish Electron runtime's start: an Electron app in
+# lipstick with the runtime's setup (Wayland, the GPU through ANGLE and
+# eglshim with its 90 Hz frame clock, the preloaded libraries, the Sailfish
+# session's environment). An app's own start script (Myoni's: myoni-app.sh)
+# says who the app is and runs this with the app's Electron arguments:
+#   SFE_EXE         the Electron binary's file name in this folder (Myoni's
+#                   bundle: myoni)
+#   SFE_LOG         the log file: appended (a second start must not empty
+#                   the running copy's log), moved to .old past 4 MB; unset:
+#                   stderr
+#   SFE_RUN_LINE    a line for the log before the run (Myoni's "[run] ...")
+#   SFE_APP_NAME, SFE_ORG, SFE_DBUS_NAME, SFE_OPEN_PATH
+#                   the app on the bus, for sfoshelper (runtime/native/
+#                   sfoshelper/ident.h)
+#   SFE_DEBUG_PORT  Chromium's DevTools port on the phone's own loopback
+#                   address, reached through an SSH tunnel (ssh -L
+#                   9222:127.0.0.1:9222); by hand only, never the launcher
+# POSIX sh (BusyBox). Myoni's tools/myoni.sh (the phone test runs) has the
+# same setup as its default arm (std, swap-ahead): keep the two in step.
+D=$(cd "$(dirname "$0")" && pwd)
+[ "$(id -u)" = 0 ] && { echo "Run as defaultuser, not root." >&2; exit 1; }
+EXE="${SFE_EXE:-electron}"
+case "$EXE" in ""|*/*) echo "SFE_EXE: a file name in $D" >&2; exit 2 ;; esac
+[ -x "$D/$EXE" ] || { echo "no $D/$EXE" >&2; exit 2; }
+# the preloaded libraries find the app's browser process by its binary
+export SFE_EXE="$EXE"
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/100000}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/100000/dbus/user_bus_socket}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-../../display/wayland-0}"
+export QT_QPA_PLATFORM=wayland
+export NO_AT_BRIDGE=1
+export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
+# The languages pages see (navigator.languages, Accept-Language): from LANG
+# alone Chromium lists each twice ("en-GB, en, en"), which no phone's
+# browser does; LANGUAGE set to the same gives "en-GB, en"
+# (no LANG, or C/POSIX: en_US, as Chromium's default, so workers list it the
+# same way too: "en-US, en", not "en-US" against the pages' "en-US, en")
+if [ -z "$LANGUAGE" ]; then
+  case "${LANG%%.*}" in
+    ""|C|POSIX) export LANGUAGE=en_US ;;
+    *) export LANGUAGE="${LANG%%.*}" ;;
+  esac
+fi
+
+FLAGS="--enable-logging=stderr --touch-events=enabled --disable-background-networking --ui-toolkit=fallback"
+case "${SFE_DEBUG_PORT:-}" in
+  "") ;;
+  *[!0-9]*) echo "SFE_DEBUG_PORT: a port number" >&2; exit 2 ;;
+  *) FLAGS="$FLAGS --remote-debugging-address=127.0.0.1 --remote-debugging-port=$SFE_DEBUG_PORT"
+     echo "DevTools on 127.0.0.1:$SFE_DEBUG_PORT" >&2 ;;
+esac
+GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
+PRE="$D/libcrashtrace.so $D/libgtkhide.so $D/libswapahead.so"
+[ -f "$D/libsfecover.so" ] && PRE="$PRE $D/libsfecover.so"
+[ -f "$D/libsfecam.so" ] && PRE="$PRE $D/libsfecam.so"
+
+cd "$D" || exit 1
+if [ -n "${SFE_LOG:-}" ]; then
+  [ -f "$SFE_LOG" ] && [ "$(wc -c < "$SFE_LOG")" -gt 4000000 ] && mv -f "$SFE_LOG" "$SFE_LOG.old"
+  [ -n "${SFE_RUN_LINE:-}" ] && printf '%s\n' "$SFE_RUN_LINE" >> "$SFE_LOG"
+  LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/$EXE" $GFX $FLAGS "$@" < /dev/null >> "$SFE_LOG" 2>&1
+fi
+LD_LIBRARY_PATH="$D" LD_PRELOAD="$PRE" exec "$D/$EXE" $GFX $FLAGS "$@" < /dev/null

@@ -566,7 +566,7 @@ function tellAutoplay() {
   } catch (e) { /* none */ }
 }
 
-// ---- cameras (native/camera: the phone's cameras as V4L2 devices for
+// ---- cameras (runtime/native/camera: the phone's cameras as V4L2 devices for
 // Chromium, named "Back camera", "Front camera", "Back camera 2"). Chromium can't tell
 // which way a Linux camera faces, so a page asking for facingMode got the
 // first camera (the back one) or, asking for an exact one, nothing. Here

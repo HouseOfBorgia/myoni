@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 // downloads.js -- downloads: saved to ~/Downloads without asking, listed in
 // Myoni (menu > Downloads) and in Sailfish Transfers, through sfoshelper
-// (native/sfoshelper/xfer.cpp). Interrupted downloads resume: in the same
+// (runtime/native/sfoshelper/xfer.cpp). Interrupted downloads resume: in the same
 // run with item.resume(), after a restart with
 // session.createInterruptedDownload() from what the store kept (address
 // chain, ETag, Last-Modified) and the size of the partial file.

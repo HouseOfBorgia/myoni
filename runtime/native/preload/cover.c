@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-/* cover.c -- libmyonicover.so: Myoni's side of lipstick that Qt apps get
+/* cover.c -- libsfecover.so: Myoni's side of lipstick that Qt apps get
  * from Silica and qtwayland:
  *   - the cover in the app switcher (the tile of a minimised app), with
  *     cover buttons;
@@ -24,13 +24,13 @@
  *   serialised by QDataStream.
  *
  * This library is preloaded into Myoni's browser process (myoni.sh) and only
- * acts there (no --type= argument, MYONI_COVER not 0). Its thread:
+ * acts there (no --type= argument, SFE_COVER not 0). Its thread:
  *   - opens its own Wayland connection (same process, so lipstick takes the
  *     cover as Myoni's) and maps the cover with wl_shell, drawn from
  *     $XDG_RUNTIME_DIR/myoni-cover-<pid>/cover.bin, which the main process
  *     writes (app/main/cover.js; "MYCV", width, height, premultiplied BGRA);
  *   - on Myoni's own connection (the display and the window surface that
- *     libswapahead.so saw hybris draw to: myoni_main_surface()), sets the
+ *     libswapahead.so saw hybris draw to: sfe_main_surface()), sets the
  *     window's SAILFISH_COVER_WINDOW and _APP_COVER_ACTION (from "actions",
  *     also written by the main process) through its own event queue, as
  *     hybris shares that connection;
@@ -390,7 +390,7 @@ static void (*es_listener[])(void) = {(void (*)(void))es_visibility, (void (*)(v
                                       (void (*)(void))es_close};
 
 static int memfd(size_t size) {
-  int fd = (int)syscall(SYS_memfd_create, "myoni-cover", 1 /* MFD_CLOEXEC */);
+  int fd = (int)syscall(SYS_memfd_create, "sfe-cover", 1 /* MFD_CLOEXEC */);
   if (fd < 0)
     return -1;
   if (ftruncate(fd, (off_t)size)) {
@@ -556,7 +556,7 @@ static int main_link(void* surface, struct wl_display* d) {
   W.add_listener(reg, reg_listener, &M.ext);
   W.roundtrip_queue(d, M.q);
   if (!M.ext) {
-    LOG("no qt_surface_extension on Myoni's connection\n");
+    LOG("no qt_surface_extension on the app's connection\n");
     return 0;
   }
   a[0].o = NULL;
@@ -692,8 +692,8 @@ static void* thread(void* arg) {
   /* the window exists once hybris draws to it */
   for (int i = 0; i < 600 && !(s && md); i++) {
     if (!main_surface) {
-      *(void**)&main_surface = dlsym(RTLD_DEFAULT, "myoni_main_surface");
-      *(void**)&main_display = dlsym(RTLD_DEFAULT, "myoni_main_display");
+      *(void**)&main_surface = dlsym(RTLD_DEFAULT, "sfe_main_surface");
+      *(void**)&main_display = dlsym(RTLD_DEFAULT, "sfe_main_display");
     }
     if (main_surface && main_display) {
       s = main_surface();
@@ -703,7 +703,7 @@ static void* thread(void* arg) {
       usleep(100 * 1000);
   }
   if (!(s && md)) {
-    LOG("Myoni's window not seen (libswapahead.so missing?): no cover\n");
+    LOG("the app's window not seen (libswapahead.so missing?): no cover\n");
     return NULL;
   }
   /* the folder shared with the main process: a real folder of this user's,
@@ -778,10 +778,10 @@ static void* thread(void* arg) {
 }
 
 __attribute__((constructor)) static void init(void) {
-  const char* e = getenv("MYONI_COVER");
+  const char* e = getenv("SFE_COVER");
   if (e && *e == '0')
     return;
-  /* only Myoni's browser process: no --type= argument */
+  /* only the app's browser process: no --type= argument */
   char cmd[4096];
   int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
   if (fd < 0)
@@ -794,14 +794,16 @@ __attribute__((constructor)) static void init(void) {
   for (char* p = cmd; p < cmd + n; p += strlen(p) + 1)
     if (!strncmp(p, "--type=", 7))
       return;
-  /* the browser binary itself (myoni, or electron on a PC), not the
-   * other programs that inherit LD_PRELOAD (sfoshelper, crashpad) */
+  /* the app's Electron binary itself ($SFE_EXE from the runtime's start
+   * script, or electron on a PC), not the other programs that inherit
+   * LD_PRELOAD (sfoshelper, crashpad) */
   const char* base = strrchr(cmd, '/');
   base = base ? base + 1 : cmd;
-  if (strcmp(base, "myoni") && strcmp(base, "electron"))
+  const char* exe = getenv("SFE_EXE");
+  if (strcmp(base, exe && *exe ? exe : "electron") && strcmp(base, "electron"))
     return;
   const char* rt = getenv("XDG_RUNTIME_DIR");
-  snprintf(g_dir, sizeof g_dir, "%s/myoni-cover-%d", rt && *rt ? rt : "/tmp", (int)getpid());
+  snprintf(g_dir, sizeof g_dir, "%s/sfe-cover-%d", rt && *rt ? rt : "/tmp", (int)getpid());
   if (!load()) {
     LOG("libwayland-client not usable: no cover\n");
     return;

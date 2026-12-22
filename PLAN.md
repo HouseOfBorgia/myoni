@@ -1491,6 +1491,33 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   so that installing harbour-myoni alone pulls the runtime in; until then both files by hand.
   Whether Harpoon installs two RPMs of one release: unknown, to check.
 
+- **RPM repository (release machinery, 2026-12-22)**: tools/repo.sh signs the two RPMs (rpmsign,
+  version 4 RSA/SHA-256 signatures, checked with only packaging/RPM-GPG-KEY-myoni) and writes
+  an rpm-md site (createrepo_c, gzip metadata for any libzypp; repomd.xml signed, the key
+  beside it as repomd.xml.key where libzypp looks; myoni.repo with gpgcheck and
+  repo_gpgcheck; index.html). release.yml: the publish job signs the RPMs with the release
+  environment's secret MYONI_REPO_KEY (refuses without it), makes the site before anything is
+  published, then checksums, attestations and the release as before; a pages job deploys the
+  site (upload-pages-artifact + deploy-pages, pinned): https://houseofborgia.github.io/myoni.
+  Not a gh-pages branch: the runtime RPM is 97.8 MB and git refuses files over 100 MB; Pages
+  has no file limit, 1 GB a site, 100 GB a month soft (about 1000 runtime downloads). The
+  site holds the latest release only. ci.yml makes the site from each build with a
+  throwaway key (artifact repo-check, two days). Found: Sailfish ships GnuPG 2.0.4 as gpg2
+  only (the last GPLv2 one; libzypp checks with it), which signs version 3 with SHA-1 unless
+  told: hence an RSA key, --digest-algo sha256 and --no-force-v3-sigs. Harpoon (source read):
+  installs a release's other RPM with the app when the app requires it and the vendor
+  matches (both empty), one transaction; only the app's own same version is refused. Each
+  Myoni release also re-ships the runtime with release 1.<Myoni version>, so every update
+  downloads it again (98 MB): a runtime release number that changes only with the runtime
+  would need Harpoon to skip an already installed companion (later). Done on GitHub
+  (operator's OK, 2026-12-22): the repository key (RSA 4096, no expiry, no passphrase,
+  fingerprint 27F84E992678B47B08AEA9FC8ECFB9D34C2BCEF2; public half packaging/RPM-GPG-KEY-myoni,
+  private half the release environment's secret MYONI_REPO_KEY, a copy and the revocation
+  certificate kept off the repo by the operator); Pages on (source: GitHub Actions); the
+  github-pages environment allows main and v* tags; the release environment needs the
+  owner's approval and takes v* tags only. To do: a phone test of the repository (throwaway
+  key, dir: repo: remove both, pkcon install harbour-myoni pulls the runtime).
+
 - **A real 2.5x device scale instead of page zoom** (2026-12-22, after the caret round 2: with
   it Chromium's own caret and handles would be the right size, and the page-side caret with
   its site cases could go): a post-release probe. Blocker from the CEF probe (2026-12-08):

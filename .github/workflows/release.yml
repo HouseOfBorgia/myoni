@@ -7,6 +7,11 @@
 # GitHub release with build attestations (Sigstore, signed by this workflow)
 # and their checksums. Harpoon (github.com/JuhaniLehtimaeki/Harpoon) finds
 # releases like this, and can refuse a package this workflow didn't sign.
+# The RPMs are signed first with the repository key (the release
+# environment's secret MYONI_REPO_KEY, the private half of
+# packaging/RPM-GPG-KEY-myoni), and the same two make the RPM repository on
+# GitHub Pages (tools/repo.sh): installing harbour-myoni from it pulls in
+# the runtime.
 # An annotated tag's message becomes the release notes:
 #   git tag -a v0.2.0 -m 'What is new'
 # electron-release.yml tags a merged Electron update and starts this on the
@@ -71,11 +76,20 @@ jobs:
       id-token: write      # signing the attestation (Sigstore)
       attestations: write  # keeping it with the repository, where Harpoon looks
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: harbour-myoni
           path: out
-      - name: The packages and their checksums
+      - name: Signing and repository tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends createrepo-c rpm
+      - name: The packages, signed, and their checksums
+        env:
+          MYONI_REPO_KEY: ${{ secrets.MYONI_REPO_KEY }}
         run: |
           V="${GITHUB_REF_NAME#v}"
           RPM="harbour-myoni-$V-1.aarch64.rpm"
@@ -85,11 +99,25 @@ jobs:
           test -n "$RTRPM" || { ls -l out; echo "::error::no sailfish-electron RPM of release 1.$V"; exit 1; }
           mkdir rel
           mv "out/$RPM" "out/$RTRPM" rel/
+          if [ -z "$MYONI_REPO_KEY" ]; then
+            echo "::error::no MYONI_REPO_KEY in the release environment's secrets"
+            exit 1
+          fi
+          mkdir -m 700 "$RUNNER_TEMP/k"
+          printf '%s\n' "$MYONI_REPO_KEY" > "$RUNNER_TEMP/k/key.asc"
+          TMPDIR="$RUNNER_TEMP" tools/repo.sh sign "$RUNNER_TEMP/k/key.asc" "rel/$RTRPM" "rel/$RPM"
           cd rel
           sha256sum "$RTRPM" "$RPM" > SHA256SUMS
           cat SHA256SUMS
           echo "RPM=$RPM" >> "$GITHUB_ENV"
           echo "RTRPM=$RTRPM" >> "$GITHUB_ENV"
+      - name: The RPM repository (before anything is published)
+        run: |
+          PAGES="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
+          TMPDIR="$RUNNER_TEMP" tools/repo.sh make "$RUNNER_TEMP/k/key.asc" site "$PAGES" "rel/$RTRPM" "rel/$RPM"
+      - name: The key file goes
+        if: always()
+        run: rm -f "$RUNNER_TEMP/k/key.asc"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: |
@@ -99,6 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          PAGES="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           # an annotated tag's message, without a signature
           ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object.type + " " + .object.sha')
           case "$ref" in
@@ -113,6 +142,7 @@ jobs:
             echo 'For 64-bit phones (aarch64) with Sailfish OS 5.1 or later.'
             echo
             echo "- With [Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon): add \`https://github.com/$GITHUB_REPOSITORY\`. Harpoon keeps Myoni up to date. For the strictest check, set Myoni's *Check build provenance* to \"Refuse unless verified\", the workflow to \`release.yml\` and the refs to \`refs/tags/.*\`."
+            echo "- From Myoni's RPM repository, which also brings in the runtime: in a terminal on the phone, \`devel-su\`, then \`zypper addrepo $PAGES/myoni.repo\`, \`zypper refresh myoni\`, \`pkcon install harbour-myoni\` (later versions: \`pkcon refresh\`, \`pkcon update\`)."
             echo "- By hand: allow untrusted software (Settings, Untrusted software), download both packages, \`$RTRPM\` (the Electron runtime Myoni runs on) and \`$RPM\`, and in a terminal: \`devel-su pkcon install-local $RTRPM $RPM\`."
             echo
             echo "Each package carries a GitHub build attestation (\`gh attestation verify $RPM -R $GITHUB_REPOSITORY\`); \`SHA256SUMS\` has their checksums."
@@ -131,3 +161,24 @@ jobs:
             gh release create "$GITHUB_REF_NAME" "rel/$RTRPM" "rel/$RPM" rel/SHA256SUMS --verify-tag \
               --title "Myoni ${GITHUB_REF_NAME#v}" --notes-file notes.md "${R[@]}"
           fi
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
+        with:
+          path: site
+
+  pages:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # GitHub Pages' own environment: it must allow the version tags (v*)
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write         # the deployment
+      id-token: write      # proving it comes from this workflow
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

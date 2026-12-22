@@ -4,9 +4,10 @@
 # (tools/m1test.mjs, x64 Electron under Xvfb) and the phone build
 # (tools/build.sh in the Sailfish Platform SDK container: the bundle, the
 # update, the harbour-myoni and sailfish-electron<major> RPMs, kept as
-# artifacts for a week); also run
-# by release.yml for a version tag, which publishes the RPM. No secrets and
-# read-only: nothing here signs or publishes. Everything from
+# artifacts for a week; the RPM repository made from them with a throwaway
+# key, kept two days); also run
+# by release.yml for a version tag, which publishes the RPMs. No secrets and
+# read-only: nothing here publishes, and nothing is signed but the check. Everything from
 # outside is pinned: actions by commit, the SDK image by digest, Electron
 # and at-spi2-core by sha256 (tools/deps.json, checked by tools/fetch.sh).
 name: ci
@@ -123,6 +124,25 @@ jobs:
             ${{ runner.temp }}/work/myoni/sailfish-electron*.rpm
             ${{ runner.temp }}/work/myoni/myoni-update.tar.gz
           retention-days: 7
+      - name: The RPM repository, made with a throwaway key (tools/repo.sh)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends createrepo-c rpm
+          T="$RUNNER_TEMP/repo"
+          mkdir -p "$T/rpms" "$T/tmp"
+          mkdir -m 700 "$T/g"
+          GNUPGHOME="$T/g" gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
+            --quick-gen-key "Myoni repository check (throwaway, CI)" rsa4096 sign never
+          GNUPGHOME="$T/g" gpg --batch --armor --export-secret-keys > "$T/key.asc"
+          GNUPGHOME="$T/g" gpg --batch --armor --export > "$T/pub.asc"
+          cp "$RUNNER_TEMP"/work/myoni/harbour-myoni-*.rpm "$RUNNER_TEMP"/work/myoni/sailfish-electron*.rpm "$T/rpms/"
+          export TMPDIR="$T/tmp" MYONI_REPO_PUB="$T/pub.asc"
+          tools/repo.sh sign "$T/key.asc" "$T"/rpms/*.rpm
+          tools/repo.sh make "$T/key.asc" "$T/site" https://example.invalid/myoni "$T"/rpms/*.rpm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: repo-check
+          path: ${{ runner.temp }}/repo/site
+          retention-days: 2
       - name: The build's logs, when it failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

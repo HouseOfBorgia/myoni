@@ -1034,6 +1034,8 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   off and a tap did nothing: settingsView() never sent kbdPredict (since the switch came in,
   5b97eef), so the panel drew undefined as off and a tap set true, which it was. Fixed
   (PC: Settings reads true, off, on through the switch's own messages).
+  PHONE (build 0.4.0-0.202612220001, df94db0, 2026-12-22): switch, address-bar prediction
+  on/off and the removed "One frame ahead" all OK.
 - **Release flow**: written 2026-12-20, not run on GitHub yet. Merging electron-watch.yml's
   pull request (github-actions[bot], branch electron-*, this repository, into main, only
   tools/deps.json and app/package*.json changed) releases it: electron-release.yml tags

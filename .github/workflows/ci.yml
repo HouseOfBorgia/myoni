@@ -137,7 +137,7 @@ jobs:
           cp "$RUNNER_TEMP"/work/myoni/harbour-myoni-*.rpm "$RUNNER_TEMP"/work/myoni/sailfish-electron*.rpm "$T/rpms/"
           export TMPDIR="$T/tmp" MYONI_REPO_PUB="$T/pub.asc"
           tools/repo.sh sign "$T/key.asc" "$T"/rpms/*.rpm
-          tools/repo.sh make "$T/key.asc" "$T/site" https://example.invalid/myoni "$T"/rpms/*.rpm
+          tools/repo.sh make "$T/key.asc" "$T/site" ci https://example.invalid/releases/download "$T"/rpms/*.rpm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: repo-check

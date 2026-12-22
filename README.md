@@ -21,9 +21,9 @@ GitHub carries two RPMs: `harbour-myoni` and the Electron runtime it runs on,
   GitHub build attestation): set Myoni's *Check build provenance* to "Refuse
   unless verified", the workflow to `release.yml` and the refs to
   `refs/tags/.*`, and Harpoon installs nothing else.
-- From Myoni's RPM repository on GitHub Pages, which brings the runtime in
-  too: in a terminal on the phone, `devel-su`, then
-  `zypper addrepo https://houseofborgia.github.io/myoni/myoni.repo`,
+- From Myoni's RPM repository (on GitHub Releases), which brings the
+  runtime in too: in a terminal on the phone, `devel-su`, then
+  `zypper addrepo https://github.com/HouseOfBorgia/myoni/releases/download/repodata/myoni.repo`,
   `zypper refresh myoni` and `pkcon install harbour-myoni`; later versions
   with `pkcon refresh` and `pkcon update`. The packages and the repository
   are signed with the key in `packaging/RPM-GPG-KEY-myoni`.
@@ -71,8 +71,8 @@ A release: raise the version in `app/package.json` (and
 checks, builds `harbour-myoni-0.2.0-1.aarch64.rpm` and the runtime's RPM,
 signs both (the `release` environment's secret `MYONI_REPO_KEY`; the
 environment waits for the owner's approval and takes only version tags), publishes
-them as a GitHub release and puts them in the RPM repository on GitHub Pages
-(`tools/repo.sh`). Electron's
+them as a GitHub release and updates the RPM repository's metadata in the
+prerelease `repodata` (`tools/repo.sh`). Electron's
 security releases need no tag: `electron-watch.yml` opens a pull request for
 one, and merging it tags and releases it (`electron-release.yml`).
 

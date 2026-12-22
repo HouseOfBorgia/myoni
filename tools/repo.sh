@@ -1,28 +1,36 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The Myoni authors
-# repo.sh -- Myoni's RPM repository (rpm-md), as release.yml publishes it on
-# GitHub Pages: installing harbour-myoni from it pulls in the runtime it
-# requires (sailfish-electron<major>), as zypper and PackageKit resolve it.
+# repo.sh -- Myoni's RPM repository (rpm-md), kept on GitHub Releases as
+# release.yml publishes it: installing harbour-myoni from it pulls in the
+# runtime it requires (sailfish-electron<major>), as zypper and PackageKit
+# resolve it.
+#
+# Release files have no folders: a file is <base>/<tag>/<name>, with <base>
+# https://github.com/<owner>/<repo>/releases/download. So <base> is the
+# repository's baseurl, and libzypp's <baseurl>/repodata/repomd.xml is the
+# file repomd.xml of a release tagged "repodata" (a prerelease that holds
+# only the metadata); the packages stay in their own release, <tag>/<name>.
 #
 #   tools/repo.sh sign <key file> <rpm>...
 #       signs the RPMs in place with the private key in <key file> (armored,
 #       no passphrase: it is a GitHub environment secret), after checking
 #       that it is the key of packaging/RPM-GPG-KEY-myoni; then checks the
 #       signatures with only that public key (rpmkeys -K)
-#   tools/repo.sh make <key file> <site> <base URL> <rpm>...
-#       writes the site into <site> (a new or empty folder):
-#         index.html            how to add the repository
-#         myoni.repo            for zypper ar (gpgkey included)
-#         RPM-GPG-KEY-myoni     the public key
-#         aarch64/              the RPMs and repodata/, its repomd.xml
-#                               signed (.asc) and the key beside it (.key,
-#                               where libzypp looks for an unknown one)
-#       <base URL> is where <site> is served (https://<owner>.github.io/<repo>)
+#   tools/repo.sh make <key file> <site> <tag> <base URL> <rpm>...
+#       writes, into <site> (a new or empty folder), the layout <base URL>
+#       serves:
+#         <tag>/                the RPMs (already in release <tag>)
+#         repodata/             the files of release "repodata": the
+#                               metadata, repomd.xml signed (.asc) and the
+#                               key beside it (.key, where libzypp looks for
+#                               an unknown one), myoni.repo for zypper
+#                               addrepo (gpgkey included), RPM-GPG-KEY-myoni
+#       Locally, any server of <site> (or a dir: repository) works the same.
 #
-# Needs gpg (or gpg2), rpmsign, rpmkeys and createrepo_c (Ubuntu: rpm, createrepo-c;
-# the Sailfish SDK has them). The metadata is compressed with gzip, which
-# every libzypp reads (createrepo_c 1.x defaults to zstd).
+# Needs gpg (or gpg2), rpmsign, rpmkeys and createrepo_c (Ubuntu: rpm,
+# createrepo-c; the Sailfish SDK has them). The metadata is compressed with
+# gzip, which every libzypp reads (createrepo_c 1.x defaults to zstd).
 set -euo pipefail
 
 R="$(cd "$(dirname "$0")/.." && pwd)"
@@ -91,52 +99,44 @@ case "$cmd" in
     check "$@"
     ;;
   make)
-    [ $# -ge 4 ] || die "usage: repo.sh make <key file> <site> <base URL> <rpm>..."
-    keyring "$1"; S="$2"; BASE="${3%/}"; shift 3
+    [ $# -ge 5 ] || die "usage: repo.sh make <key file> <site> <tag> <base URL> <rpm>..."
+    keyring "$1"; S="$2"; TAG="$3"; BASE="${4%/}"; shift 4
+    case "$TAG" in ''|repodata|*/*|.*) die "not a usable release tag: $TAG" ;; esac
     mkdir -p "$S"
     [ -z "$(ls -A "$S")" ] || die "$S is not empty"
     check "$@"
-    mkdir "$S/aarch64"
+    mkdir "$S/$TAG"
     for f in "$@"; do
       case "$f" in *.aarch64.rpm|*.noarch.rpm) ;; *) die "not an aarch64 or noarch RPM: $f" ;; esac
-      cp -p "$f" "$S/aarch64/"
+      cp -p "$f" "$S/$TAG/"
     done
-    createrepo_c --quiet --no-database --general-compress-type gz "$S/aarch64"
+    # (the packages' locations come out as <tag>/<name>)
+    createrepo_c --quiet --no-database --general-compress-type gz "$S"
+    M="$S/repodata"
     gpg --batch --yes --armor --local-user "$FPR" --digest-algo sha256 --no-force-v3-sigs --detach-sign \
-        --output "$S/aarch64/repodata/repomd.xml.asc" "$S/aarch64/repodata/repomd.xml"
-    gpg --batch --verify "$S/aarch64/repodata/repomd.xml.asc" "$S/aarch64/repodata/repomd.xml" 2>/dev/null \
+        --output "$M/repomd.xml.asc" "$M/repomd.xml"
+    gpg --batch --verify "$M/repomd.xml.asc" "$M/repomd.xml" 2>/dev/null \
       || die "the repomd.xml signature does not verify"
-    cp "$PUB" "$S/aarch64/repodata/repomd.xml.key"
-    cp "$PUB" "$S/RPM-GPG-KEY-myoni"
-    cat > "$S/myoni.repo" <<EOF
+    cp "$PUB" "$M/repomd.xml.key"
+    cp "$PUB" "$M/RPM-GPG-KEY-myoni"
+    cat > "$M/myoni.repo" <<REPO
 [myoni]
 name=Myoni (aarch64)
 enabled=1
 autorefresh=1
-baseurl=$BASE/aarch64/
+baseurl=$BASE
 type=rpm-md
 gpgcheck=1
 repo_gpgcheck=1
-gpgkey=$BASE/RPM-GPG-KEY-myoni
-EOF
-    {
-      echo '<!DOCTYPE html>'
-      echo '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-      echo '<title>Myoni RPM repository</title></head><body>'
-      echo '<h1>Myoni RPM repository</h1>'
-      echo '<p>For 64-bit phones (aarch64) with Sailfish OS 5.1 or later. Installing Myoni'
-      echo 'from here also installs the Electron runtime it runs on.</p>'
-      echo '<p>In a terminal on the phone (Settings, Developer tools):</p>'
-      printf '<pre>devel-su\nzypper addrepo %s/myoni.repo\nzypper refresh myoni\npkcon install harbour-myoni\nexit</pre>\n' "$BASE"
-      echo "<p>Key fingerprint: <code>$FPR</code> (<a href=\"RPM-GPG-KEY-myoni\">RPM-GPG-KEY-myoni</a>).</p>"
-      echo '<p>Packages:</p><ul>'
-      for f in "$@"; do
-        b=$(basename "$f")
-        echo "<li><a href=\"aarch64/$b\">$b</a><br><code>$(sha256sum "$f" | cut -d' ' -f1)</code></li>"
-      done
-      echo '</ul><p>Source: <a href="https://github.com/HouseOfBorgia/myoni">github.com/HouseOfBorgia/myoni</a></p>'
-      echo '</body></html>'
-    } > "$S/index.html"
+gpgkey=$BASE/repodata/RPM-GPG-KEY-myoni
+REPO
+    # every location the metadata names is <tag>/<name> or repodata/<name>
+    if zcat "$M"/*-primary.xml.gz | grep -o '<location href="[^"]*"' | grep -v "href=\"$TAG/[^/\"]*\"" | grep -q .; then
+      die "a package location is not $TAG/<name>"
+    fi
+    if grep -o '<location href="[^"]*"' "$M/repomd.xml" | grep -v 'href="repodata/[^/"]*"' | grep -q .; then
+      die "a metadata location is not repodata/<name>"
+    fi
     (cd "$S" && find . -type f | sort)
     ;;
   *) die "usage: repo.sh sign|make ... (see the top of tools/repo.sh)" ;;

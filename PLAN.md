@@ -1058,7 +1058,9 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   PC: Brave caret 19 -> 11 with the dialog open; Reddit 19 -> 10, the page not zoomed; the
   address field: Myoni's caret drawn, drag 19 -> 10, hold selects "world" and copies it, a tap
   in the selection puts the caret there; gr (grip probe) the same as before, ct 11/11, CSP
-  probes, sl, hs, pdfx 17/17, pdfform 12/12, pdfformk 12/12, m1test 90/90. Unbuilt.
+  probes, sl, hs, pdfx 17/17, pdfform 12/12, pdfformk 12/12, m1test 90/90. PHONE (build
+  0.4.0-0.202612220118, 7bd00b5, 2026-12-22): "everything works now, there will be more for
+  sure".
 - **Release flow**: written 2026-12-20, not run on GitHub yet. Merging electron-watch.yml's
   pull request (github-actions[bot], branch electron-*, this repository, into main, only
   tools/deps.json and app/package*.json changed) releases it: electron-release.yml tags

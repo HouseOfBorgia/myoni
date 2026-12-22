@@ -919,7 +919,7 @@ function settingsView() {
     cookiePopups: st.cookiePopups,
     identity: st.identity, fpNoise: st.fpNoise, httpsUpgrade: st.httpsUpgrade, dns: st.dns,
     perfLog: st.perfLog, autoplay: st.autoplay, sleepTabs: st.sleepTabs, earlyConnect: st.earlyConnect, tracing: perf.tracing,
-    swipeNav: st.swipeNav, floatBar: st.floatBar, barBlur: st.barBlur, turnButton: st.turnButton, oledFix: st.oledFix, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
+    swipeNav: st.swipeNav, kbdPredict: st.kbdPredict, floatBar: st.floatBar, barBlur: st.barBlur, turnButton: st.turnButton, oledFix: st.oledFix, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
     translateTo: st.translateTo, translateAuto: langName(trTarget()),
     languages: translations.languages(), trUsage: translations.usage(),

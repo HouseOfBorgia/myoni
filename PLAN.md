@@ -1030,6 +1030,10 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   no prediction); off: address field im url, pred 0. sfoshelper compiles in the SDK, no
   warnings. Settings text: "in text fields and the address bar; never in password, email
   or number fields, or a page's web address fields".
+  Phone 2026-12-22: prediction works in Reddit's search box, but the Settings switch showed
+  off and a tap did nothing: settingsView() never sent kbdPredict (since the switch came in,
+  5b97eef), so the panel drew undefined as off and a tap set true, which it was. Fixed
+  (PC: Settings reads true, off, on through the switch's own messages).
 - **Release flow**: written 2026-12-20, not run on GitHub yet. Merging electron-watch.yml's
   pull request (github-actions[bot], branch electron-*, this repository, into main, only
   tools/deps.json and app/package*.json changed) releases it: electron-release.yml tags

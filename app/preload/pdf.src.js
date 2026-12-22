@@ -29,6 +29,8 @@ ipcRenderer.on('kbd:apply', (e, t, isPre, rs, rl) => kf.apply(String(t), !!isPre
 ipcRenderer.on('kbd:closed', () => kf.closed());
 ipcRenderer.on('kbd:key', (e, name) => kf.key(String(name)));
 ipcRenderer.on('kbd:reveal', () => kf.reveal());
+// the caret or a selection moved by Myoni's own handles (shared/select.js)
+const selCaretMoved = () => kf.moved();
 
 // the theme's ratio and highlight, for the handles (as pages have them)
 ipcRenderer.invoke('page:cfg').then((c) => {

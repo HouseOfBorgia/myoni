@@ -25,6 +25,9 @@
 //                                   its own process
 //   k.show()                        report the focused field now (after a
 //                                   programmatic focus, which has no tap)
+//   k.moved()                       the app's own caret or selection handles
+//                                   moved the caret (their touches reach
+//                                   neither the page nor this file): as a tap
 // Field text is sent only for short plain fields, and never logged.
 
 function sfeKbdField(send) {
@@ -230,5 +233,8 @@ function sfeKbdField(send) {
       if (e && kind(e) && e.scrollIntoViewIfNeeded) e.scrollIntoViewIfNeeded(true);
     },
     show: function () { lastTap = Date.now(); report(true); },
+    // (what a tap's pointerup does above: the keyboard gets the new cursor,
+    // and a word being typed is over)
+    moved: function () { lastTap = Date.now(); tapped = true; later(!shown); },
   };
 }

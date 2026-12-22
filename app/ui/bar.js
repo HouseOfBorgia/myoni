@@ -568,6 +568,9 @@ api.on('open', (what) => {
 const kf = sfeKbdField((o) => api.send('kbd', o));
 api.on('kbd-apply', (t, isPre, rs, rl) => kf.apply(String(t), !!isPre, rs | 0, rl | 0));
 api.on('kbd-closed', () => kf.closed());
+// the caret moved by Myoni's handles (preload/bar.js: their touches never
+// reach this page's own listeners)
+document.addEventListener('myoni-caret-moved', () => kf.moved());
 
 function openEditor() {
   const a = st && st.active;

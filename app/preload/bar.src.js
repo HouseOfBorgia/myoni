@@ -55,6 +55,9 @@ const barIpc = ipcRenderer;
   };
   const isTop = true;
   const selFieldsOnly = true;
+  // the caret moved by the handles: the bar page's own keyboard bridge
+  // (ui/bar.js, another world) hears of it from an event
+  const selCaretMoved = () => document.dispatchEvent(new Event('myoni-caret-moved'));
   // the theme's pixel ratio (device px per Silica unit), as pages get it
   const pcfg = { ratio: 0 };
   real.invoke('page:cfg').then((c) => { if (c && c.ratio > 0) pcfg.ratio = c.ratio; }).catch(() => {});

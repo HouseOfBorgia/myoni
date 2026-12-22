@@ -1529,7 +1529,30 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   on), zypper refresh verified and read the metadata; after removing both, pkcon install
   harbour-myoni listed sailfish-electron45 too ("The following packages have to be
   installed: harbour-myoni..., sailfish-electron45..."): installing Myoni pulls in the
-  runtime.
+  runtime. v0.4.0 PUBLISHED 2026-12-22 (owner approved the publish job): both RPMs signed
+  by the repo key, attestations from release.yml at the tag, the "repodata" prerelease's
+  metadata pointing at v0.4.0/<name>; a fresh install through Harpoon works (operator).
+
+- **0.4.1 (2026-12-22): two caret bugs, and the first run of the release machinery on a
+  fix** (operator: "push it to github. I want to test the pipeline works", no phone build
+  first). (1) A backspace after a caret drag put a word from elsewhere in the field at the
+  caret ("meteor shower", caret dragged into "meteor": "metshoweor shower"): caret round
+  2's window router (touches on the handles and the caret's touch area stop before the
+  page) also kept the pointerup from shared/kbdfield.js, so the keyboard was never told
+  the caret had moved, and with prediction its backspace took back the word at the old
+  place. select.js's kbdTell() now tells the bridge after a handle drag, a caret drag and a
+  tap on the caret (selCaretMoved: page.js/pdf.js kf.moved(), written.js through the
+  parent's kit, the bar through a 'myoni-caret-moved' event to ui/bar.js's bridge). (2) A
+  caret drag whose finger slipped above or below the field jumped to the text's start or
+  end (address bar, GitHub's search; not Google's padding-less textarea): the point was
+  kept inside the field's border box, whose padding above/below the text answers start/end.
+  intoField(): a one-line field's line middle, a textarea's padding box less padding and at
+  most the last line's middle. PC: probes (bar + padded input + padded and tight
+  textareas + a three-line textarea) all keep the caret, the stand-in helper sees the new
+  cursor after each drag; ct 11/11, pdfx 17/17, pdfform 12/12, pdfformk 12/12, m1test
+  90/90. Phone check after the release (it installs over 0.4.0-1). Local test builds after a
+  release need the version bumped first (0.4.0-0.<time> is older than 0.4.0-1), and their
+  runtime (release 0.<time>) is older than the published one: install only harbour-myoni.
 
 - **A real 2.5x device scale instead of page zoom** (2026-12-22, after the caret round 2: with
   it Chromium's own caret and handles would be the right size, and the page-side caret with

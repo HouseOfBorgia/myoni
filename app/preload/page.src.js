@@ -872,6 +872,8 @@ ipcRenderer.on('kbd:closed', () => kf.closed());
 // main process's key events reach only the top page's process
 ipcRenderer.on('kbd:key', (e, name) => kf.key(String(name)));
 ipcRenderer.on('kbd:reveal', () => kf.reveal());
+// the caret or a selection moved by Myoni's own handles (shared/select.js)
+const selCaretMoved = () => kf.moved();
 
 // @include ../shared/select.js
 
@@ -916,6 +918,9 @@ window.__myoniPre = true;
       }
       hooks.get(ch).add(fn);
     },
+    // the caret moved by the frame's handles: this frame's keyboard bridge
+    // looks after the written frame's fields (shared/kbdfield.js)
+    moved: () => kf.moved(),
   });
   let src = null, timer = 0, asked = false;
   const CHECK = '!window.__myoniPre && !window.__myoniSel';

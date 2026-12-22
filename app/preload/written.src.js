@@ -33,6 +33,8 @@ const ipcRenderer = {
   on: (ch, fn) => kit.on(ch, fn),
 };
 let pcfg = { stats: false };
+// the caret moved by the handles here: the parent's keyboard bridge (its kit)
+const selCaretMoved = () => { if (typeof kit.moved === 'function') kit.moved(); };
 
 // @include ../shared/keep.js
 // @include ../shared/dom.js

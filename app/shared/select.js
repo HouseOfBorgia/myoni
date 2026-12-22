@@ -5,7 +5,8 @@
 // preload/bar.js (tools/gen-preload.py).
 // Uses: ipcRenderer, pcfg, isTop, h and styleInto (shared/dom.js); and
 // selFieldsOnly if defined (the bar: only its text fields, never its other
-// text, no link menu).
+// text, no link menu); selCaretMoved() if defined (tells the keyboard
+// bridge, kbdTell below).
 const FIELDS_ONLY = typeof selFieldsOnly !== 'undefined' && !!selFieldsOnly;
 
 // ---- selecting text, Sailfish's way: a finger held on text selects the
@@ -237,6 +238,35 @@ function caretAt(x, y) {
     if (g)
       g.style.pointerEvents = '';
   }
+}
+// A point for caretAt in a field: on its text. A point in the padding above
+// or below a field's text answers the text's start or end, so a caret drag
+// whose finger slipped above or below the field jumped there (the address
+// field and GitHub's search field: to the end, operator 2026-12-22; Google's
+// box, a textarea with no padding there, kept following). A one-line field:
+// the middle of its line (fieldBox puts the line there); a textarea: inside
+// its padding. Sideways inside the border, as before (beyond the text's
+// end: the end; before its start: the start).
+function intoField(f, x, y) {
+  const fr = f.getBoundingClientRect();
+  const cx = Math.max(fr.left + 1, Math.min(fr.right - 1, x));
+  if (f.tagName !== 'TEXTAREA')
+    return { x: cx, y: fr.top + fr.height / 2 };
+  // (computed sizes are layout px: the drag's zoom times them)
+  const cs = getComputedStyle(f), k = f.offsetHeight ? fr.height / f.offsetHeight : 1;
+  const top = fr.top + ((parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0)) * k;
+  const bottom = fr.bottom - ((parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.paddingBottom) || 0)) * k;
+  if (bottom - top <= 2)
+    return { x: cx, y: (top + bottom) / 2 };
+  // not under the last line either (a short text in a tall box: the room
+  // below it answers the end too), its middle at most, as a Silica TextArea
+  // puts the cursor on the last line under the finger's x
+  let hi = bottom - 1;
+  if (sh.root) {
+    const e = fieldBox(f, (f.value || '').length);
+    hi = Math.max(top + 1, Math.min(hi, e.top + e.h / 2));
+  }
+  return { x: cx, y: Math.max(top + 1, Math.min(hi, y)) };
 }
 // The finger on a character of the text (not beside it, on blank page).
 function overText(node, off, x, y) {
@@ -645,6 +675,22 @@ function handlesHost(near) {
   sh.root = root;
   return true;
 }
+// The keyboard learns where the caret went. Touches on the handles and the
+// caret's touch area stop at the router below, before the keyboard bridge's
+// own listeners (shared/kbdfield.js reports its field at a pointerup), so
+// after a drag or a tap there the bridge is told from here: selCaretMoved,
+// given by the file this is included in (page.js, pdf.js: the bridge in the
+// same world; written.js: the parent frame's, through its kit; bar.js: an
+// event for the bar page's own). Untold, the keyboard went on from where the
+// caret had been, and with word prediction a backspace took back the word
+// there ("meteor shower", the caret dragged into "meteor", a backspace:
+// "metshoweor shower", operator 2026-12-22).
+function kbdTell() {
+  try {
+    if (typeof selCaretMoved === 'function')
+      selCaretMoved();
+  } catch (e) { /* no keyboard bridge here */ }
+}
 // Touches on Myoni's handles and the caret's touch area are Myoni's alone:
 // the page never sees them, as an app never sees Silica's (search.brave.com
 // closed its search dialog on such a touch, taken for one outside its box:
@@ -1010,8 +1056,8 @@ function grabMove(e) {
   const at = rezoom(pre.x, pre.y);
   const f = sh.field;
   if (f) {
-    const fr = f.getBoundingClientRect();
-    const c = caretAt(Math.max(fr.left + 1, Math.min(fr.right - 1, at.x)), Math.max(fr.top + 1, Math.min(fr.bottom - 1, at.y)));
+    const q = intoField(f, at.x, at.y);
+    const c = caretAt(q.x, q.y);
     if (c && c.node === f && d.caret) {
       if (f.selectionStart !== c.off || f.selectionEnd !== c.off)
         f.setSelectionRange(c.off, c.off);
@@ -1058,6 +1104,7 @@ function grabEnd(e) {
   sh.box.classList.remove('drag');
   zoomOff();
   fingers = e.touches.length;
+  kbdTell();
   if (d.caret) {
     handlesOff();
     setTimeout(gripSoon, 150);   // after the zoom's way back
@@ -1401,10 +1448,12 @@ function gripEnd(e) {
   const g = gripField();
   if (e.type !== 'touchend' || !g || g.f !== gt.g.f) {
     gripSoon();
+    kbdTell();
     return;
   }
   gripTap(g, t.clientX, t.clientY);
   gripSoon();
+  kbdTell();
 }
 // A tap on the caret's area: on something of the page's over the field (a
 // "show password" eye), that thing's click; else Silica's onReleased.
@@ -1433,8 +1482,8 @@ function gripTap(g, x, y) {
       p = pos + 1;                     // a character on
   }
   if (p === pos) {
-    const fr = f.getBoundingClientRect();
-    const c = caretAt(Math.max(fr.left + 1, Math.min(fr.right - 1, x)), Math.max(fr.top + 1, Math.min(fr.bottom - 1, y)));
+    const q = intoField(f, x, y);
+    const c = caretAt(q.x, q.y);
     if (c && c.node === f) {
       p = c.off;
       // the space after a word: the word's end

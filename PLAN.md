@@ -1524,8 +1524,12 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   private half the release environment's secret MYONI_REPO_KEY, a copy and the revocation
   certificate kept off the repo by the operator); the release environment needs the
   owner's approval and takes v* tags only. Pages, turned on for the first version, is off
-  again and its github-pages environment deleted. To do: a phone test of the repository (throwaway key, dir: repo: remove both,
-  pkcon install harbour-myoni pulls the runtime).
+  again and its github-pages environment deleted. PHONE (2026-12-22, throwaway key,
+  dir: repo of this layout, build 0118): rpm --import of the key, zypper addrepo (GPG check
+  on), zypper refresh verified and read the metadata; after removing both, pkcon install
+  harbour-myoni listed sailfish-electron45 too ("The following packages have to be
+  installed: harbour-myoni..., sailfish-electron45..."): installing Myoni pulls in the
+  runtime.
 
 - **A real 2.5x device scale instead of page zoom** (2026-12-22, after the caret round 2: with
   it Chromium's own caret and handles would be the right size, and the page-side caret with

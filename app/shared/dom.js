@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// dom.js -- included in preload/page.js and preload/written.js (tools/gen-preload.py).
+// dom.js -- included in preload/page.js, preload/written.js, preload/pdf.js and
+// preload/bar.js (tools/gen-preload.py).
 
 // Myoni's own bits in pages are built with DOM calls, never innerHTML: pages
 // with Trusted Types (YouTube) make an innerHTML assignment throw, here too.

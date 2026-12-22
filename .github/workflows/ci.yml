@@ -52,7 +52,7 @@ jobs:
           cd app
           npm ci --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund
           cd ..
-          for f in app/preload/*.src.js; do   # page.js, written.js, pdf.js
+          for f in app/preload/*.src.js; do   # page.js, written.js, pdf.js, bar.js
             python3 -I tools/gen-preload.py "$f" "${f%.src.js}.js"
           done
           node app/main/adblock-worker.js app/adblock

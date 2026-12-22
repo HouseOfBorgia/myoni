@@ -6,6 +6,7 @@ out/
 app/preload/page.js
 app/preload/written.js
 app/preload/pdf.js
+app/preload/bar.js
 app/adblock.bin
 app/adblock/
 __pycache__/

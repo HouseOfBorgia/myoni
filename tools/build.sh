@@ -120,10 +120,10 @@ mkdir -p "$A"
 # (-L: app/shared/kbdfield.js is a link to the runtime's, runtime/js)
 cp -aL "$R/app/package.json" "$R/app/main" "$R/app/ui" "$R/app/shared" "$R/app/vendor" "$A/"
 mkdir -p "$A/preload"
-for f in "$R"/app/preload/*.src.js; do   # page.js, written.js, pdf.js
+for f in "$R"/app/preload/*.src.js; do   # page.js, written.js, pdf.js, bar.js
   python3 -I "$R/tools/gen-preload.py" "$f" "$A/preload/$(basename "$f" .src.js).js"
 done
-# the others as they are (bar, reader view); the generated ones not again
+# the others as they are (reader view, service worker); the generated ones not again
 for f in "$R"/app/preload/*.js; do
   case "$f" in *.src.js) continue ;; esac
   [ -f "${f%.js}.src.js" ] || cp "$f" "$A/preload/"

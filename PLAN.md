@@ -1036,6 +1036,29 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   (PC: Settings reads true, off, on through the switch's own messages).
   PHONE (build 0.4.0-0.202612220001, df94db0, 2026-12-22): switch, address-bar prediction
   on/off and the removed "One frame ahead" all OK.
+- **Caret moving, round 2 (operator 2026-12-22)**: "on search.brave.com it doesn't work, in
+  reddit's search box it jumps to results when I try to move it; in the address bar it doesn't
+  work but highlights the words, a tap on the selection gives Chromium's mini handles and menu,
+  a single tap Chromium's caret". Causes found on the PC (scratch caret probe, real sites):
+  (1) Brave's search box is in a modal dialog, the top layer, drawn over Myoni's caret and its
+  touch area: they now go inside the nearest top-layer or fixed element the field is in
+  (zoomBoxOf), placed from its padding box (hostOrigin), and the drag's 2x zoom goes on that
+  element; (2) touches on Myoni's touch area reached the page, and Brave closed its dialog on
+  one (a touch "outside" its box): touches, pointer and mouse events on Myoni's handles and
+  caret area now stop at the window (the preload's listener comes first) and are routed to
+  the handle or area from there (sh.route), as an app never sees Silica's; (3) Reddit's box
+  is a textarea in shadow roots: caretPositionFromPoint now gets the open shadow roots around
+  the focused element and under the point; (4) Reddit's search is a full-screen fixed layer
+  inside a shadow root (its box slotted in): zooming <html> made <html> (52 px tall) its
+  containing block, the centred layer went 411 px up and the finger was never over the text:
+  the fixed layer is found up the drawn tree (assignedSlot) and zoomed itself; (5) the bar had
+  none of this: preload/bar.js is now generated from bar.src.js with shared/dom.js and
+  shared/select.js in a block (selFieldsOnly: holds only in fields, no link menu; a copy goes
+  as 'copytext'; handle pictures through page:image), ui/bar.js's own address hold removed.
+  PC: Brave caret 19 -> 11 with the dialog open; Reddit 19 -> 10, the page not zoomed; the
+  address field: Myoni's caret drawn, drag 19 -> 10, hold selects "world" and copies it, a tap
+  in the selection puts the caret there; gr (grip probe) the same as before, ct 11/11, CSP
+  probes, sl, hs, pdfx 17/17, pdfform 12/12, pdfformk 12/12, m1test 90/90. Unbuilt.
 - **Release flow**: written 2026-12-20, not run on GitHub yet. Merging electron-watch.yml's
   pull request (github-actions[bot], branch electron-*, this repository, into main, only
   tools/deps.json and app/package*.json changed) releases it: electron-release.yml tags
@@ -1466,6 +1489,15 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   so that installing harbour-myoni alone pulls the runtime in; until then both files by hand.
   Whether Harpoon installs two RPMs of one release: unknown, to check.
 
+- **A real 2.5x device scale instead of page zoom** (2026-12-22, after the caret round 2: with
+  it Chromium's own caret and handles would be the right size, and the page-side caret with
+  its site cases could go): a post-release probe. Blocker from the CEF probe (2026-12-08):
+  Chromium sends its input region in DIPs, lipstick (no fractional scale) takes it as pixels,
+  so only about a third of the screen took presses. A Wayland shim in the browser process
+  (as cover.c and swapahead.c rewrite requests) would scale the input region and check the
+  touch coordinates; Myoni's own sizes (bar, keyboard area, theme units) assume page zoom
+  and would need going over. Not Silica's look either way (no drag zoom on Linux, Chromium's
+  Cut/Copy/Paste bubble). First step: one test build, does touch work at a real 2.5x.
 - **Translate in the text selection toolbar** (operator 2026-12-16): a Translate button for
   the selected words, as the page menu's. Needs the selection's language, which a page's
   lang attribute doesn't give (a quote, a comment in another language): language detection
@@ -1591,8 +1623,8 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   Blink's mobile viewport settings (bigger change); not wanted now.
 - **WhatsApp links** (wa.me, api.whatsapp.com): open the WhatsApp app instead of its web page,
   if Android App Support gives the app a link handler on Sailfish (to check on the phone).
-- **date/time/color inputs** probably open the same untouchable desktop popup the dropdowns did
-  (unchecked).
+- **date/time/color inputs**: date and time inputs work on the phone (operator 2026-12-22);
+  colour unchecked.
 
 ### Features to add (operator, 2026-12-14)
 

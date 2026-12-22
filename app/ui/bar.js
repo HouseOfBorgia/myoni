@@ -424,7 +424,8 @@ api.on('notice', () => {
 
 // The address, Sailfish's way: a hold on it copies the whole address (when
 // let go; a tap still opens the editor). In the editor a hold selects the
-// word under the finger, a longer one the whole address; let go, copied.
+// word under the finger, a longer one the whole address; let go, copied
+// (the preload's shared/select.js, as in pages).
 // Touch events: Chromium's long press (500 ms) can end a hold's pointer
 // events with a pointercancel (on the phone the copy never came); a hold
 // that reached a stage copies however it ends. Chromium's own long-press
@@ -487,30 +488,9 @@ function holdCopy(el, stages, copy) {
 }
 holdCopy($('site'), [() => { if (st && st.active && st.active.url) $('site').classList.add('held'); else return false; }],
   () => api.send('do', { a: 'copyurl' }));
-holdCopy($('addr'), [
-  (x, y) => {
-    const a = $('addr'), v = a.value;
-    const c = document.caretPositionFromPoint && document.caretPositionFromPoint(x, y);
-    const off = c && c.offsetNode === a ? c.offset : (a.selectionStart | 0);
-    let s = off, e = off;
-    for (const g of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(v)) {
-      if (off < g.index + g.segment.length || g.index + g.segment.length === v.length) {
-        if (g.isWordLike || /\S/.test(g.segment))
-          [s, e] = [g.index, g.index + g.segment.length];
-        break;
-      }
-    }
-    if (e <= s)
-      return false;
-    a.setSelectionRange(s, e);
-  },
-  () => { const a = $('addr'); a.setSelectionRange(0, a.value.length); },
-], () => {
-  const a = $('addr');
-  const t = a.value.slice(a.selectionStart | 0, a.selectionEnd | 0);
-  if (t)
-    api.send('do', { a: 'copytext', text: t });
-});
+// The address editor's field (and the bar's other text fields): the
+// pages' caret, hold and handles, from the bar's preload (preload/bar.src.js,
+// shared/select.js).
 for (const b of document.querySelectorAll('.selbtn'))
   b.addEventListener('click', () => api.send('do', { a: 'sel', op: b.dataset.op }));
 

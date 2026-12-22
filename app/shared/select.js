@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 // select.js -- text selection, its handles and the caret, Sailfish's way;
-// included in preload/page.js and preload/written.js (tools/gen-preload.py).
-// Uses: ipcRenderer, pcfg, isTop, h and styleInto (shared/dom.js).
+// included in preload/page.js, preload/written.js, preload/pdf.js and
+// preload/bar.js (tools/gen-preload.py).
+// Uses: ipcRenderer, pcfg, isTop, h and styleInto (shared/dom.js); and
+// selFieldsOnly if defined (the bar: only its text fields, never its other
+// text, no link menu).
+const FIELDS_ONLY = typeof selFieldsOnly !== 'undefined' && !!selFieldsOnly;
 
 // ---- selecting text, Sailfish's way: a finger held on text selects the
 // word under it; held on, its line, then its paragraph, then all of the
@@ -192,6 +196,30 @@ function textField(el) {
   // (setSelectionRange works in these; email and number fields throw)
   return f.tagName === 'TEXTAREA' || /^(text|search|url|tel)$/i.test(f.type || 'text') ? f : null;
 }
+// The open shadow roots around the focused element and under a point: a
+// field or text in one (Reddit's search box: a textarea some shadow roots
+// deep) is found only when caretPositionFromPoint is given them; else it
+// answers the outermost host, and the caret never moved there (operator
+// 2026-12-22).
+function shadowRootsAt(x, y) {
+  const out = [];
+  let f = document.activeElement;
+  while (f && f.shadowRoot && f.shadowRoot.activeElement)
+    f = f.shadowRoot.activeElement;
+  for (let r = f && f.getRootNode(), i = 0; r && r !== document && r.host && i < 16; r = r.host.getRootNode(), i++)
+    out.push(r);
+  let root = document;
+  for (let i = 0; i < 12; i++) {
+    let el = null;
+    try { el = root.elementFromPoint(x, y); } catch (e) { /* none */ }
+    if (!el || !el.shadowRoot || el.shadowRoot === root)
+      break;
+    root = el.shadowRoot;
+    if (!out.includes(root))
+      out.push(root);
+  }
+  return out;
+}
 function caretAt(x, y) {
   // (through the caret's touch area, which takes touches: below)
   const g = sh.grip;
@@ -199,7 +227,8 @@ function caretAt(x, y) {
     g.style.pointerEvents = 'none';
   try {
     if (document.caretPositionFromPoint) {
-      const p = document.caretPositionFromPoint(x, y);
+      const roots = shadowRootsAt(x, y);
+      const p = roots.length ? document.caretPositionFromPoint(x, y, { shadowRoots: roots }) : document.caretPositionFromPoint(x, y);
       return p && p.offsetNode ? { node: p.offsetNode, off: p.offset } : null;
     }
     const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
@@ -407,11 +436,15 @@ const onHandles = (e) => !!sh.host && e.target === sh.host;
 addEventListener('touchstart', (e) => {
   fingers = e.touches.length;
   holdStop();
-  if (e.touches.length !== 1 || onHandles(e)) {
+  // (the touched element itself, inside open shadow roots: e.target is
+  // their outermost host here)
+  const p0 = e.composedPath()[0];
+  const field = textField(p0 && p0.nodeType === 1 ? p0 : p0 && p0.parentElement);
+  if (e.touches.length !== 1 || onHandles(e) || (FIELDS_ONLY && !field)) {
     hold.id = null;
     return;
   }
-  holdBegin(e.touches[0], textField(e.target));
+  holdBegin(e.touches[0], field);
 }, { capture: true, passive: true });
 // (also from the caret's touch area: a hold there selects as anywhere)
 function holdBegin(t, field) {
@@ -486,7 +519,7 @@ ipcRenderer.on('page:sel-clear', () => {
 
 // The handles: a closed shadow root on the page's <html>, placed in the
 // page's own coordinates (so they scroll, and zoom, with it).
-const sh = { host: null, root: null, h: [null, null], field: null, ends: null, drag: null, zoom: null, raf: 0, off: 0,
+const sh = { host: null, root: null, h: [null, null], field: null, ends: null, drag: null, zoom: null, raf: 0, off: 0, route: null,
   fix: 1, measures: 0, measureLogged: false, grip: null, gripOn: false, gripT: null, gripRaf: 0,
   caret: null, caretOn: false, caretF: null, caretOwn: false, caretCol: '', caretPrev: null, caretKey: '', caretAnim: null };
 const ZOOM = 2;
@@ -513,12 +546,42 @@ function handleImages() {
   });
   return handleImgs;
 }
-function handlesHost() {
-  if (sh.host && sh.host.isConnected)
-    return true;
+// The handles' container, which the zoom also goes on: <html>, or the
+// nearest fixed element the field or text is in.
+// - a top-layer element (a modal dialog, a popover, a fullscreen element)
+//   is drawn over all of <html>, Myoni's handles and caret too, and takes
+//   their touches (search.brave.com's search box is in a modal dialog: the
+//   caret could not be dragged there, operator 2026-12-22);
+// - any fixed element is placed against <html> once <html> is zoomed (a
+//   transformed element holds its fixed children), so it jumped by the
+//   page's size and scroll: Reddit's search box went 800 px up at the
+//   zoom's start (its full-screen fixed layer, centred, then centred in
+//   <html>'s 52 px) and the finger was never over its text (operator
+//   2026-12-22: "it jumps to results when I try to move it").
+// Up the tree as drawn: a slotted element's box is its slot's (Reddit's
+// layer is in a shadow root its search box is slotted into).
+function zoomBoxOf(node) {
+  for (let n = node; n; n = n.assignedSlot || n.parentNode || n.host) {
+    if (n.nodeType !== 1 || n === document.documentElement)
+      continue;
+    try {
+      if (n.matches(':modal, :popover-open, :fullscreen') || getComputedStyle(n).position === 'fixed')
+        return n;
+    } catch (e) { /* an older engine */ }
+  }
+  return null;
+}
+function handlesHost(near) {
   const de = document.documentElement;
   if (!de)
     return false;
+  const into = (near && zoomBoxOf(near)) || de;
+  if (sh.host && sh.host.isConnected) {
+    // (moved where the field is; never in a drag, the zoom on the old place)
+    if (sh.host.parentNode !== into && !sh.drag && !sh.zoom)
+      into.appendChild(sh.host);
+    return true;
+  }
   const host = document.createElement('myoni-selection');
   host.style.cssText = 'all:initial!important;display:block!important;position:absolute!important;left:0!important;top:0!important;' +
     'width:0!important;height:0!important;overflow:visible!important;z-index:2147483647!important;pointer-events:none!important';
@@ -577,10 +640,51 @@ function handlesHost() {
   sh.caretAnim = null;
   sh.caretKey = '';
   sh.box = box;
-  de.appendChild(host);
+  into.appendChild(host);
   sh.host = host;
   sh.root = root;
   return true;
+}
+// Touches on Myoni's handles and the caret's touch area are Myoni's alone:
+// the page never sees them, as an app never sees Silica's (search.brave.com
+// closed its search dialog on such a touch, taken for one outside its box:
+// operator 2026-12-22). The preload's window listeners come before any of
+// the page's, so the events stop here, and go to the handle or the touch
+// area from here (sh.route: 0, 1 a handle, 2 the touch area). Mouse and
+// pointer events for them stop here as well.
+for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'pointerdown', 'pointermove', 'pointerup',
+  'pointercancel', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'gotpointercapture', 'lostpointercapture',
+  'mousedown', 'mousemove', 'mouseup', 'mouseover', 'mouseout', 'click', 'dblclick', 'auxclick', 'contextmenu']) {
+  addEventListener(type, (e) => {
+    if (!sh.host || e.target !== sh.host)
+      return;
+    e.stopImmediatePropagation();
+    if (type === 'touchstart') {
+      const t = e.changedTouches[0];
+      let el = null;
+      try { el = t && sh.root.elementFromPoint(t.clientX, t.clientY); } catch (err) { /* none */ }
+      const hd = el && el.closest ? el.closest('.h') : null;
+      sh.route = el === sh.grip ? 2 : hd === sh.h[0] ? 0 : hd === sh.h[1] ? 1 : null;
+      if (sh.route === 2)
+        gripStart(e);
+      else if (sh.route !== null)
+        grabStart(e, sh.route);
+      else if (e.cancelable)
+        e.preventDefault();
+    } else if (type.startsWith('touch')) {
+      const r = sh.route;
+      if (r === 2)
+        (type === 'touchmove' ? gripMove : gripEnd)(e);
+      else if (r === 0 || r === 1)
+        (type === 'touchmove' ? grabMove : grabEnd)(e);
+      else if (e.cancelable)
+        e.preventDefault();
+      if (type !== 'touchmove' && !e.touches.length)
+        sh.route = null;
+    } else if (e.cancelable && (type === 'mousedown' || type === 'click' || type === 'contextmenu')) {
+      e.preventDefault();
+    }
+  }, { capture: true, passive: false });
 }
 function handlesFor(field) {
   sh.field = field || null;
@@ -594,7 +698,8 @@ function handlesFor(field) {
     } catch (e) { /* none */ }
   }
   clearTimeout(sh.off);
-  if (!handlesHost())
+  const sel = getSelection();
+  if (!handlesHost(field || (sel && sel.anchorNode)))
     return;
   handlesPlace();
   requestAnimationFrame(() => sh.box && sh.box.classList.add('on'));
@@ -623,14 +728,33 @@ function handlesOff() {
 // the compositor; before, every move repainted and rerastered the page at
 // twice its size, and the zoom went in steps ("choppy", operator
 // 2026-12-21; PC, 60 moves: 97 paints and 580 raster jobs).
+// The viewport point (before the zoom) of the handles' (0, 0): where they
+// are placed from. In <html>: the page's origin (the initial containing
+// block); while zoomed, <html>'s own box (a transformed element holds its
+// absolutely placed children). In a fixed element (holding them anyway):
+// its padding box, as it scrolls.
+function hostOrigin() {
+  if (sh.zoom)
+    return { x: sh.zoom.dx, y: sh.zoom.dy };
+  const c = sh.host && sh.host.parentNode;
+  if (!c || c === document.documentElement || c.nodeType !== 1)
+    return { x: -scrollX, y: -scrollY };
+  const r = c.getBoundingClientRect();
+  return { x: r.left + c.clientLeft - c.scrollLeft, y: r.top + c.clientTop - c.scrollTop };
+}
+// (the zoom goes on the handles' container: a top-layer element isn't drawn
+// inside <html>, so <html>'s zoom would leave it as it was, and a fixed one
+// would jump; see zoomBoxOf)
 function zoomSet(o) {
-  const de = document.documentElement;
   if (!sh.zoom) {
+    const c = sh.host && sh.host.parentNode;
+    const de = c && c.nodeType === 1 ? c : document.documentElement;
     const keep = {};
     for (const p of ['transform', 'transform-origin', 'transition', 'will-change'])
       keep[p] = [de.style.getPropertyValue(p), de.style.getPropertyPriority(p)];
     const r = de.getBoundingClientRect();
-    sh.zoom = { keep, dx: r.left, dy: r.top, o: null, at: performance.now(), step: 0 };
+    const at = de === document.documentElement ? { x: r.left, y: r.top } : hostOrigin();
+    sh.zoom = { el: de, keep, tx: r.left, ty: r.top, dx: at.x, dy: at.y, o: null, at: performance.now(), step: 0 };
     de.style.setProperty('transition', 'transform 0.1s', 'important');
     // (once zoomed: a layer made at twice the size is drawn at twice the
     // size, as sharp as without one)
@@ -641,7 +765,8 @@ function zoomSet(o) {
     }, 120);
   }
   sh.zoom.o = o;
-  de.style.setProperty('transform-origin', `${o.x - sh.zoom.dx}px ${o.y - sh.zoom.dy}px`, 'important');
+  const de = sh.zoom.el;
+  de.style.setProperty('transform-origin', `${o.x - sh.zoom.tx}px ${o.y - sh.zoom.ty}px`, 'important');
   de.style.setProperty('transform', `scale(${ZOOM})`, 'important');
 }
 function zoomOff() {
@@ -649,7 +774,7 @@ function zoomOff() {
   if (!z)
     return;
   sh.zoom = null;
-  const de = document.documentElement;
+  const de = z.el;
   de.style.setProperty('transform', 'scale(1)', 'important');
   setTimeout(() => {
     if (sh.zoom)
@@ -795,7 +920,7 @@ function handlesPlace() {
       return;
     const ends = selEnds();
     sh.ends = ends;
-    const asked = 48 * selUnit(), s = asked * sh.fix;
+    const asked = 48 * selUnit(), s = asked * sh.fix, O = hostOrigin();
     for (let i = 0; i < 2; i++) {
       const d = sh.h[i];
       if (!ends) {
@@ -804,8 +929,8 @@ function handlesPlace() {
       }
       // the end as before the zoom, in the page's coordinates
       const e = ends[i], p = unzoom(e.x, e.top), hh = sh.zoom ? e.h / ZOOM : e.h;
-      const left = (i ? p.x : p.x - s) + scrollX - (sh.zoom ? sh.zoom.dx + scrollX : 0);
-      const top = p.y + hh / 2 - s / 2 + scrollY - (sh.zoom ? sh.zoom.dy + scrollY : 0);
+      const left = (i ? p.x : p.x - s) - O.x;
+      const top = p.y + hh / 2 - s / 2 - O.y;
       d.style.display = '';
       d.style.width = d.style.height = s + 'px';
       d.style.transform = `translate(${left}px, ${top}px)`;
@@ -1129,8 +1254,9 @@ function caretDraw(g, b) {
   const w = Math.max(1, Math.floor(2 * (pcfg.ratio || 1.25))) / dpr;   // Theme.dp(2), whole pixels
   const p = unzoom(b.x, b.top), hh = sh.zoom ? b.h / ZOOM : b.h;
   const snap = (v) => Math.round(v * dpr) / dpr;
-  const left = snap(p.x - w / 2 + scrollX - (sh.zoom ? sh.zoom.dx + scrollX : 0));
-  const top = snap(p.y + scrollY - (sh.zoom ? sh.zoom.dy + scrollY : 0));
+  const O = hostOrigin();
+  const left = snap(p.x - w / 2 - O.x);
+  const top = snap(p.y - O.y);
   const c = sh.caret;
   c.style.width = w + 'px';
   c.style.height = snap(hh) + 'px';
@@ -1167,7 +1293,7 @@ function gripPlace() {
     caretFree();
     return busy ? undefined : gripHide();
   }
-  if (!handlesHost())
+  if (!handlesHost(g.f))
     return;
   const b = caretBox(g);
   const fr = g.f.getBoundingClientRect();
@@ -1192,7 +1318,8 @@ function gripPlace() {
   const d = sh.grip;
   d.style.width = (x1 - x0) + 'px';
   d.style.height = (y1 - y0) + 'px';
-  d.style.transform = `translate(${x0 + scrollX}px, ${y0 + scrollY}px)`;
+  const O = hostOrigin();
+  d.style.transform = `translate(${x0 - O.x}px, ${y0 - O.y}px)`;
   d.style.display = 'block';
   sh.gripOn = true;
   clearTimeout(sh.off);
@@ -1244,7 +1371,7 @@ function gripMove(e) {
   caretGrab(t, gt.g);
 }
 function caretGrab(t, g) {
-  if (!handlesHost())
+  if (!handlesHost(g.f))
     return;
   const end = caretBox(g);
   if (!end)

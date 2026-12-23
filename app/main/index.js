@@ -2408,6 +2408,8 @@ app.whenReady().then(() => {
     applyDns();
   geo.attach();
   notify.attach();
+  require('./kbdtrace').start(kbd, app.getPath('userData'),
+    process.env.SFE_LOG ? path.dirname(process.env.SFE_LOG) : app.getPath('userData'), log);
   kbd.start();
   createWindow();
   if (!cfg.app)

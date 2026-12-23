@@ -28,11 +28,16 @@
 //   k.moved()                       the app's own caret or selection handles
 //                                   moved the caret (their touches reach
 //                                   neither the page nor this file): as a tap
-// Field text is sent only for short plain fields, and never logged.
+// Field text goes to the keyboard as a Qt field's does (never a password's):
+// the text around the caret, also in rich-text editors and also while a word
+// is being typed (then without that word). Never logged, unless the user
+// turned the keyboard trace on (Myoni: main/kbdtrace.js).
 
 function sfeKbdField(send) {
   'use strict';
   var shown = false, cur = null, pre = 0, lastTap = 0, sent = '', tapped = false;
+  var preText = '';  // the word being typed, as last put in the field
+  var ghost = '';    // apply(): text the keyboard has in its word, the field not
   var TYPES = ['text', 'search', 'url', 'email', 'tel', 'number', 'password'];
   // This frame's copy, for a parent frame's (below). The world's globals
   // are per frame and shared by the frame's parent in the same world.
@@ -90,6 +95,55 @@ function sfeKbdField(send) {
     var s = JSON.stringify(o);
     if (s !== sent) { sent = s; send(o); }
   }
+  // The field's text around the caret for the keyboard: {text, cur, anc}
+  // (the caret at cur), at most BEFORE and AFTER characters around it. null:
+  // not known. An editor's: the caret's line of its paragraph, as Qt's.
+  var BEFORE = 1000, AFTER = 500;
+  function around(e, k) {
+    try {
+      var t, c, a;
+      if (k !== 'editable') {
+        if (e.selectionEnd === null || e.selectionEnd === undefined) return null;
+        t = e.value || '';
+        c = e.selectionEnd;
+        a = e.selectionStart;
+      } else {
+        var root = e.getRootNode(), d = docOf(e);
+        var sel = root !== d && root.getSelection ? root.getSelection() : d.getSelection();
+        if (!sel || !sel.isCollapsed || !sel.focusNode || !e.contains(sel.focusNode)) return null;
+        var n = sel.focusNode, off = sel.focusOffset;
+        var b = n.nodeType === 1 ? n : n.parentElement;
+        while (b && b !== e && /^(inline|contents)/.test(getComputedStyle(b).display)) b = b.parentElement;
+        if (!b || b.textContent.length > 20000) return null;
+        var r = d.createRange(), brs = b.querySelectorAll('br');
+        if (brs.length > 200) return null;
+        r.setStart(n, off);
+        r.collapse(true);
+        var from = null, to = null;
+        for (var i = 0; i < brs.length; i++) {
+          var at = Array.prototype.indexOf.call(brs[i].parentNode.childNodes, brs[i]);
+          if (r.comparePoint(brs[i].parentNode, at + 1) <= 0) from = brs[i];
+          else if (!to) to = brs[i];
+        }
+        r.selectNodeContents(b);
+        if (from) r.setStartAfter(from);
+        if (to) r.setEndBefore(to);
+        var rest = r.cloneRange();
+        r.setEnd(n, off);
+        rest.setStart(n, off);
+        t = r.toString();
+        c = a = t.length;
+        // (the space an editor keeps at a line's end is a no-break one)
+        t = (t + rest.toString()).replace(/\u00a0/g, ' ');
+      }
+      var lo = Math.max(0, Math.min(a, c) - BEFORE);
+      return {text: t.slice(lo, Math.max(a, c) + AFTER), cur: c - lo, anc: a - lo};
+    } catch (x) {
+      return null;
+    }
+  }
+  function same(a, b) { return a.toLowerCase() === b.toLowerCase(); }
+
   function report(reopen) {
     var e = deep(document.activeElement), k = kind(e);
     if (k && (shown || reopen || Date.now() - lastTap < 1500)) {
@@ -97,21 +151,31 @@ function sfeKbdField(send) {
       // autocapitalize="off"/"none" (Chromium reads both as "none"): no capital
       // letter at the start (user names, the address bar)
       if (e.autocapitalize === 'none') o.ac = 0;
-      if (e !== cur || !shown || reopen) { o.fc = 1; pre = 0; }
+      if (e !== cur || !shown || reopen) { o.fc = 1; pre = 0; ghost = ''; }
       // A tap in the field while a word was being typed: the word is over,
       // the keyboard told so with the new cursor (it went on with its word
       // where the tap put the cursor, over the text there: PC 2026-12-20,
       // "he", a tap at the start, "l" gave "helabc xyzhe")
-      else if (tapped && pre > 0) { o.rs = 1; pre = 0; }
+      else if (tapped && (pre > 0 || ghost)) { o.rs = 1; pre = 0; ghost = ''; }
       tapped = false;
       // (never a password's: the keyboard would hold it, and learn from it)
-      if (pre === 0 && k !== 'editable' && k !== 'email' && k !== 'number' && k !== 'password' &&
-          (e.value || '').length <= 2000) {
-        o.text = e.value || ''; o.cur = e.selectionEnd; o.anc = e.selectionStart;
+      // While a word is being typed, the text without it: a Qt field's text
+      // has no preedit in it, so it stays the same until the commit. (Left
+      // out, the keyboard took the field for empty: every word emptied and
+      // refilled its copy, 2026-12-23.) Not if the page changed the word.
+      var ar = k === 'email' || k === 'number' || k === 'password' ? null : around(e, k);
+      if (ar && pre > 0) {
+        if (ar.cur === ar.anc && ar.cur >= pre && same(ar.text.slice(ar.cur - pre, ar.cur), preText)) {
+          ar.text = ar.text.slice(0, ar.cur - pre) + ar.text.slice(ar.cur);
+          ar.cur = ar.anc = ar.cur - pre;
+        } else {
+          ar = null;
+        }
       }
+      if (ar) { o.text = ar.text; o.cur = ar.cur; o.anc = ar.anc; }
       cur = e; shown = true; emit(o);
     } else if (!k && shown) {
-      cur = null; shown = false; pre = 0; emit({on: 0});
+      cur = null; shown = false; pre = 0; ghost = ''; emit({on: 0});
     }
   }
   function later(reopen) { setTimeout(function () { report(reopen); }, 0); }
@@ -122,8 +186,14 @@ function sfeKbdField(send) {
   function onUp(ev) { lastTap = Date.now(); if (ev && ev.isTrusted) tapped = true; later(!shown); }
   function onFocus() { later(false); }
   function onInput() { if (shown) later(false); }
+  // The caret moved, whoever moved it (the page's scripts too): once it rests.
+  var selTimer = 0;
+  function onSel() {
+    if (!shown || selTimer) return;
+    selTimer = setTimeout(function () { selTimer = 0; if (shown) report(false); }, 60);
+  }
   // a real key (the keyboard sends keys only with no word being typed)
-  function onKey(ev) { if (ev.isTrusted) pre = 0; }
+  function onKey(ev) { if (ev.isTrusted) { pre = 0; ghost = ''; } }
   function listen(d) {
     d.addEventListener('pointerdown', onDown, true);
     d.addEventListener('pointerup', onUp, true);
@@ -131,6 +201,7 @@ function sfeKbdField(send) {
     d.addEventListener('focusout', onFocus, true);
     d.addEventListener('input', onInput, true);
     d.addEventListener('keydown', onKey, true);
+    d.addEventListener('selectionchange', onSel, true);
   }
   listen(document);
   // A tap into a written frame (above) takes the focus from this window
@@ -154,9 +225,42 @@ function sfeKbdField(send) {
     // preedit replacements were dropped).
     apply: function (t, isPre, rs, rl) {
       var e = deep(document.activeElement), k = kind(e);
-      if (!k) { pre = 0; return; }
+      if (!k) { pre = 0; ghost = ''; return; }
       var del = pre;
-      if (rl > 0 && rs === -rl) del += rl;
+      // The keyboard takes words back from its own copy of the text. When
+      // that is out of step, it brings back a word that isn't at the caret
+      // ("metshoweor shower": a backspace after "met" brought "showe";
+      // Android apps on Sailfish have it too, forum 14046). Such a word stays
+      // out of the field, now and in the updates that follow (ghost): only
+      // what the key did to it is done.
+      var g = ghost;
+      ghost = '';
+      if (g && !(rl > 0)) {
+        if (t.indexOf(g) === 0) {
+          if (isPre) ghost = g;
+          t = t.slice(g.length);
+        } else if (isPre && pre === 0 && g.indexOf(t) === 0) {
+          del = g.length - t.length;  // backspaces: from what is really there
+          ghost = t;
+          t = '';
+        }
+      } else if (rl > 0 && rs === -rl) {
+        var ar = isPre ? around(e, k) : null;
+        var end0 = ar && ar.cur === ar.anc ? ar.cur - pre : -1;
+        var have = end0 >= 0 ? ar.text.slice(Math.max(0, end0 - rl), end0) : null;
+        var kept = t.slice(0, rl);
+        // (a correction starts as the word it corrects does)
+        if (have === null || (have.length === rl && (!kept || same(have.charAt(0), kept.charAt(0))))) {
+          del += rl;
+        } else if (t.length < rl) {
+          del += Math.min(have.length, rl - t.length);
+          ghost = t;
+          t = '';
+        } else {
+          ghost = kept;
+          t = t.slice(rl);
+        }
+      }
       var d = docOf(e), done = false;
       if (del > 0) {
         try {
@@ -180,6 +284,7 @@ function sfeKbdField(send) {
       }
       if (t.length) d.execCommand('insertText', false, t);
       pre = isPre ? t.length : 0;
+      preText = isPre ? t : '';
     },
     // A key (runtime/js/helper.js KEYS names) for a frame whose process the main
     // process's key events don't reach (a cross-site iframe): untrusted
@@ -197,6 +302,7 @@ function sfeKbdField(send) {
                 bubbles: true, cancelable: true, composed: true};
       };
       pre = 0;
+      ghost = '';
       var go = e.dispatchEvent(new KeyboardEvent('keydown', init()));
       if (go && key === 'Enter')
         go = e.dispatchEvent(new KeyboardEvent('keypress', Object.assign(init(), {charCode: 13})));
@@ -225,7 +331,7 @@ function sfeKbdField(send) {
       e.dispatchEvent(new KeyboardEvent('keyup', init()));
       later(false);
     },
-    closed: function () { shown = false; sent = ''; },
+    closed: function () { shown = false; sent = ''; ghost = ''; },
     // The keyboard took room (main/index.js): this frame's field into sight
     // (scrolling into view goes on up through the frames above it).
     reveal: function () {

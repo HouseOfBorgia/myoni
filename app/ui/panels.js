@@ -79,7 +79,10 @@ function showMenu(anchor, items, after = anchor) {
   anchor.classList.add('menuopen');
   after.after(m);
   openMenu = { row: anchor, menu: m };
-  requestAnimationFrame(() => m.scrollIntoView({ block: 'nearest' }));
+  // (it grows open: bar.css; into sight once it has its height)
+  m.addEventListener('transitionend', (e) => { if (e.target === m) m.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+  if (still.matches)
+    requestAnimationFrame(() => m.scrollIntoView({ block: 'nearest' }));
 }
 
 // Press and hold on `node` calls fn; the tap that ends it does nothing else.
@@ -502,7 +505,12 @@ function stackSwipe(p, dot, back, starting) {
     const w = p.getBoundingClientRect().width || innerWidth;
     if (e.type === 'pointerup' && (dx > w / 3 || v > 0.5)) {
       put(w, true);
-      setTimeout(() => { put(0, false); back(); }, 180);
+      setTimeout(() => {
+        put(0, false);
+        back();
+        if (mode === 'bar')
+          setMode('bar', true);   // it has slid out already
+      }, 180);
     } else {
       put(0, true);
     }

@@ -1553,6 +1553,23 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   90/90. Phone check after the release (it installs over 0.4.0-1). Local test builds after a
   release need the version bumped first (0.4.0-0.<time> is older than 0.4.0-1), and their
   runtime (release 0.<time>) is older than the published one: install only harbour-myoni.
+- **0.4.2 (2026-12-23): the keyboard's stale word, and ways in and out for the UI.**
+  The backspace bug went on after 0.4.1 ("caret" typed, deleted, "c" typed: the word was
+  back). Sailfish forum 1468, 14046, 34928: the same in Android apps, whose text also
+  reaches the keyboard through a bridge. In maliit's source (InputMethodQuick::update) a
+  state without surroundingText reads as an empty field with the cursor at -1, and
+  kbdfield.js left the text out while a word was being typed, and always in rich-text
+  editors. A Qt field never does. Now: the text without the word while composing, the
+  caret's line in editors, a 1500-character window of long fields, and a report whenever
+  the caret moves (selectionchange). If the keyboard still brings back a word that isn't at
+  the caret, apply() keeps it out of the field (ghost). Whether this cures the phone's
+  case isn't known: main/kbdtrace.js writes what the keyboard was told and sent while the
+  file ~/.config/myoni/kbd-trace exists (kbd-trace.log beside the log, user-only,
+  passwords left out). UI: panels slide in from the right, dialogs from below, the tab view
+  grows, the menu and address editor rise, list menus unfold; closing goes the way back
+  (bar.css "ways in and out", bar.js leaving). Not web pages themselves: a page's own
+  transition would mean holding the old page back. PC: m1test 90/90, hostile, keyboard
+  probe 19/19, caret probes. All in harbour-myoni; the runtime package needn't change.
 
 - **A real 2.5x device scale instead of page zoom** (2026-12-22, after the caret round 2: with
   it Chromium's own caret and handles would be the right size, and the page-side caret with
@@ -1665,6 +1682,14 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
      hop, popups and configure need emulating, the keyboard no longer shrinks the window
      (Myoni would resize from kbd.cpp's updateInputMethodArea). Days of work and a risk to
      the smoothness.
+- **The notch as Myoni's toolbar** (operator 2026-12-23; later: it needs the patch or Jolla's
+  fix, routes 1-2 above). The strip in the page's colour: the lock on the left, the address
+  on the right (about 103 CSS px, 15 letters). An address that doesn't fit scrolls past once
+  when the page loads, then rests on the site's own name, cut at its end
+  ("saaristomeri.ex…"), a cut subdomain before it ("…m.sailfishos.…"). A small toolbar
+  bottom right: back (only when there is somewhere to go), search, tabs, menu at the far
+  right (used least, hardest to reach); it shrinks on scrolling down. Fullscreen video hides
+  all. Without the patch: today's bar. Clickable mock-up: scratch/notch-mock.w2sZ/index.html.
 - **Web apps from the App Grid** (M4.4 route: Link + x-url-handler opener): the operator
   will look at them again once the app is nearly done (2026-12-13).
 
@@ -1732,6 +1757,30 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   Mozilla account, fetch the passwords collection from the Sync server, decrypt it on the
   phone (Mozilla's application-services, MPL-2.0, has the protocol). To check: whether a
   third-party client needs its own OAuth client ID from Mozilla.
+- **Myoni's own password manager** (operator 2026-12-23; comes before Sync). Model: Min
+  (github minbrowser/min 1.35.8, Apache-2.0; its source read 2026-12-23), not copied as is.
+  Order: our own store with a master password, then Bitwarden, then perhaps 1Password.
+  Rules:
+  - Store: a key from the master password (scrypt), AES-GCM; locked again after a while and
+    on exit; Sailfish Secrets later if it fits. Not Electron's safeStorage alone (Min's
+    way): it needs a desktop keyring, and without one Chromium's key is a fixed one (to
+    check on the phone; none expected there).
+  - Passwords are decrypted in the main process only, one login at a time, and go to the
+    one frame that asked. (Min's UI process has Node and gets the whole list.)
+  - https only; the frame's own address, taken from the main process, never from the page;
+    the exact host (www. aside); another site's frame gets nothing of the page's.
+  - Filled only after a real tap (isTrusted) on a login the user picks; never on load.
+  - Offer to save after a login; nothing saved from private tabs.
+  - Never in the log, the keyboard's text or the keyboard trace.
+  - Bitwarden's CLI (it has linux-arm64 builds): the master password through its
+    environment or a pipe, never on the command line, where other programs of the user can
+    read it (Min does that); the session key the same way, in memory only.
+  - 1Password's CLI: whether it runs on the phone isn't checked.
+  - Also: CSV import, a password generator, every manager behind one interface.
+- **More from Min** (2026-12-23, ideas, not promised): always open chosen sites in the reader
+  view; search the text of visited pages (off by default, never private tabs; the text is
+  stored on the phone); `!` search shortcuts in the address bar. Smaller: a calculator in the
+  address bar, user scripts.
 
 ### To investigate or debug (operator 2026-12-15)
 - **Frame drops and text ghosting** (operator 2026-12-16: occasional drops, first load jerky;

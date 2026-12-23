@@ -359,7 +359,6 @@ body.full .backdrop { display: block; }
   flex-direction: column;
 }
 body.editing .editor { display: flex; }
-body.editing .bar { display: none; }
 
 .editrow {
   position: relative;
@@ -553,7 +552,6 @@ body.menuopen .menu { display: flex; }
 .grid > .backdot { z-index: 2; }
 .grid.sliding, .grid.sliding .backdot { transition: transform 0.18s ease-out; }
 body.gridopen .grid { display: flex; }
-body.gridopen .bar { display: none; }
 
 .cards {
   flex: 1;
@@ -791,7 +789,7 @@ body.finding .bar { display: none; }
 }
 .panel.sliding, .panel.sliding .backdot { transition: transform 0.18s ease-out; }
 body.panelopen .panel { display: flex; }
-body.panelopen .bar, body.panelopen .backdrop { display: none; }
+body.panelopen .backdrop, body.gridopen .backdrop { display: none; }
 /* PageHeader: the title on the right, light, in the highlight colour, below
    the camera notch (Screen.topCutout); the page stack's back indicator, a
    glass light half off the left edge, centred in the top itemSizeLarge */
@@ -1021,7 +1019,7 @@ body.light .tstext { padding-left: var(--pad-m); }
   flex-direction: column;
 }
 body.promptopen .dialog { display: flex; }
-body.promptopen .bar, body.promptopen .backdrop { display: none; }
+body.promptopen .backdrop { display: none; }
 
 /* ---- the link menu: sailfish-components-webview's ContextMenu. The window
    under highlightDimmerColor (to 0.91 at the bottom), fading in (300 ms);
@@ -1039,9 +1037,8 @@ body.promptopen .bar, body.promptopen .backdrop { display: none; }
   padding: calc(2 * var(--pad-l) + var(--cutout-top, 0px)) 0 var(--pad-l);
   background: linear-gradient(var(--dimmer), color-mix(in srgb, var(--dimmer) 91%, transparent));
 }
-body.ctxopen .ctx { display: flex; animation: ctxin 0.3s var(--ease); }
+body.ctxopen .ctx { display: flex; }
 body.ctxopen .bar, body.ctxopen .backdrop { display: none; }
-@keyframes ctxin { from { opacity: 0; } to { opacity: 1; } }
 .ctxhead {
   flex: none;
   padding: 0 var(--margin);
@@ -1310,4 +1307,63 @@ body.turned:not(.turnon) .vctl > :not(.vtap) { opacity: 0; pointer-events: none;
    address not editable */
 .app #tabsbtn {
   display: none;
+}
+
+/* ---- ways in and out. Opening: the pages (panels) slide in from the right
+   as Silica's page stack pushes them, dialogs from below, the tab view
+   grows out of the page, the menu and the address editor rise from the bar.
+   The bar's view gets the window's size a frame or three after the mode
+   changes (main/index.js bar:size), so they start 40 ms later; the bar
+   stays drawn under them until they cover it. Closing (body.leaving, bar.js
+   setMode): the way back, quicker, over the bar. Only transforms and
+   opacity. */
+@keyframes fadein { from { opacity: 0; } }
+@keyframes fadeout { to { opacity: 0; } }
+@keyframes pagein { from { transform: translateX(100%); } }
+@keyframes pageout { to { transform: translateX(100%); } }
+@keyframes risein { from { transform: translateY(100%); } }
+@keyframes riseout { to { transform: translateY(100%); } }
+@keyframes growin { from { opacity: 0; transform: scale(0.94); } }
+@keyframes growout { to { opacity: 0; transform: scale(1.06); } }
+@keyframes popin { from { opacity: 0; transform: translateY(calc(40 * var(--u))); } }
+@keyframes popout { to { opacity: 0; transform: translateY(calc(40 * var(--u))); } }
+@keyframes under { to { visibility: hidden; } }
+
+body.panelopen .panel { animation: pagein 0.26s cubic-bezier(0.2, 0.7, 0.3, 1) 0.04s backwards; }
+body.promptopen .dialog { animation: risein 0.26s cubic-bezier(0.2, 0.7, 0.3, 1) 0.04s backwards; }
+body.gridopen .grid { animation: growin 0.2s ease-out 0.04s backwards; }
+body.menuopen .menu { animation: popin 0.16s ease-out 0.04s backwards; }
+body.editing .dial, body.editing .suggest { animation: popin 0.16s ease-out 0.04s backwards; }
+body.editing .editrow { animation: fadein 0.12s ease-out 0.04s backwards; }
+body.ctxopen .ctx { animation: fadein 0.3s var(--ease) backwards; }
+body.finding .findrow { animation: fadein 0.12s ease-out; }
+body.full .backdrop { animation: fadein 0.16s ease-out 0.04s backwards; }
+/* covered: the bar is no longer drawn */
+body.panelopen .bar, body.promptopen .bar, body.gridopen .bar, body.editing .bar {
+  animation: under 0s 0.32s forwards;
+}
+
+body.leaving .bar { display: block; animation: none; }
+body.leaving :is(.panel, .dialog, .grid, .menu, .editor, .ctx, .backdrop) { pointer-events: none; }
+body.leaving.panelopen .panel { animation: pageout 0.22s ease-in forwards; }
+body.leaving.promptopen .dialog { animation: riseout 0.2s ease-in forwards; }
+body.leaving.gridopen .grid { animation: growout 0.18s ease-in forwards; }
+body.leaving.menuopen .menu { animation: popout 0.13s ease-in forwards; }
+body.leaving.editing .editor { animation: fadeout 0.13s ease-in forwards; }
+body.leaving.ctxopen .ctx { animation: fadeout 0.15s ease-in forwards; }
+body.leaving .backdrop { animation: fadeout 0.13s ease-in forwards; }
+
+/* a list's ContextMenu opens under its row (Silica: it grows) */
+.cmenu {
+  interpolate-size: allow-keywords;
+  height: auto;
+  overflow: hidden;
+  box-sizing: border-box;
+  transition: height 0.18s ease-out;
+}
+@starting-style { .cmenu { height: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  body :is(.panel, .dialog, .grid, .menu, .dial, .suggest, .editrow, .ctx, .findrow, .backdrop) { animation: none !important; }
+  .cmenu { transition: none; }
 }

@@ -185,11 +185,26 @@ let tabList = [];       // for suggestions: the open tabs
 const FULL = new Set(['editor', 'menu', 'grid', 'panel', 'prompt', 'context']);
 const modeHooks = [];  // panels.js: called with (newMode, oldMode)
 
-function setMode(m) {
+// Closing an overlay plays its way out (bar.css "ways in and out"): the mode
+// is 'bar' at once, but the overlay stays drawn, and the bar's view as big as
+// the window, for OUT_MS. now: without that (dragged away already, fullscreen).
+const OUT_MS = { menu: 130, editor: 130, context: 150, grid: 180, panel: 220, prompt: 200 };
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+let leaving = '';
+let leaveTimer = null;
+
+function setMode(m, now) {
   const was = mode;
   mode = m;
+  if (m !== 'bar' || was !== 'bar' || now) {   // (not: closed again while on its way out)
+    clearTimeout(leaveTimer);
+    leaving = m === 'bar' && !now && !still.matches && OUT_MS[was] ? was : '';
+    if (leaving)
+      leaveTimer = setTimeout(left, OUT_MS[leaving]);
+  }
   render();
-  api.send('size', { full: FULL.has(m), focus: m === 'find' });
+  if (!leaving)
+    api.send('size', { full: FULL.has(m), focus: m === 'find' });
   if (was === 'editor' && m !== 'editor')
     $('addr').blur();
   if (was === 'find' && m !== 'find')
@@ -198,10 +213,21 @@ function setMode(m) {
     h(m, was);
 }
 
+function left() {
+  leaving = '';
+  render();
+  api.send('size', { full: FULL.has(mode), focus: mode === 'find' });
+}
+
 // ------------------------------------------------------------- render
+
+// the bar floats on under these (they cover it), not under the menu
+const OVER_BAR = new Set(['editor', 'grid', 'panel', 'prompt', 'context']);
 
 function render() {
   const b = document.body;
+  const seen = leaving || mode;   // the overlay on the screen
+  const floats = floatOn && !selState && (mode === 'bar' || OVER_BAR.has(mode));
   const a = st && st.active;
   b.className = [
     lightScheme ? 'light' : '',
@@ -211,19 +237,20 @@ function render() {
     selState && selState.phone ? 'selphone' : '',
     noticeOn ? 'noticeup' : '',
     turnOn ? 'turnon' : '',
-    FULL.has(mode) ? 'full' : '',
-    mode === 'editor' ? 'editing' : '',
-    mode === 'menu' ? 'menuopen' : '',
-    mode === 'grid' ? 'gridopen' : '',
-    mode === 'grid' && gridPriv ? 'gridpriv' : '',
+    FULL.has(seen) ? 'full' : '',
+    leaving ? 'leaving' : '',
+    seen === 'editor' ? 'editing' : '',
+    seen === 'menu' ? 'menuopen' : '',
+    seen === 'grid' ? 'gridopen' : '',
+    seen === 'grid' && gridPriv ? 'gridpriv' : '',
     mode === 'grid' && housekeeping ? 'housekeeping' : '',
-    mode === 'panel' ? 'panelopen' : '',
-    mode === 'prompt' ? 'promptopen' : '',
-    mode === 'context' ? 'ctxopen' : '',
+    seen === 'panel' ? 'panelopen' : '',
+    seen === 'prompt' ? 'promptopen' : '',
+    seen === 'context' ? 'ctxopen' : '',
     mode === 'find' ? 'finding' : '',
-    floatOn && !atEnd && mode === 'bar' && !selState ? 'float' : '',
-    floatOn && !atEnd && folded && mode === 'bar' && !selState ? 'folded' : '',
-    floatOn && atEnd && mode === 'bar' && !selState ? 'atend' : '',
+    floats && !atEnd ? 'float' : '',
+    floats && !atEnd && folded ? 'folded' : '',
+    floats && atEnd ? 'atend' : '',
     st && st.tabsLeft ? 'tabsleft' : '',
     st && st.barBlur ? 'blur' : '',
     a && a.priv ? 'priv' : '',
@@ -377,7 +404,7 @@ $('backdrop').addEventListener('click', () => setMode('bar'));
 api.on('state', (s) => {
   st = s;
   if (s.fullscreen && FULL.has(mode))
-    setMode('bar');
+    setMode('bar', true);
   render();
   if (mode === 'menu')
     buildMenu();

@@ -1570,6 +1570,15 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   (bar.css "ways in and out", bar.js leaving). Not web pages themselves: a page's own
   transition would mean holding the old page back. PC: m1test 90/90, hostile, keyboard
   probe 19/19, caret probes. All in harbour-myoni; the runtime package needn't change.
+  Phone 2026-12-23 (0.202612230154): seems to work, animations there. The 20 px black at
+  the bottom is lipstick's cornerAvoidance (half of the 40 px radius): gone with dconf
+  /desktop/sailfish/silica/rounded_corners all zeros. Phone-wide, so a tweak in the
+  README, not something Myoni sets.
+  A Google Maps link from another app opened no tab, a GitHub one did (operator
+  2026-12-23): openLink refused an address with a space in it, silently, and Sailfish may
+  hand %20 over as a space. Now taken and encoded again; control characters still refused,
+  and a refusal is logged. Whether that was the operator's link isn't confirmed (a geo:
+  link never reaches Myoni).
 
 - **A real 2.5x device scale instead of page zoom** (2026-12-22, after the caret round 2: with
   it Chromium's own caret and handles would be the right size, and the page-side caret with

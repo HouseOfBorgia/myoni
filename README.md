@@ -31,6 +31,25 @@ GitHub carries two RPMs: `harbour-myoni` and the Electron runtime it runs on,
   both RPMs from the latest release, and in a terminal:
   `devel-su pkcon install-local sailfish-electron45-*.aarch64.rpm harbour-myoni-*.aarch64.rpm`.
 
+### The black strip at the bottom (Jolla Phone 2026)
+
+Sailfish leaves 20 pixels black below Myoni, and below other apps with the
+same kind of window: room for rounded corners. An app can't change that for
+its own window, but a setting of the phone can. It is optional and affects
+the whole phone: status bar, notifications and scroll bars may sit a little
+closer to the corners. In a terminal on the phone, as the normal user (not
+`devel-su`), see the value now, and keep a copy of it:
+
+    dconf read /desktop/sailfish/silica/rounded_corners
+
+Then say that the corners aren't rounded, and restart Myoni:
+
+    dconf write /desktop/sailfish/silica/rounded_corners '[[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]'
+
+To undo it, write the first value back. On the Jolla Phone 2026 that was:
+
+    dconf write /desktop/sailfish/silica/rounded_corners '[[35, 35, 35], [-35, 35, 35], [40, -40, 40], [-40, -40, 40]]'
+
 ## Layout
 
 - `app/` the Electron app: `main/` (main process), `preload/` (pages and

@@ -2320,13 +2320,17 @@ function openLink(argv) {
   if (cfg.app || !tabs || !Array.isArray(argv))
     return false;
   for (const a of argv) {
-    const m = /^myoni-open:(https?:\/\/[^\s]+)$/i.exec(String(a));
-    if (!m || m[1].length > 8192)
+    if (!/^myoni-open:/i.test(String(a)))
       continue;
-    let u;
-    try { u = new URL(m[1]); } catch (e) { continue; }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:')
+    // (with spaces: Sailfish may hand an address over decoded, %20 as a
+    // space, as in Google Maps' place names; URL encodes them again)
+    const m = /^myoni-open:\s*(https?:\/\/[^\x00-\x1f\x7f]+)$/i.exec(String(a));
+    let u = null;
+    try { u = m && m[1].length <= 8192 ? new URL(m[1].trim()) : null; } catch (e) { /* not an address */ }
+    if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) {
+      log('a link from another app refused: not an http(s) address');
       continue;
+    }
     log(`a link from another app (${u.protocol.slice(0, -1)}): a new tab`);
     tabs.create({ url: u.href, priv: false });
     // the new page shown, not the tab grid it would hide behind

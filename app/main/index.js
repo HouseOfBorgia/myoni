@@ -2324,9 +2324,9 @@ function openLink(argv) {
       continue;
     // (with spaces: Sailfish may hand an address over decoded, %20 as a
     // space, as in Google Maps' place names; URL encodes them again)
-    const m = /^myoni-open:\s*(https?:\/\/[^\x00-\x1f\x7f]+)$/i.exec(String(a));
+    const m = /^myoni-open:\s*(https?:\/\/[^\x00-\x1f\x7f]+?)\s*$/i.exec(String(a));
     let u = null;
-    try { u = m && m[1].length <= 8192 ? new URL(m[1].trim()) : null; } catch (e) { /* not an address */ }
+    try { u = m && m[1].length <= 8192 ? new URL(m[1]) : null; } catch (e) { /* not an address */ }
     if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) {
       log('a link from another app refused: not an http(s) address');
       continue;

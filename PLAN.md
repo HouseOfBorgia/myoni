@@ -1577,8 +1577,8 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   A Google Maps link from another app opened no tab, a GitHub one did (operator
   2026-12-23): openLink refused an address with a space in it, silently, and Sailfish may
   hand %20 over as a space. Now taken and encoded again; control characters still refused,
-  and a refusal is logged. Whether that was the operator's link isn't confirmed (a geo:
-  link never reaches Myoni).
+  and a refusal is logged. The phone's log agrees: three links reached Myoni, one
+  tab. A line break after the address is taken too.
 
 - **A real 2.5x device scale instead of page zoom** (2026-12-22, after the caret round 2: with
   it Chromium's own caret and handles would be the right size, and the page-side caret with

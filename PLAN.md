@@ -1445,6 +1445,10 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    Hijacked page (tools/hostile.mjs, now in CI): the PDF view could write and download files with
    no tap; a page could fill the log; a background tab's permission question showed over the
    current page. Fixed.
+   Native code (tools/nativetest.sh): analyzer, then camera, cover and sfoshelper under
+   ASan/UBSan with broken input (some 500,000 requests, files and lines): nothing found. Not
+   covered: gecko.cpp (needs the phone's cameras), the keyboard server's replies, the small
+   preloads (analyzer only); eglshim's own test passed in the SDK, no sanitizer there.
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.

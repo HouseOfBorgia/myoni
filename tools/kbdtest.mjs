@@ -50,14 +50,15 @@ try {
   // opens a page, taps its field and types: the trace's lines for it
   async function typed(path, text, then) {
     await evalIn(barC, `setMode('bar'); api.send('nav', { a: 'go', url: '${base}${path}' }); true`);
-    await wait(async () => {
+    const up = await wait(async () => {
       const t = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((x) => x.type === 'page' && x.url === base + path);
       if (!t) return false;
       if (pageC) pageC.close();
       pageC = connect(t.webSocketDebuggerUrl);
       await pageC.ready;
       return page('document.readyState === "complete"');
-    });
+    }, 20000);
+    if (!up) throw new Error(`${path} did not load`);
     await sleep(500);
     const from = trace().length;
     await tap(pageC, 100, 40);
@@ -73,6 +74,9 @@ try {
     }
     return trace().slice(from);
   }
+  // (the start page first: a navigation before it would be overtaken by it)
+  if (!await wait(async () => (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).some((x) => x.type === 'page' && x.url === base + '/toggle' && x.title === 'x'), 20000))
+    throw new Error('the start page did not load');
   const plainT = await typed('/plain', 'HelloThere');
   check('an ordinary field: its text for the suggestions', /"kind":"text"[^\n]*HelloThere/.test(plainT), plainT);
   const tog = await typed('/toggle', 'SecretOne', `f.type = 'text'; f.blur(); true`);
@@ -86,6 +90,15 @@ try {
   check('a one-time code: the number pad stays, the code isn\'t told', /"kind":"text","im":"numeric"/.test(code) && !/493817/.test(code), code);
   const likely = await typed('/likely', 'Anything');
   check('names that only look alike: ordinary', /"kind":"text"[^\n]*Anything/.test(likely), likely);
+  // a private tab: the address field and the page's, no suggestions, no text
+  const before = trace().length;
+  await evalIn(barC, `setMode('bar'); api.send('tab', { a: 'newPrivate' }); true`);
+  await wait(() => /"op":"focus"/.test(trace().slice(before)), 3000);
+  await sleep(500);
+  const bar = trace().slice(before);
+  check('a private tab\'s address field: no suggestions, no text', /"op":"focus"/.test(bar) && !/"pred":1|"text":/.test(bar), bar);
+  const priv = await typed('/plain', 'PrivateWords');
+  check('... nor its pages\' fields', /"kind":"text"[^\n]*"pred":0/.test(priv) && !/"pred":1|"op":"focus"[^\n]*"text":/.test(priv), priv);
   const log = run.log().split('\n').filter((l) => l.startsWith('[myoni]')).join('\n');
   check('the log names no site', /load end/.test(log) && !/127\.0\.0\.1|localhost|\/toggle|\/plain/.test(log), (log.match(/.*(127\.0\.0\.1|localhost|\/toggle|\/plain).*/) || [''])[0]);
   check('an older log that did: emptied', !readFileSync(LOG, 'utf8').includes('visited') && !existsSync(LOG + '.old'));

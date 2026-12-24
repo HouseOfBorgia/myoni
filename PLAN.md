@@ -1429,6 +1429,12 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
      Atlantic's of 2026-12-01 (baltic-engine BACKLOG). Operator checks Sailfish Browser.
    - *Login forms*: fields in web components (Reddit), a name page that doesn't say it is
      one (Netflix). 24 real login pages tried on the PC, nothing typed.
+   **Security check before 0.5.0** (operator 2026-12-24: all of it first): threat model,
+   leaks, network, what we change around Electron, a hijacked page, native code, files from
+   outside, passwords, the sandbox on the phone, build and release, the Cloudflare audit
+   again. Leaks (2026-12-24, tools/privacytest.mjs): "Clear history" left visits in the
+   database file, the download list and the icons; Chromium's DIPS journal kept names;
+   private tabs' fields were learnable by the keyboard; their notifications stayed. Fixed.
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.

@@ -115,10 +115,14 @@ class Notify {
     return false;
   }
 
+  // A closed tab's: forgotten; a private tab's also taken off the Events view.
   dropWc(wc) {
     for (const [id, n] of this.live)
-      if (n.wc === wc)
+      if (n.wc === wc) {
         this.live.delete(id);
+        if (n.tab && n.tab.priv)
+          this.n.close(id);
+      }
   }
 }
 

@@ -78,7 +78,8 @@ class Store {
   constructor(userData) {
     this.file = path.join(userData, 'myoni.db');
     this.db = new DatabaseSync(this.file);
-    this.db.exec('pragma journal_mode = wal; pragma synchronous = normal;');
+    // (secure_delete: what is deleted is overwritten, not left in the file)
+    this.db.exec('pragma journal_mode = wal; pragma synchronous = normal; pragma secure_delete = on;');
     this.db.exec(SCHEMA);
     this.q = {};
     this.settings = Object.assign({}, DEFAULTS);
@@ -147,8 +148,23 @@ class Store {
     this.st('delete from history where url = ?').run(url);
   }
 
+  // "Clear history": also what else says where the user has been: the
+  // download list (the files stay; one still running or waiting to resume
+  // stays too), sites' icons (kept for bookmarks and pinned tiles) and the
+  // addresses taken off the speed dial. Then the database rewritten, so
+  // that nothing of it is left in the file or its journal.
   clearHistory() {
-    this.db.exec('delete from history');
+    this.db.exec(`delete from history;
+      delete from downloads where state not in ('progressing', 'interrupted');
+      delete from dial where kind = 'hide';`);
+    const keep = new Set();
+    for (const r of [...this.bookmarks(), ...this.dialMarks()]) {
+      try { keep.add(new URL(r.url).origin); } catch (e) { /* no origin */ }
+    }
+    for (const r of this.db.prepare('select origin from icons').all())
+      if (!keep.has(r.origin))
+        this.st('delete from icons where origin = ?').run(r.origin);
+    this.db.exec('vacuum; pragma wal_checkpoint(truncate);');
   }
 
   trim() {

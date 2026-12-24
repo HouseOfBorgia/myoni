@@ -116,6 +116,11 @@ if (process.env.SFE_LOG) {
     log(`the old log not emptied: ${e.code}`);
   }
 }
+// Chromium's bounce-tracking database, a list of sites visited that nothing
+// in Myoni reads: its journal keeps names after "Clear cookies and site data"
+// (tools/privacytest.mjs). Gone at each start, before Chromium opens it.
+for (const f of ['DIPS', 'DIPS-wal', 'DIPS-shm'])
+  fs.rmSync(path.join(app.getPath('userData'), f), { force: true });
 const store = new Store(app.getPath('userData'));
 const dial = new Dial(store);   // the address editor's speed dial (main/dial.js)
 // Black/white OLED fix: this panel lights pixels slowly from fully off, so
@@ -303,7 +308,14 @@ let win = null;
 let bar = null;      // the bar's WebContentsView
 let tabs = null;
 // sfoshelper and the keyboard bridge; word prediction read at each field's focus
-const kbd = new Helper({ kbd: cfg.kbd, predict: () => !!store.settings.kbdPredict });
+// A private tab's fields (the page's and the address bar's): no suggestions and
+// none of the field's text, so the keyboard learns nothing from them.
+let privateField = false;
+const kbd = new Helper({ kbd: cfg.kbd, predict: () => !privateField && !!store.settings.kbdPredict });
+const forKbd = (d, priv) => {
+  privateField = !!priv;
+  return priv && d.on ? Object.assign({}, d, { text: undefined }) : d;
+};
 const tabOf = (wc) => (tabs ? tabs.byWebContents(wc) : null);
 const translations = new Translations(path.join(app.getPath('userData'), 'translations'));
 // the performance log (Settings, Performance; main/perf.js): page processes
@@ -1464,7 +1476,7 @@ function setupIpc() {
       reveal: frame && frame !== wc.mainFrame
         ? () => { try { frame.send('kbd:reveal'); } catch (err) { /* frame gone */ } }
         : null,
-    }, d, wc !== t.wc ? 'the PDF' : crossProcess(wc, frame) ? 'a frame of another site' : frame && frame !== wc.mainFrame ? 'a frame' : 'the page');
+    }, forKbd(d, t.priv), wc !== t.wc ? 'the PDF' : crossProcess(wc, frame) ? 'a frame of another site' : frame && frame !== wc.mainFrame ? 'a frame' : 'the page');
     // The typing goes to the frame that has focus in Chromium, nothing else
     // (a cross-origin iframe that asks while the user types in the page
     // would get the text otherwise). Its focus can reach Electron a moment
@@ -2030,7 +2042,9 @@ function setupIpc() {
           toast('History cleared');
         } else if (d.what === 'data') {
           const s = session.defaultSession;
-          Promise.all([s.clearStorageData(), s.clearCache(), s.clearAuthCache()])
+          // (clearData: everything Chromium keeps, also what clearStorageData
+            // leaves, such as the sites it watched for bounce tracking)
+            Promise.all([s.clearData(), s.clearStorageData(), s.clearCache(), s.clearAuthCache()])
             .then(() => toast('Cookies and site data cleared'), () => toast('Clearing failed'));
           perms.clearSession();
           log('cookies and site data cleared');
@@ -2162,13 +2176,14 @@ function setupIpc() {
     // prediction on, it asks for a text keyboard, so prediction can work
     // (a url field never gets it); autocapitalize="off" keeps the first
     // letter small. Off: the keyboard's address layout, as before.
-    if (d.on && d.im === 'url' && store.settings.kbdPredict)
+    const priv = !!(tabs.active && tabs.active.priv);
+    if (d.on && d.im === 'url' && store.settings.kbdPredict && !priv)
       d = Object.assign({}, d, { im: '' });
     kbd.focus({
       wc,
       apply: (...a) => wc.send('ui:kbd-apply', ...a),
       closed: () => wc.send('ui:kbd-closed'),
-    }, d, 'the address field');
+    }, forKbd(d, priv), 'the address field');
   });
 }
 

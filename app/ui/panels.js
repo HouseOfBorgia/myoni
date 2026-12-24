@@ -409,7 +409,7 @@ function fillPanel() {
       }
 
       body.append(section('Data'));
-      body.append(row({ title: 'Clear history', sub: 'Addresses you have visited',
+      body.append(row({ title: 'Clear history', sub: 'Addresses you have visited and the list of downloads; the files stay',
         onTap: () => remorsePopup('Clearing history', () => api.send('do', { a: 'clear', what: 'history' })) }));
       body.append(row({ title: 'Clear cookies and site data', sub: 'Signs you out of sites',
         onTap: () => remorsePopup('Clearing cookies and site data', () => api.send('do', { a: 'clear', what: 'data' })) }));

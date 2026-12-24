@@ -51,6 +51,7 @@ class Perms {
   constructor(opts) {
     this.store = opts.store;
     this.tabOf = opts.tabOf;
+    this.active = opts.active;   // the shown tab
     this.ask = opts.ask;
     this.cancelPrompt = opts.cancel;
     this.memory = new Map();   // private tabs: "origin perm" -> bool
@@ -130,10 +131,12 @@ class Perms {
     this.showNext();
   }
 
-  // The bar shows one prompt at a time: the first one of the shown tab.
+  // The bar shows one prompt at a time: the first one of the shown tab, never
+  // another's (it would read as the current page's; it waits until its tab is
+  // shown, tabShown).
   showNext(activeTab) {
-    const t = activeTab || (this.pending[0] && this.pending[0].tab);
-    const q = this.pending.find((x) => x.tab === t) || null;
+    const t = activeTab || this.active();
+    const q = (t && this.pending.find((x) => x.tab === t)) || null;
     if (q && !q.shown) {
       q.shown = true;
       this.ask({ id: q.id, host: displayHost(q.origin), what: NAMES[q.perm], perm: q.perm, priv: !!q.priv });

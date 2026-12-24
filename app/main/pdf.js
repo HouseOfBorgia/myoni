@@ -248,6 +248,15 @@ class Pdf {
     wc.on('render-process-gone', (e, d) => log(`pdf: view renderer gone (${d.reason})`));
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // A real tap on the view, from the browser side: the view's own requests
+    // for a download need one (as main/tabs.js lastInput), and a filled copy
+    // is taken only when Myoni has just asked for it.
+    this.tapped = 0;
+    this.saving = false;
+    wc.on('input-event', (e, i) => {
+      if (/^(mouseDown|mouseUp|touchStart|touchEnd|gestureTap|keyDown|rawKeyDown|char)$/.test(i.type))
+        this.tapped = Date.now();
+    });
     wc.on('did-finish-load', () => {
       wc.setZoomFactor(this.opts.zoom);
       wc.send('pdf:open', {
@@ -327,8 +336,9 @@ class Pdf {
       }
     } else if (ch === 'saved') {
       // the filled copy (Download PDF on a filled form): to Downloads
-      if (!(d instanceof Uint8Array) || !d.length)
+      if (!this.saving || !(d instanceof Uint8Array) || !d.length)
         return;
+      this.saving = false;
       const buf = Buffer.from(d.buffer, d.byteOffset, d.byteLength);
       if (buf.length > 300 * 1024 * 1024 || buf.subarray(0, 5).toString('latin1') !== '%PDF-') {
         log('pdf: the filled copy was refused (not a PDF, or too big)');
@@ -347,7 +357,8 @@ class Pdf {
       this.opts.link(t, d);
     } else if (ch === 'error') {
       log(`pdf: the viewer couldn't show it (${String(d).slice(0, 120)})`);
-    } else if (ch === 'download') {
+    } else if (ch === 'download' && Date.now() - this.tapped < 5000) {
+      this.tapped = 0;   // (one a tap)
       this.download(t);
     }
   }
@@ -371,6 +382,7 @@ class Pdf {
       return;
     // a filled form: the viewer's copy with the values in it
     if (t.pdf.values.size && this.isOpen(t) && !this.view.webContents.isDestroyed()) {
+      this.saving = true;
       this.view.webContents.send('pdf:save');
       return;
     }

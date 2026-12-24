@@ -397,7 +397,7 @@ const passwords = new Passwords({
   },
 });
 const perms = new Perms({
-  store, tabOf,
+  store, tabOf, active: () => (tabs ? tabs.active : null),
   ask: (q) => uiSend('prompt', q),
   cancel: (id) => uiSend('prompt-gone', id),
 });

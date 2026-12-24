@@ -48,6 +48,15 @@ const server = http.createServer((req, res) => {
     res.writeHead(404);
     return res.end();
   }
+  if (p === '/doc.pdf') {   // a small PDF for Myoni's viewer
+    const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>'];
+    let body = '%PDF-1.4\n', xref = [];
+    objs.forEach((o, i) => { xref.push(body.length); body += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const at = body.length;
+    body += `xref\n0 4\n0000000000 65535 f \n${xref.map((x) => String(x).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size 4/Root 1 0 R>>\nstartxref\n${at}\n%%EOF\n`;
+    res.writeHead(200, { 'content-type': 'application/pdf' });
+    return res.end(body);
+  }
   if (p === '/idle')
     return html(res, '<title>Idle</title><p>Idle.</p>');
   if (p === '/markup')   // the title, the language, a dropdown; a file: favicon
@@ -106,7 +115,7 @@ const base = `http://127.0.0.1:${P}`;
 const runDir = join(out, 'run');
 mkdirSync(runDir, { recursive: true });
 const INSPECT = 9359;
-const run = launch(electron, appDir, out, `${base}/idle`, { MYONI_WEBAPPS: '1', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir }, 9354, [], [`--inspect=${INSPECT}`]);
+const run = launch(electron, appDir, out, `${base}/idle`, { MYONI_LOG_SITES: '0', MYONI_WEBAPPS: '1', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir }, 9354, [], [`--inspect=${INSPECT}`]);
 const list = async () => (await (await fetch(`http://127.0.0.1:9354/json/list`)).json());
 async function waitFor(fn, ms = 5000) {
   const t0 = Date.now();
@@ -371,6 +380,101 @@ try {
     check('junk IPC from pages pollutes no prototype', fuzz.polluted === undefined, String(fuzz.polluted));
     check('Myoni still answers after the fuzz', (await bar('st.tabs')) >= 1 && String(await main('1 + 1')) === '2');
   }
+
+  // ---- C well-formed messages from a hijacked renderer: each must do nothing
+  // that the sender couldn't do anyway
+  const helpers = `const { ipcMain, webContents, clipboard } = process.mainModule.require('electron');
+    const all = webContents.getAllWebContents();
+    const ev = (w, f) => ({ sender: w, senderFrame: f, frameId: f.routingId, processId: f.processId, returnValue: undefined, ports: [], reply() {}, preventDefault() {} });
+    const send = (ch, w, f, ...a) => { for (const fn of ipcMain.listeners(ch)) fn(ev(w, f), ...a); };
+    const call = (ch, w, f, ...a) => Promise.resolve(ipcMain._invokeHandlers.get(ch)(ev(w, f), ...a)).catch((e) => 'error');
+    const bg = all.find((w) => w.getURL().endsWith('/shareframe'));
+    const sub = bg.mainFrame.framesInSubtree.find((f) => f !== bg.mainFrame);
+    const idle = all.find((w) => w.getURL().endsWith('/idle'));
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));`;
+  // (questions the fuzz left open: answered no)
+  for (let i = 0; i < 20 && (await bar(`mode === 'prompt'`)); i++) {
+    await bar(`$('promptno').click(); true`);
+    await sleep(200);
+  }
+  await go('/idle?fresh');   // (and the shown tab's own questions gone with its page)
+  await go('/idle');
+  await bar(`setMode('bar'); true`);
+  const state = () => bar(`JSON.stringify([st.tabs, st.active.id, st.active.url])`);
+  const before3 = await state();
+  const c1 = await main(`(async () => { ${helpers}
+    await clipboard.writeText('untouched');
+    const out = {};
+    for (const [w, f] of [[bg, bg.mainFrame], [bg, sub]]) {
+      send('page:copy', w, f, { text: 'from a hidden tab' });
+      send('page:context', w, f, { link: 'http://127.0.0.1/x', x: 1, y: 1 });
+      send('page:swipe', w, f, { go: 'back' });
+      send('bar:do', w, f, { a: 'set', key: 'adblock', value: false });
+      send('bar:tab', w, f, { a: 'newPrivate' });
+      send('bar:nav', w, f, { a: 'go', url: 'http://127.0.0.1/hijack' });
+      send('bar:menu', w, f, { a: 'quit' });
+      out.share = await call('page:share', w, f, { text: 'x' });
+      out.files = await call('page:files', w, f, { accept: '*/*', multiple: true });
+      out.choose = await call('page:choose', w, f, { options: [{ label: 'a' }] });
+      out.settings = await call('bar:get', w, f, { what: 'settings' });
+      out.history = await call('bar:get', w, f, { what: 'history' });
+      out.dir = await call('bar:get', w, f, { what: 'dir', path: '' });
+      out.pw = await call('bar:pw', w, f, { op: 'status' });
+      out.notify = await call('notify:show', w, f, { title: 'spam', body: 'x' });
+    }
+    await wait(800);
+    out.clip = await clipboard.readText();
+    return out;
+  })()`);
+  const mode3 = await bar(`mode === 'prompt' ? 'prompt: ' + $('prompttext').textContent.slice(0, 80) + ' / ' + $('promptyes').textContent : mode`);
+  check('a hidden tab: no clipboard, menu, sharing, picker or navigation', typeof c1 === 'object' && c1.clip === 'untouched' && !c1.share.ok &&
+    c1.files === null && c1.choose === -1 && mode3 === 'bar' && (await state()) === before3, `${JSON.stringify(c1)} mode ${mode3}`);
+  check('a page\'s bar:* messages: nothing answered or changed', typeof c1 === 'object' && c1.settings === null && c1.history === null && c1.dir === null && c1.pw === null && c1.notify.ok === 0,
+    JSON.stringify(c1));
+
+  // an ordinary page in a hidden tab asks for the location: not over the shown one
+  const hidden = await pageConn('/shareframe');
+  if (hidden) {
+    await evalIn(hidden, `navigator.geolocation.getCurrentPosition(() => {}, () => {}); true`).catch(() => {});
+    await sleep(1500);
+    check('a hidden tab\'s permission question doesn\'t show over the current page', (await bar('mode')) !== 'prompt', await bar(`$('prompttext').textContent`));
+    hidden.close();
+  }
+
+  await go('/doc.pdf').catch(() => {});
+  const isView = `all.find((w) => w.getURL().startsWith('myoni-pdf://viewer/pdf.html'))`;
+  const view = await waitFor(async () => main(`(() => { ${helpers} return !!${isView}; })()`).then((x) => x === true), 8000);
+  check('(a PDF opens in the viewer)', !!view);
+  if (view) {
+    await sleep(1500);
+    const dl = () => (existsSync(join(out, 'Downloads')) ? readdirSync(join(out, 'Downloads')).sort().join() : '');
+    const d0 = dl(), s0 = await state();
+    const c2 = await main(`(async () => { ${helpers}
+      const v = ${isView}, f = v.mainFrame;
+      for (let i = 0; i < 5; i++) send('pdf:saved', v, f, Buffer.from('%PDF-1.4 planted'));
+      for (let i = 0; i < 20; i++) send('pdf:download', v, f);
+      for (const u of ['file:///etc/passwd', 'javascript:alert(1)', 'myoni-pdf://viewer/x']) send('pdf:link', v, f, u);
+      send('bar:do', v, f, { a: 'set', key: 'adblock', value: false });
+      send('page:swipe', v, f, { go: 'back' });
+      const out = { settings: await call('bar:get', v, f, { what: 'settings' }), pw: await call('bar:pw', v, f, { op: 'status' }) };
+      await wait(2000);
+      return out;
+    })()`);
+    check('the PDF view, without a touch: no file written or downloaded', dl() === d0, `before [${d0}] after [${dl()}]`);
+    check('... and nothing else: no other address, no toolbar answers', (await state()) === s0 && c2.settings === null && c2.pw === null, `${JSON.stringify(c2)} ${await state()}`);
+  }
+
+  // a flood of messages that are logged
+  await go('/idle');
+  const logLines = () => run.log().split('\n').length;
+  const l0 = logLines();
+  await main(`(async () => { ${helpers}
+    const w = all.find((x) => x.getURL().endsWith('/idle'));
+    for (let i = 0; i < 5000; i++) send('page:tap-log', w, w.mainFrame, { player: 'x'.repeat(30), under: 'y'.repeat(120) });
+    await wait(1000);
+  })()`);
+  check('5000 logged messages from a page: the log takes a few hundred lines', logLines() - l0 < 600, `${logLines() - l0} lines`);
+  check('Myoni still answers', String(await main('1 + 1')) === '2' && (await bar('st.tabs')) >= 1);
 } catch (e) {
   console.log(`FAILED: ${e.stack || e}`);
   fails++;

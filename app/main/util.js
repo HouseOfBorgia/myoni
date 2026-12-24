@@ -10,7 +10,23 @@ const T0 = Date.now();
 // where the user has been: sites are left out (plain), unless the user made
 // the file "debug" in Myoni's profile (main/index.js).
 let sites = false;
+// Without the debug file at most so many lines in 10 s: much of what is
+// logged, a page can make happen (tools/hostile.mjs), and the log must not
+// fill the phone.
+const MOST = 300;
+let since = 0, count = 0;
 function log(s) {
+  if (!sites) {
+    const now = Date.now();
+    if (now - since > 10000) {
+      if (count > MOST)
+        process.stderr.write(`[myoni] t=${uptime()} ${count - MOST} lines left out\n`);
+      since = now;
+      count = 0;
+    }
+    if (++count > MOST)
+      return;
+  }
   process.stderr.write(`[myoni] t=${uptime()} ${sites ? s : plain(s)}\n`);
 }
 function logSites(on) {

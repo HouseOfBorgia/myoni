@@ -60,6 +60,7 @@ const { Pdf, registerScheme: registerPdfScheme } = require('./pdf');
 const { Perf } = require('./perf');
 const { WebApps, keyOf } = require('./webapps');
 const { Dial } = require('./dial');
+const { Passwords, LOCK_CHOICES } = require('./passwords');
 const { Translations, normLang, langName } = require('./translate');
 
 // Search engines the settings offer (%s = the words).
@@ -332,6 +333,26 @@ const files = new Files({
 const choices = new Choices({
   ask: (q) => uiSend('choose', q),
   gone: (id) => uiSend('choose-gone', id),
+});
+// Passwords (main/passwords.js): the vault, form filling, saving. Not in web
+// apps: their profiles are their own, and two copies would write one file.
+const passwords = new Passwords({
+  file: path.join(app.getPath('userData'), 'passwords.vault'),
+  settings: () => (cfg.app ? { passwords: false, passwordsLock: '5' } : store.settings),
+  active: () => (tabs && !L.fullscreen ? tabs.active : null),
+  tabOf: (wc) => tabOf(wc),
+  // (allowPrivateDomains: two users of github.io aren't one site)
+  site: (host) => (tldts && tldts.getDomain(host, { allowPrivateDomains: true })) || '',
+  files,
+  bar: () => bar.webContents,
+  ui: (m) => uiSend('pw', m),
+  ask: (t, q) => askSave(t, q),
+  toast: (s) => toast(s),
+  changed: (what) => {
+    if (what === 'cfg')
+      sendPageCfg();
+    pushState();
+  },
 });
 const perms = new Perms({
   store, tabOf,
@@ -784,7 +805,7 @@ function applyDns() {
 function pageCfg() {
   // ratio: the theme's pixel ratio (device px per Silica unit; on a PC the
   // bar's 0.5 CSS px per unit at the page zoom)
-  return { stats: statsOn(), autoplay: store.settings.autoplay, hl: theme.colors.highlightColor, hlbg: theme.colors.highlightBackgroundColor,
+  return { stats: statsOn(), pw: passwords.on(), autoplay: store.settings.autoplay, hl: theme.colors.highlightColor, hlbg: theme.colors.highlightBackgroundColor,
     ratio: theme.ratioKnown ? theme.ratio : 0.5 * cfg.zoom };
 }
 
@@ -852,6 +873,7 @@ function pushState() {
         canFwd: !!(h && h.canGoForward()),
         priv: t.priv,
         pinned: t.pinned,
+        pw: t.pdf || reader.isOpen(t) ? '' : passwords.kind(t),   // a login form is there: the key
         desktop: t.desktop,
         reader: reader.isOpen(t),
         pdf: !!t.pdf,
@@ -867,6 +889,7 @@ function pushState() {
       },
       fullscreen: L.fullscreen,
       app: !!cfg.app,
+      webApps: cfg.webApps,
       tabsLeft: store.settings.tabsSide === 'left',
       barBlur: !!store.settings.barBlur,
       adblock: !!store.settings.adblock,   // the menu's switch
@@ -1090,7 +1113,7 @@ function showDialogs() {
   if (q && !q.shown) {
     q.shown = true;
     uiSend('prompt', { id: q.id, kind: 'dialog', type: q.type, host: q.host, message: q.message, def: q.def, stop: q.stop,
-                       yes: q.yes || '', no: q.no || '' });
+                       yes: q.yes || '', no: q.no || '', stopText: q.stopText || '' });
   }
 }
 function settleDialog(id, ok, text, stop) {
@@ -1098,12 +1121,12 @@ function settleDialog(id, ok, text, stop) {
   if (i < 0)
     return;
   const q = dialogs.splice(i, 1)[0];
-  if (stop && q.tab.dialogs) {
+  if (stop && q.tab.dialogs && !q.stopText) {
     q.tab.dialogs.blocked = true;
     log(`dialogs from tab ${q.tab.id} stopped by the user`);
   }
   if (q.done) {
-    q.done(!!ok, text);
+    q.done(!!ok, text, !!stop);
   } else {
     try {
       q.e.returnValue = ok ? { ok: true, text: q.type === 'prompt' ? String(text === undefined || text === null ? '' : text).slice(0, 100000) : null }
@@ -1124,6 +1147,15 @@ function askPdfPassword(t, wrong, cb) {
                  message: wrong ? 'That password was wrong. This PDF needs its password to open.' : 'This PDF has a password. Enter it to open the document.',
                  done: (ok, text) => cb(ok && typeof text === 'string' ? text.slice(0, 1000) : null) });
   log(`pdf: password asked${wrong ? ' again (wrong)' : ''}`);
+  showDialogs();
+}
+// A login typed in a page: save it? (main/passwords.js). It stays through
+// the page's own steps on after signing in (dropDialogs).
+function askSave(t, o) {
+  if (dialogs.some((x) => x.tab === t && x.type === 'save'))
+    return;
+  dialogs.push({ id: `d${nextDialog++}`, tab: t, type: 'save', host: displayHost(`https://${o.host}/`), yes: o.yes, no: 'Not now', stop: true, stopText: 'Never for this site', shown: false,
+                 message: o.message, done: (ok, text, never) => o.done(ok, never) });
   showDialogs();
 }
 // A page's "leave page?" stopped Myoni's step (main/tabs.js): Stay or Leave;
@@ -1266,8 +1298,8 @@ function preconnect(t, url) {
     log(`[perf] connect early ${u.origin}`);
 }
 
-function dropDialogs(t) {
-  for (const q of dialogs.filter((x) => x.tab === t))
+function dropDialogs(t, moved) {
+  for (const q of dialogs.filter((x) => x.tab === t && !(moved && x.type === 'save')))
     settleDialog(q.id, false);
 }
 
@@ -1594,6 +1626,10 @@ function setupIpc() {
     if (t)
       t.typed = true;
   });
+  // ---- login forms (preload shared/logins.js)
+  ipcMain.on('pw:form', (e, d) => passwords.form(e, d));
+  ipcMain.on('pw:typed', (e, d) => passwords.submitted(e, d));
+  ipcMain.on('pw:gone', (e) => passwords.gone(e));
   ipcMain.on('page:raf', (e, line) => {
     // frames' handle sizes: always, at most 10 lines a minute
     if (typeof line === 'string' && line.startsWith('[handles] frame: ') && activePage(e)) {
@@ -1735,6 +1771,8 @@ function setupIpc() {
     }
     return null;
   });
+  // the password panels (ui/passwords.js)
+  ipcMain.handle('bar:pw', (e, d) => (fromBar(e) && !cfg.app && d ? passwords.request(d) : null));
   ipcMain.on('bar:do', (e, d) => {
     const t = tabs.active;
     if (!fromBar(e) || !d || !t)
@@ -1869,6 +1907,8 @@ function setupIpc() {
           break;
         if (key === 'autoplay' && d.value !== 'auto' && d.value !== 'tap')
           break;
+        if (key === 'passwordsLock' && !LOCK_CHOICES.includes(d.value))
+          break;
         if (key === 'sleepTabs' && !SLEEP_CHOICES.includes(d.value))
           break;
         if (key === 'translateTo' && d.value !== '' && !translations.languages().some((x) => x.code === d.value))
@@ -1920,7 +1960,9 @@ function setupIpc() {
             perf.set(d.value);
           if (key === 'perfLog' && d.value)
             logCacheSize();
-          if (key === 'perfLog' || key === 'autoplay')
+          if (key === 'passwords' && !d.value)
+            passwords.lock('turned off');
+          if (key === 'perfLog' || key === 'autoplay' || key === 'passwords')
             sendPageCfg();   // pages loaded from now on (and frames: at their next load)
           if (/^adblock(Ads|Trackers|Annoyances)$/.test(key))
             privacy.load();
@@ -2063,7 +2105,7 @@ function setupIpc() {
         pdf.contents(t);
         break;
       case 'webapp':
-        if (t.priv || !/^https?:/.test(t.url))
+        if (!cfg.webApps || t.priv || !/^https?:/.test(t.url))
           break;
         webApps.add(t).then((r) => toast(`${r.name} added to the App Grid`), (err) => {
           log(`web app not added: ${err.message}`);
@@ -2224,6 +2266,7 @@ function createWindow() {
     kbd.forget(t.wc, 'tab closed');
     perms.dropTab(t, 'tab closed');
     dropDialogs(t);
+    passwords.closed(t);
     win.contentView.removeChildView(t.view);
   });
   tabs.on('ask-leave', (t, redo) => askLeave(t, redo));
@@ -2256,13 +2299,15 @@ function createWindow() {
     lipstick.tabGone(t);
     kbd.forget(t.wc, 'navigation');
     perms.dropTab(t, 'page left');
-    dropDialogs(t);
+    dropDialogs(t, true);
     t.dialogs = null;   // a new page: its own dialog count
   });
   tabs.on('dom-ready', (t) => {
     t.wc.send('page:cfg', pageCfg());
     pageNav(t);
+    passwords.loaded(t);
   });
+  tabs.on('committed', (t) => passwords.left(t));   // (a new page, not a step that came to nothing)
   tabs.on('visited', (t) => {
     pageNav(t);
     if (!t.priv)
@@ -2358,6 +2403,7 @@ app.on('before-quit', (e) => {
   e.preventDefault();
   theme.stop();
   translations.stop();
+  passwords.stop();
   if (lipstick)
     lipstick.stop();
   if (tabs)
@@ -2416,8 +2462,8 @@ app.whenReady().then(() => {
     process.env.SFE_LOG ? path.dirname(process.env.SFE_LOG) : app.getPath('userData'), log);
   kbd.start();
   createWindow();
-  if (!cfg.app)
-    webApps.ensureLauncher(ICON, PACKAGED);
+  if (!cfg.app && !PACKAGED)   // (the package has its own App Grid entry, and may not write there)
+    webApps.ensureLauncher(ICON, PACKAGED, cfg.webApps);
   perf.set(!!store.settings.perfLog);
   if (store.settings.perfLog)
     logCacheSize();

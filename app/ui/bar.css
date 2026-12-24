@@ -258,6 +258,8 @@ body.float.folded #sitein { transform: translate(var(--fold-dx, 0), var(--fold-d
 body.float.folded .site { color: var(--primary); }
 /* the tabs button at the left (setting): first, as Sailfish Browser has it */
 body.tabsleft #tabsbtn { order: -1; }
+/* the key: a login form is on the page (ui/passwords.js) */
+body:not(.haspw) .pwbtn { display: none; }
 
 .btn {
   width: var(--icon-w);
@@ -1367,3 +1369,17 @@ body.leaving .backdrop { animation: fadeout 0.13s ease-in forwards; }
   body :is(.panel, .dialog, .grid, .menu, .dial, .suggest, .editrow, .ctx, .findrow, .backdrop) { animation: none !important; }
   .cmenu { transition: none; }
 }
+
+/* ---- passwords (ui/passwords.js): labelled fields as Silica's TextField,
+   notes, a password shown */
+.pwnote { padding: var(--pad-m) var(--margin); color: var(--hl); font-size: var(--fs-s); line-height: 1.35; }
+.pwnote.bad { color: #ff8a80; }
+body.light .pwnote.bad { color: #b3261e; }
+.pwlabel { padding: var(--pad-m) var(--margin) 0; color: var(--secondary); font-size: var(--fs-s); }
+.pwtext {
+  padding: var(--pad-s) var(--margin) var(--pad-m);
+  font-family: monospace;
+  font-size: var(--fs-l);
+  overflow-wrap: anywhere;
+}
+.panelbody .dlgfield { margin-bottom: var(--pad-m); }

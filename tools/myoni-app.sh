@@ -47,6 +47,14 @@ if [ "$1" = myoni-browser ]; then
 fi
 # %u: started by D-Bus (the package entry's ExecDBus, unexpanded)
 case "$URL" in myoni-browser|%u) URL="" ;; esac
+# Web apps are parked (PLAN.md, 2026-12-24): an address opens in Myoni itself
+# (MYONI_WEBAPPS=1: as before, for development)
+if [ "${MYONI_WEBAPPS:-}" != 1 ]; then
+  case "$URL" in
+    x-myoni-app:*|https://myoni-app.invalid/*|http://myoni-app.invalid/*) URL="" ;;
+    http://*|https://*) OPEN="$URL"; URL="" ;;
+  esac
+fi
 case "$URL" in
   x-myoni-app:*|https://myoni-app.invalid/*|http://myoni-app.invalid/*)
     K=${URL#x-myoni-app:}

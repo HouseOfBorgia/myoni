@@ -7,6 +7,7 @@
 'use strict';
 
 let panelKind = '';
+const extraPanels = {};   // panels of other files (passwords.js): kind -> { title(), fill(body), back() }
 const prompts = [];   // questions from sites, shown one at a time
 
 function el(tag, cls, text) {
@@ -228,7 +229,7 @@ function openPanel(kind) {
   $('paneltitle').textContent = { bookmarks: 'Bookmarks', history: 'History', downloads: 'Downloads',
                                    settings: 'Settings',
                                    files: pick && pick.multiple ? 'Choose files' : 'Choose a file',
-                                   choose: (choice && choice.title) || 'Choose' }[kind] || '';
+                                   choose: (choice && choice.title) || 'Choose' }[kind] || (extraPanels[kind] ? extraPanels[kind].title() : '');
   $('panelbody').textContent = '';
   setMode('panel');
   fillPanel();
@@ -242,7 +243,9 @@ function openUrl(url) {
 function fillPanel() {
   const body = $('panelbody');
   const kind = panelKind;
-  if (kind === 'files') {
+  if (extraPanels[kind]) {
+    extraPanels[kind].fill(body);
+  } else if (kind === 'files') {
     fillFiles(body);
   } else if (kind === 'choose') {
     fillChoice(body);
@@ -347,6 +350,7 @@ function fillPanel() {
         { value: 'cloudflare', text: 'Cloudflare' },
       ], s.dns, (v) => set('dns', v),
       'Site names looked up over an encrypted connection. Turn it off for Wi-Fi with a sign-in page'));
+      passwordSettings(body);   // (passwords.js)
       body.append(section('Browsing'));
       body.append(textSwitch('Swipe for back and forward', 'Drag from the middle of the page: right goes back, left goes forward',
         s.swipeNav, (v) => set('swipeNav', v)));
@@ -444,6 +448,8 @@ function panelBack() {
     fillPanel();
     return;
   }
+  if (extraPanels[panelKind] && extraPanels[panelKind].back())
+    return;
   setMode('bar');
 }
 $('paneldone').addEventListener('click', panelBack);
@@ -721,7 +727,7 @@ function showDialog(q) {
     extra.append(dialogField);
   }
   if (q.stop)
-    extra.append(textSwitch('Block more dialogs from this page', '', false, (v) => { dialogStop = v; }));
+    extra.append(textSwitch(q.stopText || 'Block more dialogs from this page', '', false, (v) => { dialogStop = v; }));
   setMode('prompt');
   if (dialogField)
     dialogField.focus();

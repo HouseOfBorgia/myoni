@@ -130,7 +130,8 @@ class Files {
     } catch (err) { /* about:blank and such */ }
     const o = opts && typeof opts === 'object' ? opts : {};
     return new Promise((resolve) => {
-      this.pending = { id, wc: e.sender, frame: e.senderFrame, resolve, accept: String(o.accept || '').slice(0, 500), multiple: !!o.multiple };
+      this.pending = { id, wc: e.sender, frame: e.senderFrame, resolve, accept: String(o.accept || '').slice(0, 500), multiple: !!o.multiple,
+                       withPath: !!(e.own && o.withPath) };   // (Myoni's own pick only: a page never gets a path)
       log(`file pick ${id} for ${host || '?'}${o.accept ? ` (accept ${String(o.accept).slice(0, 60)})` : ''}${o.multiple ? ', several' : ''}`);
       this.ask({ id, host, accept: this.pending.accept, multiple: this.pending.multiple });
     });
@@ -234,8 +235,8 @@ class Files {
           p.resolve(null);
           return;
         }
-        out.push({ name: path.basename(real), type: typeOf(real), lastModified: Math.round(st.mtimeMs),
-                   data: await fs.promises.readFile(real) });
+        out.push(Object.assign({ name: path.basename(real), type: typeOf(real), lastModified: Math.round(st.mtimeMs),
+                                 data: await fs.promises.readFile(real) }, p.withPath ? { path: real } : {}));
       }
     } catch (e) {
       log(`file pick ${id}: ${e.message}`);

@@ -106,7 +106,7 @@ const base = `http://127.0.0.1:${P}`;
 const runDir = join(out, 'run');
 mkdirSync(runDir, { recursive: true });
 const INSPECT = 9359;
-const run = launch(electron, appDir, out, `${base}/idle`, { MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir }, 9354, [], [`--inspect=${INSPECT}`]);
+const run = launch(electron, appDir, out, `${base}/idle`, { MYONI_WEBAPPS: '1', MYONI_TEST_OPEN: '1', XDG_RUNTIME_DIR: runDir }, 9354, [], [`--inspect=${INSPECT}`]);
 const list = async () => (await (await fetch(`http://127.0.0.1:9354/json/list`)).json());
 async function waitFor(fn, ms = 5000) {
   const t0 = Date.now();

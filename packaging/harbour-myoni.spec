@@ -17,8 +17,8 @@
 # Sailjailed: the App Grid entry's [X-Sailjail] permissions plus
 # /etc/sailjail/permissions/harbour-myoni.profile (Myoni's own files and
 # D-Bus names, Chromium's sandbox).
-# The data (profile, web apps) stays the user's, as with the ~/myoni bundle:
-# ~/.config/myoni, ~/.config/myoni-apps; the log in ~/.cache/harbour-myoni.
+# The data (the profile) stays the user's, as with the ~/myoni bundle:
+# ~/.config/myoni; the log in ~/.cache/harbour-myoni.
 
 Name:          harbour-myoni
 Version:       %{myoni_version}
@@ -47,7 +47,7 @@ Requires:      sailfish-electron%{sfe_major} >= %{sfe_version}-%{sfe_release}
 %description
 Myoni is a web browser for Sailfish OS on the Jolla Phone 2026, built on
 Electron (Chromium), with a Silica-style toolbar, tabs, an ad blocker,
-reader view, web apps in the App Grid and the phone's cameras.
+reader view, a password manager and the phone's cameras.
 
 %prep
 

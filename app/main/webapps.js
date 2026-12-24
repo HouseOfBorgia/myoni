@@ -21,6 +21,8 @@
 // The icon: the site's largest icon (web manifest, apple-touch-icon, link
 // rel=icon), drawn by the bar (ui/cover.js) on a rounded square; the site's
 // first letter if it has none.
+// PARKED 2026-12-24 (PLAN.md): only with MYONI_WEBAPPS=1, outside the package.
+// The package's sandbox may no longer write App Grid entries.
 'use strict';
 
 const fs = require('fs');
@@ -116,13 +118,15 @@ class WebApps {
   // (its own entry is "Myoni"). From the package (packaged): no entry of its
   // own; a myoni.desktop whose bundle is gone goes. Either way the web apps'
   // entries and their opener are pointed at the running copy's launcher.
-  ensureLauncher(icon, packaged) {
+  ensureLauncher(icon, packaged, apps = true) {
     this.myoniIcon = icon;
     if (!fs.existsSync(this.launcher) || !fs.existsSync(icon))
       return;
     const file = path.join(this.appsDir, 'myoni.desktop');
-    this.updateApps();
-    this.ensureLinkHandler(icon, packaged);
+    if (apps) {
+      this.updateApps();
+      this.ensureLinkHandler(icon, packaged);
+    }
     if (packaged) {
       this.dropStaleEntry(file);
       return;

@@ -1408,15 +1408,39 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
 
 1. **0.5.0**: passwords (vault, generator, CSV both ways with Firefox, filling and saving;
    off by default), with all of 0.4.2 (keyboard, animations, links with spaces) and the new
-   icon. 0.4.2 isn't released on its own.
+   icon. 0.4.2 isn't released on its own. **Web apps parked** (operator 2026-12-24: unsure
+   what they give, and Sailfish has at least three apps for them): "Add to App Grid" gone
+   and with it the package's write access to ~/.local/share/applications, where a hacked
+   Myoni could have planted an entry that starts outside the sandbox. The code stays
+   (main/webapps.js, MYONI_WEBAPPS=1 for development and the tests).
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
+   **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.
 4. Tabs and everyday use: tab view menu with Close all and recently closed tabs, inactive
    tabs, back button hidden when unused, page for sites without HTTPS, encrypted DNS
    exceptions, WhatsApp links. Names and addresses in the vault.
 5. Bigger or uncertain: landscape video, hardware video, DRM, a real 2.5x scale, the notch
-   toolbar, web apps from the App Grid.
+   toolbar. Parked: web apps from the App Grid.
 6. Ideas from Min.
+
+## Strict mode (0.6.0; design 2026-12-24, nothing built)
+
+For those who count permissions. A small extra RPM, **harbour-myoni-strict**, needing
+harbour-myoni: installed = strict, removed = normal; one Myoni to build and test.
+- **Sandbox:** the RPM owns /etc/sailjail/applications/harbour-myoni.desktop with
+  `[X-Sailjail] Permissions=Internet;Downloads`; sailjaild merges it over the package's own
+  entry (daemon/appinfo.c appinfo_parse_desktop, master; NOT tried on a phone). Microphone
+  is only Audio under another name, so no Audio should mean no microphone. Camera.permission
+  opens sensors and D-Bus names, not the camera devices: strict also sets SFE_CAM=off.
+- **Settings, locked and shown as "set by strict mode":** http blocked unless allowed;
+  content from other sites blocked and JavaScript off, both allowed per site; WebRTC off; no
+  early connections; no translation downloads, no Google Lens; history and cookies gone when
+  Myoni closes. Needs a per-site switch for scripts and other sites' content.
+- **First:** record an idle Myoni's traffic. By the code its own connections are only
+  translation downloads (asked for) and early connections.
+- **Say plainly:** not anonymous (sites see the IP address), and many sites look broken until
+  allowed. The normal package keeps its permissions (Internet, Audio, Microphone, Camera,
+  Location, UserDirs, RemovableMedia).
 
 ## Backlog (keep an eye on)
 
@@ -1775,7 +1799,14 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   maybe most-visited sites) as a grid of tiles with icons, instead of the address editor
   alone. Fits the tab view's tile look; decide whether the editor still opens with it.
 - **Passwords, form filling and moving to and from Firefox** (operator 2026-12-23: "watertight and
-  secure"; design 2026-12-24, nothing built). Replaces the earlier Sync and
+  secure"; design 2026-12-24). **P1 and P2 built 2026-12-24 for 0.5.0**: main/vault.js (file,
+  matching, CSV), vault-host.js (its process; locking ends it), passwords.js, shared/logins.js,
+  ui/passwords.js; tests tools/vaulttest.mjs (with a real Firefox 162: import, re-import,
+  changed, older and exported passwords) and pwtest.mjs. As built: scrypt N=2^17 r=8 p=1
+  (128 MB); master password at least 10 characters; "off by default" = no vault until it is
+  set up; a frame must be of the tab's site, every frame above it too; not in web apps
+  (own profiles). Not built: names and addresses, Sailfish Secrets, lookalike warning beyond
+  showing punycode. Replaces the earlier Sync and
   password manager entries; Min 1.35.8's source (Apache-2.0) was read as a model, not copied.
   What it protects against: hostile sites, frames and scripts; a page's renderer taken over
   (it gets the login filled there, no other); a copied or stolen profile or backup;

@@ -51,6 +51,8 @@ const DEFAULTS = {
   tabsSide: 'right',      // the bar's tabs button: 'right' (before the menu) or 'left' (first)
   pageColors: 'ambience', // pages' prefers-color-scheme: 'ambience', 'light' or 'dark'
   darkenAll: false,       // Chromium's auto dark mode for pages with no dark look (next start)
+  passwords: true,        // logins filled and saved, once there is a vault (main/passwords.js)
+  passwordsLock: '5',     // ... locked after so many minutes unused: '1', '5', '15', '60'
   search: 'https://duckduckgo.com/?q=%s',
   identity: 'android',    // what sites are told Myoni is: 'android' or 'linux' (main/identity.js)
   fpNoise: false,         // canvas, WebGL and audio readouts noised per site (preload/page.js)

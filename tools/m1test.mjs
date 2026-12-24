@@ -315,7 +315,7 @@ try {
   camLib = '';
 }
 const run = launch(electron, appDir, out, `${base}/a`,
-  { MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', MYONI_TEST_LOCAL: '1', XDG_RUNTIME_DIR: runDir,
+  { MYONI_WEBAPPS: '1', MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', MYONI_TEST_LOCAL: '1', XDG_RUNTIME_DIR: runDir,
     ...(trAssets ? { MYONI_TR_RELEASE: `${base}/models/` } : {}),
     ...(camLib ? { LD_PRELOAD: camLib, SFE_CAM: 'pattern' } : {}) }, 9334,
   ['myoni-entry:/myoni-browser'],   // as myoni-app.sh starts Myoni

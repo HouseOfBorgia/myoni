@@ -55,6 +55,7 @@ const ICONS = {
   call: '<path d="M6.5 4.5l3 .5 1 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1 .5 3c-.5 1-1.5 1.5-3 1.5C10.5 19 5 13.5 5 7.5c0-1.5.5-2.5 1.5-3z"/>',
   // pin: Tabler's (MIT, ASSETS.md); the theme's icon-m-pin is a SIM card's PIN
   pin: '<path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4l5.5 5.5"/>',
+  key: '<circle cx="8" cy="15.5" r="4"/><path d="M10.9 12.6L19.5 4M15.5 8l3 3"/>',
   share: '<circle cx="7" cy="12" r="2.2"/><circle cx="17" cy="6.5" r="2.2"/><circle cx="17" cy="17.5" r="2.2"/><path d="M9 11l6-3.5M9 13l6 3.5"/>',
 };
 
@@ -83,6 +84,7 @@ const LIKE_THEME = {
   reader: ['2.3 2.8 19.4 19.4', 0.61],
   translate: ['0.95 1.35 21.8 21.8', 0.68],
   grid: ['2.3 2.3 19.4 19.4', 0.61],
+  key: ['2.05 2.05 19.4 19.4', 0.61],
 };
 const DRAWN_AS = { newtab: 'plus', closetab: 'close', cancel: 'close', priv: 'mask', privOn: 'mask',
                    delete: 'close', search: 'find', turn: 'reload', leave: 'close', selclear: 'close', closeapp: 'close' };
@@ -253,6 +255,7 @@ function render() {
     floats && atEnd ? 'atend' : '',
     st && st.tabsLeft ? 'tabsleft' : '',
     st && st.barBlur ? 'blur' : '',
+    a && a.pw ? 'haspw' : '',
     a && a.priv ? 'priv' : '',
     a && a.loading ? 'loading' : '',
     st && st.app ? 'app' : '',
@@ -351,6 +354,7 @@ function staticIcons() {
   $('back').innerHTML = svg('back');
   $('tabsbtn').innerHTML = svg('tabs') + '<span id="count"></span>';
   $('menubtn').innerHTML = svg('menu');
+  $('pwbtn').innerHTML = svg('key');
   $('gridnew').innerHTML = svg('newtab');
   $('griddone').innerHTML = svg('back');
   $('cancel').innerHTML = svg('cancel');
@@ -872,8 +876,9 @@ function menuGroups() {
   if (a.autoplayHere !== null && a.autoplayHere !== undefined)
     page.push({ icon: 'play', label: 'Videos start here', sw: !!a.autoplayHere, stay: true,
                 go: () => api.send('do', { a: 'autoplayHere', on: !a.autoplayHere }) });
-  page.push({ icon: 'grid', label: 'Add to App Grid', on: web && !a.priv,
-              go: () => api.send('menu', { a: 'webapp' }) });
+  if (st.webApps)   // (parked: main/webapps.js)
+    page.push({ icon: 'grid', label: 'Add to App Grid', on: web && !a.priv,
+                go: () => api.send('menu', { a: 'webapp' }) });
   if (!a.priv)
     page.push({ icon: 'pin', label: a.pinned ? 'Unpin tab' : 'Pin tab', on: web || a.pinned,
                 go: () => api.send('tab', { a: 'pin', id: a.id, on: !a.pinned }) });

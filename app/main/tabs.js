@@ -178,6 +178,7 @@ class Tab {
       this.typed = false;
       this.playing = false;
       this.reloadWhenShown = false;   // a new page has the settings of now
+      this.mgr.emit('committed', this);
     });
     wc.on('did-start-navigation', (e) => {
       if (e.isMainFrame && !e.isSameDocument) {

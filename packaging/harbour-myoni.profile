@@ -18,15 +18,10 @@
 private-bin sh,busybox,dirname,sed,head,sha256sum,cut,mkdir,wc,mv,date,id,dconf
 noblacklist ${PATH}/busybox
 
-# Myoni's own files, where they were before the sandbox: the profile and
-# the web apps' profiles, the web apps' icons, the logs, Chromium's
-# certificate store
+# Myoni's own files, where they were before the sandbox: the profile, the
+# logs, Chromium's certificate store
 mkdir ${HOME}/.config/myoni
 whitelist ${HOME}/.config/myoni
-mkdir ${HOME}/.config/myoni-apps
-whitelist ${HOME}/.config/myoni-apps
-mkdir ${HOME}/.local/share/myoni
-whitelist ${HOME}/.local/share/myoni
 mkdir ${HOME}/.cache/myoni
 whitelist ${HOME}/.cache/myoni
 mkdir ${HOME}/.cache/harbour-myoni
@@ -34,9 +29,9 @@ whitelist ${HOME}/.cache/harbour-myoni
 mkdir ${HOME}/.pki
 whitelist ${HOME}/.pki
 
-# web apps' App Grid entries (as sailfish-browser.profile has it)
-read-write ${HOME}/.local/share/applications
-ignore read-only ${HOME}/.local/share/applications
+# No write access to ~/.local/share/applications (read-only from Base): an
+# entry written there could start a program outside the sandbox. Web apps
+# needed it and are parked (PLAN.md, 2026-12-24).
 
 # downloads in Transfers
 dbus-user.talk org.nemo.transferengine

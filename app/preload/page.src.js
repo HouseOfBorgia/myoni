@@ -21,6 +21,7 @@ const { ipcRenderer, contextBridge, webFrame } = require('electron');
 
 // @include ../shared/kbdfield.js
 // @include ../shared/trdom.js
+// @include ../shared/logins.js
 
 const isTop = window === window.top;
 const PINCH_MAX = 5;   // as main/tabs.js
@@ -2193,6 +2194,7 @@ if (isTop) {
       return;
     pcfg = c;
     tellAutoplay();
+    logins.cfg(c);
     if (c.stats && !rafOn) {
       rafOn = true;
       raf();
@@ -2213,6 +2215,7 @@ if (!isTop) {
     if (c && typeof c === 'object') {
       pcfg = Object.assign({}, c, { stats: false });
       tellAutoplay();
+      logins.cfg(c);
     }
   };
   ipcRenderer.invoke('page:cfg').then(frameCfg).catch(() => {});

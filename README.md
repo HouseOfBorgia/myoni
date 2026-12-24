@@ -31,6 +31,18 @@ GitHub carries two RPMs: `harbour-myoni` and the Electron runtime it runs on,
   both RPMs from the latest release, and in a terminal:
   `devel-su pkcon install-local sailfish-electron45-*.aarch64.rpm harbour-myoni-*.aarch64.rpm`.
 
+### Passwords
+
+Off until you set them up in Settings, Passwords. Logins are kept on the
+phone in one file, encrypted (AES-256-GCM) with a key only the master password
+opens (scrypt); a forgotten master password can't be recovered. A key in the
+toolbar shows where a page has a login form: Myoni fills only the login you
+pick there, only on https and on the address it was saved for. Moving logins
+to and from Firefox goes through its CSV files (Import and Export in the list);
+those are not encrypted, so delete them afterwards. What it can't protect
+against: a program running as your user while the passwords are unlocked, or a
+site's own scripts once its password is in the form.
+
 ### The black strip at the bottom (Jolla Phone 2026)
 
 Sailfish leaves 20 pixels black below Myoni, and below other apps with the
@@ -82,7 +94,8 @@ the Platform SDK container as in `.github/workflows/ci.yml`), with gcc-c++,
 make and ninja installed in the target; its settings are at the top of the
 script. It makes the two RPMs and the phone test bundle (`~/myoni`: the
 runtime and Myoni in one folder) in `xbuild-work/myoni/`. The PC checks:
-`node tools/m1test.mjs <x64 electron> <absolute path to app> <output dir>`.
+`node tools/m1test.mjs <x64 electron> <absolute path to app> <output dir>`; the
+passwords: `node tools/vaulttest.mjs [firefox]` and `tools/pwtest.mjs` (as m1test).
 
 A release: raise the version in `app/package.json` (and
 `app/package-lock.json`), then on main push an annotated tag with the notes,

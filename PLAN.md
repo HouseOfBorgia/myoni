@@ -1449,6 +1449,11 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    ASan/UBSan with broken input (some 500,000 requests, files and lines): nothing found. Not
    covered: gecko.cpp (needs the phone's cameras), the keyboard server's replies, the small
    preloads (analyzer only); eglshim's own test passed in the SDK, no sanitizer there.
+   Files from outside (tools/filetest.mjs, in CI): a 214 kB site icon claiming 15000x15000 made
+   the main process take 800 MB more; sizes are read from the header first now. Damaged PDFs
+   and garbage filter lists: fine. Bundled pdf.js, Readability, Bergamot, autoconsent: no known
+   holes (npm audit, pdf.js advisories), unchanged from npm but for Bergamot's marked fix;
+   autoconsent has a newer 19.x (not a security fix that we know of).
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.

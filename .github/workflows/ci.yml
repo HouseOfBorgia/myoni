@@ -74,6 +74,8 @@ jobs:
             node tools/privacytest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/priv"
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/hostile.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/hostile"
+          xvfb-run -a -s '-screen 0 1280x1024x24' \
+            node tools/filetest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/files"
       - name: The checks' pictures and Myoni's log, when one failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

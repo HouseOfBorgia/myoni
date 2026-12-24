@@ -165,5 +165,38 @@ if (process.argv[2]) {
     f.kill('SIGKILL');
   }
 }
+// Myoni's part around the vault (main/passwords.js), Electron stood in for:
+// the screen lock, and a copied password's 45 seconds by the clock
+{
+  const require = createRequire(import.meta.url);
+  const Module = require('node:module');
+  let clip = '';
+  const clipboard = { writeText: (t) => { clip = t; }, readText: () => clip, clear: () => { clip = ''; } };
+  const load = Module._load;
+  Module._load = (r, ...a) => (r === 'electron' ? { app: {}, utilityProcess: {}, clipboard } : load(r, ...a));
+  const { Passwords } = require('../app/main/passwords.js');
+  Module._load = load;
+  const said = [];
+  const p = new Passwords({ file: join(dir, 'none'), settings: () => ({ passwords: true, passwordsLock: '60' }), ui: (m) => said.push(m) });
+  let killed = 0;
+  const unlocked = () => { p.proc = { kill: () => { killed++; } }; p.open = true; p.last = Date.now(); p.call = async () => SECRET; };
+  unlocked();
+  p.saving = p.typed = { password: SECRET, at: Date.now() };
+  p.screenLocked?.();
+  check('the screen locks: the vault too, nothing waiting to be saved', p.locked() && killed === 1 && !p.saving && !p.typed && said.some((m) => m.locked));
+  unlocked();
+  await p.request({ op: 'copy', what: 'password', id: 'x' });
+  const now = Date.now;
+  Date.now = () => now() + 40000;
+  p.tick();
+  check('a copied password: still there after 40 s', clip === SECRET);
+  // (the phone slept: the timer has not run, the clock has)
+  Date.now = () => now() + 46000;
+  p.tick();
+  check('... gone after 45 s by the clock', clip === '', JSON.stringify(clip));
+  Date.now = now;
+  clearTimeout(p.clipTimer);
+}
+
 console.log(`${n - bad}/${n} checks passed (files in ${dir})`);
 process.exit(bad ? 1 : 0);

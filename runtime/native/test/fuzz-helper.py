@@ -2,16 +2,45 @@
 # SPDX-FileCopyrightText: 2026 The Myoni authors
 # fuzz-helper.py -- sfoshelper built with ASan and UBSan, on its own D-Bus:
 # broken and crafted lines on its stdin, and calls to its D-Bus objects from
-# "another app".
-import glob, json, os, random, subprocess, sys, time
+# "another app". And it hears the screen lock (fake-mce.cpp).
+import glob, json, os, random, select, subprocess, sys, time
 
 S = ['-g', '-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-omit-frame-pointer', '-std=c++17', '-fPIC', '-DQT_NO_KEYWORDS']
 qt = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'Qt5Core', 'Qt5DBus', 'Qt5Positioning']).decode().split()
 src = sorted(glob.glob('/r/native/sfoshelper/*.cpp'))
-subprocess.check_call(['g++', *S, *src, '-o', '/tmp/w/helper', *qt, '-lpthread'])
+moc = subprocess.check_output(['pkg-config', '--variable=host_bins', 'Qt5Core']).decode().strip() + '/moc'
+subprocess.check_call([moc, '-DQT_NO_KEYWORDS', '/r/native/sfoshelper/sfos.cpp', '-o', '/tmp/w/sfos.moc'])
+subprocess.check_call(['g++', *S, '-I/tmp/w', *src, '-o', '/tmp/w/helper', *qt, '-lpthread'])
 
 if len(sys.argv) < 2:   # inside a session bus of our own
     os.execvp('dbus-run-session', ['dbus-run-session', '--', sys.executable, '-I', __file__, 'bus'])
+
+# the screen lock, from a stand-in mce on a "system bus" (this one)
+subprocess.check_call(['g++', '-std=c++17', '-fPIC', '/r/native/test/fake-mce.cpp', '-o', '/tmp/w/fake-mce', *qt])
+os.environ['DBUS_SYSTEM_BUS_ADDRESS'] = os.environ['DBUS_SESSION_BUS_ADDRESS']
+h = subprocess.Popen(['/tmp/w/helper'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                     env=dict(os.environ, SFE_KBD='0', QT_QPA_PLATFORM='offscreen', ASAN_OPTIONS='detect_leaks=0'))
+time.sleep(2)
+heard = b''
+def told(member, value):
+    global heard
+    subprocess.check_call(['/tmp/w/fake-mce', member, value], timeout=10)
+    got = b''
+    while select.select([h.stdout], [], [], 1)[0]:
+        chunk = os.read(h.stdout.fileno(), 4096)
+        if not chunk:
+            break
+        got += chunk
+    return got.count(b'"screen-locked"')
+want = [('tklock_mode_ind', 'locked', 1), ('tklock_mode_ind', 'unlocked', 0), ('display_status_ind', 'off', 1), ('display_status_ind', 'on', 0)]
+for member, value, n in want:
+    got = told(member, value)
+    if got != n:
+        print(f'FAIL helper: {member} {value}: told {got} times, not {n}')
+        sys.exit(1)
+h.stdin.close()
+h.wait(timeout=20)
+print('ok   helper: the screen locking and the display going off are passed on')
 
 random.seed(7)
 JUNK = [None, 0, -1, 1, 2**31, 2**63, 1e308, -1e308, True, '', 'x' * 100000, '\u0000\ud800', [], {}, [[1] * 1000], {'a': {'b': {}}}]

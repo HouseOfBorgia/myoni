@@ -440,7 +440,9 @@ kbd.onOther = (ev) => {
     } else if (openLink([a]) && lipstick) {
       lipstick.raise();
     }
-  } else if (ev.ev === 'loc' || ev.ev === 'loc-error')
+  } else if (ev.ev === 'screen-locked')
+    passwords.screenLocked();
+  else if (ev.ev === 'loc' || ev.ev === 'loc-error')
     geo.event(ev);
   else if (!notify.event(ev) && lipstick)   // (notify: a notification's tap, or lipstick refused it)
     lipstick.event(ev);
@@ -502,6 +504,7 @@ function setBackground(on) {
   log(on ? 'pages hidden (Myoni in the background)' : 'pages shown');
   const views = () => [tabs.active.view, bar, reader.view, pdf.view].filter(Boolean);
   if (on) {
+    uiSend('pw', { hide: true });   // (a password shown in a panel)
     const t = tabs.active;
     lipstick.shot(t, 480).then((img) => {
       if (img)

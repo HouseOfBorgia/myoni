@@ -98,6 +98,9 @@ class Passwords {
   }
 
   tick() {
+    // (by the clock: a timer stands still while the phone sleeps)
+    if (this.unclip && Date.now() >= this.clipUntil)
+      this.unclip();
     if (this.typed && Date.now() - this.typed.at > TYPED_MS)
       this.typed = null;
     // (the clock, not a timer: the phone sleeps)
@@ -113,6 +116,13 @@ class Passwords {
     this.pick = null;
     log(`passwords: locked (${why})`);
     this.ui({ locked: true });
+  }
+
+  // The phone locked (sfoshelper): locked at once, nothing waits for later
+  screenLocked() {
+    this.saving = null;
+    this.typed = null;
+    this.lock('the screen locked');
   }
 
   // Myoni quits: a copied password goes too, and the vault's process
@@ -416,6 +426,7 @@ const OPS = {
       return;
     }
     clearTimeout(this.clipTimer);
+    this.clipUntil = Date.now() + CLIP_MS;
     this.unclip = () => {
       this.unclip = null;
       if (clipboard.readText() === text)

@@ -374,7 +374,17 @@ $('pwbtn').addEventListener('click', () => pwOpen('pick', null, true));
 
 api.on('pw', (m) => {
   const here = mode === 'panel' && panelKind === 'pw';
-  if (m.locked) {
+  if (m.hide) {
+    // Myoni went to the background: no password stays on show
+    for (const t of $('panelbody').querySelectorAll('.pwtext')) {
+      t.textContent = '';
+      if (pw.view === 'item')
+        t.hidden = true;
+    }
+    for (const t of $('panelbody').querySelectorAll('.rowtitle'))
+      if (t.textContent === 'Hide the password')
+        t.textContent = 'Show the password';
+  } else if (m.locked) {
     if (here && pw.view !== 'unlock' && pw.view !== 'setup')
       pwLocked(pw.view === 'pick' || pw.view === 'link' ? 'pick' : 'list', null);
   } else if (m.pickGone) {

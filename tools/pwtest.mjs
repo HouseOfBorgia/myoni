@@ -11,9 +11,9 @@
 //
 // One line per check. Development only.
 import http from 'node:http';
-import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, statSync, rmSync } from 'node:fs';
+import { join, dirname, basename } from 'node:path';
 import { sleep, launch, targets, connect, evalIn, tap, shot } from './cdp.mjs';
 
 const [electron, appDir, outAll, part] = process.argv.slice(2);
@@ -70,7 +70,19 @@ const server = http.createServer((q, r) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 P = server.address().port;
 const base = `http://127.0.0.1:${P}`;
-const run = launch(electron, appDir, out, `${base}/login`, { SFE_APP_DIR: appDir }, PORT);
+// A copy of Electron (links) with a stand-in sfoshelper beside it, which says
+// the screen locked once the test makes a file; and a runtime folder of the
+// test's own, where lipstick's word of the window is written.
+const rt = join(out, 'rt'), copy = join(out, 'electron'), LOCKED = join(out, 'screen-locked');
+rmSync(rt, { recursive: true, force: true });
+rmSync(copy, { recursive: true, force: true });
+rmSync(LOCKED, { force: true });
+mkdirSync(rt, { mode: 0o700 });
+try { execFileSync('cp', ['-al', dirname(electron), copy], { stdio: 'ignore' }); } catch (e) { rmSync(copy, { recursive: true, force: true }); execFileSync('cp', ['-a', dirname(electron), copy]); }
+rmSync(join(copy, 'sfoshelper'), { force: true });
+writeFileSync(join(copy, 'sfoshelper'), `#!/bin/sh\n(while [ ! -e "$MYONI_TEST_LOCKED" ]; do sleep 0.1; done; echo '{"ev":"screen-locked"}') &\ncat >/dev/null\nkill $! 2>/dev/null\n`, { mode: 0o755 });
+const run = launch(join(copy, basename(electron)), appDir, out, `${base}/login`, { SFE_APP_DIR: appDir, XDG_RUNTIME_DIR: rt, MYONI_TEST_LOCKED: LOCKED }, PORT);
+const lipstick = (v) => writeFileSync(join(rt, `sfe-cover-${run.child.pid}`, 'app-visible'), v);
 let barC, pageC, made = '';
 const list = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json());
 const wait = async (fn, ms = 6000) => { for (const t0 = Date.now(); ;) { let v; try { v = await fn(); } catch (e) { v = null; } if (v || Date.now() - t0 > ms) return v; await sleep(100); } };
@@ -295,6 +307,17 @@ try {
   await at('Login');
   await row('Show the password');
   check('a login\'s password shown when asked', !!(await wait(async () => /x1/.test(await text()))));
+  lipstick('0');
+  check('Myoni in the background: the shown password goes', !!(await wait(async () => !/x1/.test(await bar(`$('panelbody').textContent`)), 4000)));
+  lipstick('1');
+  await sleep(500);
+  await row('Show the password');
+  await wait(async () => /x1/.test(await text()));
+  writeFileSync(LOCKED, '');
+  check('the screen locks: the passwords too', !!(await wait(async () => await title() === 'Unlock passwords', 4000)) &&
+    await bar(`api.invoke('pw', { op: 'list' }).then((r) => r.error)`) === 'locked' && !/x1/.test(await bar(`$('panelbody').textContent`)), await title());
+  await type(MASTER);
+  await row('Unlock');
   await bar(`panelBack(); true`);
   await at('Passwords');
   await row('Lock now');

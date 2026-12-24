@@ -43,6 +43,40 @@ uint pidOf(const QString& name) {
 
 bool noteLive(int ours);  // a notification of ours that is out (below)
 
+// The screen's lock and the display going off (mce, on the system bus): the
+// app is told, and locks its passwords.
+class Screen : public QObject {
+  Q_OBJECT
+ public Q_SLOTS:
+  void lockMode(const QString& mode) {
+    if (mode.startsWith(QLatin1String("locked")))
+      g_put(QJsonObject{{"ev", "screen-locked"}});
+  }
+  void display(const QString& state) {
+    if (state == QLatin1String("off"))
+      g_put(QJsonObject{{"ev", "screen-locked"}});
+  }
+} g_screen;
+
+void watchScreen() {
+  QDBusConnection sys = QDBusConnection::systemBus();
+  const QString mce = QStringLiteral("com.nokia.mce"), path = QStringLiteral("/com/nokia/mce/signal"),
+                iface = QStringLiteral("com.nokia.mce.signal");
+  sys.connect(mce, path, iface, QStringLiteral("tklock_mode_ind"), &g_screen, SLOT(lockMode(QString)));
+  sys.connect(mce, path, iface, QStringLiteral("display_status_ind"), &g_screen, SLOT(display(QString)));
+  // asked once, so the log says when the sandbox keeps mce from us
+  auto* asked = new QDBusPendingCallWatcher(sys.asyncCall(QDBusMessage::createMethodCall(
+      mce, "/com/nokia/mce/request", "com.nokia.mce.request", "get_tklock_mode")));
+  QObject::connect(asked, &QDBusPendingCallWatcher::finished, [](QDBusPendingCallWatcher* done) {
+    QDBusPendingReply<QString> r = *done;
+    if (r.isError())
+      fprintf(stderr, "[screen] can't hear the screen lock: %s\n", qPrintable(r.error().name()));
+    else
+      fprintf(stderr, "[screen] the screen lock is heard\n");
+    done->deleteLater();
+  });
+}
+
 class Cover : public QDBusVirtualObject {
  public:
   QString introspect(const QString&) const override {
@@ -282,6 +316,7 @@ void locStop() {
 
 void start(Put put) {
   g_put = std::move(put);
+  watchScreen();
   const int pid = int(getppid());  // the app's browser process started us
   QDBusConnection bus = QDBusConnection::sessionBus();
   // links from other apps: only the instance owning the app's name
@@ -380,3 +415,5 @@ void handle(const QString& op, const QJsonObject& o) {
 }
 
 }  // namespace sfos
+
+#include "sfos.moc"

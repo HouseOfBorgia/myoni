@@ -1454,6 +1454,12 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    and garbage filter lists: fine. Bundled pdf.js, Readability, Bergamot, autoconsent: no known
    holes (npm audit, pdf.js advisories), unchanged from npm but for Bergamot's marked fix;
    autoconsent has a newer 19.x (not a security fix that we know of).
+   Passwords: the vault stayed open when the phone locked (now locked when the screen locks or
+   goes off: sfoshelper hears mce, new runtime needed; to try on the phone); a shown password
+   stayed on show after leaving Myoni; a copied password's 45 s stood still while the phone
+   slept. Fixed. Lookalike addresses and other hosts of a site: as meant. Known limit: a page
+   can draw a false Myoni panel, also over the whole screen in fullscreen; the master password
+   alone opens nothing without the phone's file.
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.

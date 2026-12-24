@@ -100,6 +100,7 @@ target_link_libraries(sfe-camtest PRIVATE sfecam-gecko pthread)
 set_target_properties(sfe-camtest PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
 
 add_executable(sfoshelper sfoshelper/main.cpp sfoshelper/kbd.cpp sfoshelper/xfer.cpp sfoshelper/sfos.cpp)
+set_target_properties(sfoshelper PROPERTIES AUTOMOC ON)
 target_compile_options(sfoshelper PRIVATE -std=c++17 -fPIC -O2 -Wall)
 target_compile_definitions(sfoshelper PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(sfoshelper PRIVATE Qt5::DBus Qt5::Positioning Qt5::Core pthread)

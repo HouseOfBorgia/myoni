@@ -1438,6 +1438,10 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    Network (tools/nettest.mjs, a sealed network with a made-up DNS): a dictionary fetched from
    Google (redirector.gvt1.com) though no page is spell-checked; with encrypted DNS on, the
    list servers' names asked in the clear. Fixed. Run nettest before each release.
+   Around Electron (the built package): as meant (fuses, sandbox, nothing listening, pages see
+   no Node); the log leaked pages' addresses through Chromium's own console lines
+   (--enable-logging), fixed with --log-level=3 unless the debug file is there. Known limit:
+   in-process GPU (needed for Wayland) runs unsandboxed in the main process.
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.

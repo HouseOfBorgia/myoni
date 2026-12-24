@@ -108,14 +108,14 @@ logSites(DEBUG || (!PACKAGED && process.env.MYONI_LOG_SITES !== '0'));
 // Logs that name sites (0.4.x's all did, private tabs' too) don't outlive
 // the debugging: emptied at the first start without it.
 if (process.env.SFE_LOG) {
-  const named = !fs.existsSync(process.env.SFE_LOG + '.plain');
+  const named = !fs.existsSync(process.env.SFE_LOG + '.plain2');
   try {
     if (DEBUG) {
-      fs.rmSync(process.env.SFE_LOG + '.plain', { force: true });
+      fs.rmSync(process.env.SFE_LOG + '.plain2', { force: true });
     } else if (named) {
       fs.rmSync(process.env.SFE_LOG + '.old', { force: true });
       fs.truncateSync(process.env.SFE_LOG, 0);
-      fs.writeFileSync(process.env.SFE_LOG + '.plain', '');
+      fs.writeFileSync(process.env.SFE_LOG + '.plain2', '');
       log('the log emptied: it named sites');
     }
   } catch (e) {

@@ -91,4 +91,8 @@ export SFE_RUN_LINE="[run] ${URL:+web app }${URL:-myoni (App Grid)}${OPEN:+, a l
 # the marker stays the last argument (above); the link goes before it
 set -- "myoni-entry:/$MARK"
 [ -n "$OPEN" ] && set -- "myoni-open:$OPEN" "$@"
+# Chromium's own lines (the runtime's --enable-logging) name the pages, their
+# console messages among them, past Myoni's filter (app/main/util.js): only
+# fatal ones, unless the file "debug" is in the profile (tools/privacytest.mjs)
+[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/myoni/debug" ] || set -- --log-level=3 "$@"
 exec /bin/sh "$RUNTIME/sfe-run.sh" "$@"

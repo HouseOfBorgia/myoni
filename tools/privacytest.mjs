@@ -15,6 +15,11 @@ import { join, relative } from 'node:path';
 import { sleep, launch, targets, connect, evalIn, tap } from './cdp.mjs';
 
 const [electron, appDir, out] = process.argv.slice(2);
+// Chromium's logging as on the phone: the flags of the runtime's start and of
+// Myoni's (--log-level), read from the scripts themselves
+const script = (f) => readFileSync(join(appDir, '..', f), 'utf8');
+const LOGGING = [/--enable-logging=\w+/.exec(script('runtime/sfe-run.sh'))[0], ...(script('tools/myoni-app.sh').match(/set -- (--log-level=\d)/) || []).slice(1),
+  '--disable-background-networking'];
 const PORT = 9511;
 let n = 0, bad = 0, P = 0;
 const check = (name, ok, detail = '') => { n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ': ' + detail}`); };
@@ -34,7 +39,9 @@ const server = http.createServer((q, r) => {
   r.end(`<!doctype html><title>${w.title}</title><meta name=viewport content="width=device-width"><link rel=icon href="/${w.path}.png"><body>
 <input id=f style="position:absolute;left:20px;top:20px;width:300px;height:44px"><p style="margin-top:100px">${w.body}</p>
 <a id=dl href="/${w.file}.bin" style="position:absolute;left:20px;top:200px;width:300px;height:44px;background:#ccc">get</a>
-<script>localStorage.setItem('k','${w.store}');indexedDB.open('${w.store}');caches&&caches.open('${w.store}').then((c)=>c.add(location.href))</script>`);
+<script>localStorage.setItem('k','${w.store}');indexedDB.open('${w.store}');caches&&caches.open('${w.store}').then((c)=>c.add(location.href));
+console.log(location.href, '${w.body}');console.warn(location.href);console.error(location.href);setTimeout(()=>{throw new Error(location.href)});Promise.reject(location.href)</script>
+<img src="http://${w.host}:1/${w.path}.gif"><iframe src="file:///${w.path}"></iframe>`);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 P = server.address().port;
@@ -47,7 +54,7 @@ const wait = async (fn, ms = 6000) => { for (const t0 = Date.now(); ;) { let v; 
 const list = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json());
 async function start() {
   run = launch(electron, appDir, out, 'about:blank', { SFE_APP_DIR: appDir, MYONI_LOG_SITES: '0' }, PORT, [],
-    [`--host-resolver-rules=MAP *hostmark.test 127.0.0.1`]);
+    [`--host-resolver-rules=MAP *hostmark.test 127.0.0.1`, ...LOGGING]);
   barC = connect((await targets(PORT)).find((t) => t.url.endsWith('ui/bar.html')).webSocketDebuggerUrl);
   await barC.ready;
   await sleep(800);

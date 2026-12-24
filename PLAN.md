@@ -1404,6 +1404,20 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
   PHONE OK 2026-12-20 (test RPM 0.4.0-0.202612200203): caret, tap on a selection, Stripe,
   typing, passwords, the PDF viewer ("everything seems to hold up and work").
 
+## Roadmap (operator 2026-12-24)
+
+1. **0.5.0**: passwords (vault, generator, CSV both ways with Firefox, filling and saving;
+   off by default), with all of 0.4.2 (keyboard, animations, links with spaces) and the new
+   icon. 0.4.2 isn't released on its own.
+2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
+3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
+4. Tabs and everyday use: tab view menu with Close all and recently closed tabs, inactive
+   tabs, back button hidden when unused, page for sites without HTTPS, encrypted DNS
+   exceptions, WhatsApp links. Names and addresses in the vault.
+5. Bigger or uncertain: landscape video, hardware video, DRM, a real 2.5x scale, the notch
+   toolbar, web apps from the App Grid.
+6. Ideas from Min.
+
 ## Backlog (keep an eye on)
 
 - **A Sailfish Electron runtime, apart from the browser** (operator 2026-12-20, after a
@@ -1760,32 +1774,82 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
 - **Speed dial on the new tab** (operator 2026-12-15): a new tab shows bookmarks (and
   maybe most-visited sites) as a grid of tiles with icons, instead of the address editor
   alone. Fits the tab view's tile look; decide whether the editor still opens with it.
-- **Firefox Sync passwords** (Mozilla account): Electron has no password manager (Chromium's
-  is Chrome's), so Myoni's own comes first: offer to save on a login, fill on the next
-  visit, stored encrypted (Sailfish Secrets, or the profile). Then Sync: sign in to the
-  Mozilla account, fetch the passwords collection from the Sync server, decrypt it on the
-  phone (Mozilla's application-services, MPL-2.0, has the protocol). To check: whether a
-  third-party client needs its own OAuth client ID from Mozilla.
-- **Myoni's own password manager** (operator 2026-12-23; comes before Sync). Model: Min
-  (github minbrowser/min 1.35.8, Apache-2.0; its source read 2026-12-23), not copied as is.
-  Order: our own store with a master password, then Bitwarden, then perhaps 1Password.
-  Rules:
-  - Store: a key from the master password (scrypt), AES-GCM; locked again after a while and
-    on exit; Sailfish Secrets later if it fits. Not Electron's safeStorage alone (Min's
-    way): it needs a desktop keyring, and without one Chromium's key is a fixed one (to
-    check on the phone; none expected there).
-  - Passwords are decrypted in the main process only, one login at a time, and go to the
-    one frame that asked. (Min's UI process has Node and gets the whole list.)
-  - https only; the frame's own address, taken from the main process, never from the page;
-    the exact host (www. aside); another site's frame gets nothing of the page's.
-  - Filled only after a real tap (isTrusted) on a login the user picks; never on load.
-  - Offer to save after a login; nothing saved from private tabs.
-  - Never in the log, the keyboard's text or the keyboard trace.
-  - Bitwarden's CLI (it has linux-arm64 builds): the master password through its
-    environment or a pipe, never on the command line, where other programs of the user can
-    read it (Min does that); the session key the same way, in memory only.
-  - 1Password's CLI: whether it runs on the phone isn't checked.
-  - Also: CSV import, a password generator, every manager behind one interface.
+- **Passwords, form filling and moving to and from Firefox** (operator 2026-12-23: "watertight and
+  secure"; design 2026-12-24, nothing built). Replaces the earlier Sync and
+  password manager entries; Min 1.35.8's source (Apache-2.0) was read as a model, not copied.
+  What it protects against: hostile sites, frames and scripts; a page's renderer taken over
+  (it gets the login filled there, no other); a copied or stolen profile or backup;
+  passwords leaking to logs, the clipboard, the keyboard. What it can't: a program running
+  as the user, outside a sandbox, while the vault is open (it can read Myoni's memory), root,
+  or a site's own injected scripts once its password is in the field.
+  - Vault: one file in the profile, mode 600, written whole (temporary file, fsync, rename,
+    the previous one kept). A random 256-bit vault key encrypts it as one AES-256-GCM blob,
+    fresh nonce each write, the header authenticated, so neither sites nor the number of
+    logins shows. The vault key is wrapped by a key from the master password (scrypt,
+    parameters in the header, tuned on the phone to about 1 s, at least 64 MiB). Node's own
+    crypto, no crypto of ours. No recovery of a forgotten master password: said when it is set.
+    An old copy put back can't be prevented, only noticed at best.
+  - Not Electron's safeStorage (Min's way): without a desktop keyring Chromium's key is a
+    fixed one. Sailfish Secrets as an optional unlock later: its daemon tells apps apart by
+    itself (the separate access control isn't there, says its README), its API is C++, and
+    Secrets.permission is one more sandbox opening. Fingerprint only through it.
+  - Lock: at start, after 5 min (1/5/15/60 min) unused, when Myoni has been in the background that
+    long, on "Lock now" and on exit. Wrong tries wait longer each time. Buffers holding keys
+    are zeroed; JavaScript strings can't be, so passwords are decrypted one at a time.
+  - Where: a vault process of its own (utilityProcess), which alone holds the key. Main asks
+    it for logins by origin; the toolbar gets site and user name, a password only for Show
+    or Copy; a page never gets a list. The master password is typed in Myoni's own dialog
+    in the toolbar's view, never in a page: kind "password", so no text to the keyboard.
+    The keyboard still sees the keys pressed, as in every app.
+  - Matching: scheme, host and port of the frame, taken by main from senderFrame.origin.
+    Exact host; www. aside. Another subdomain only if the user links it to that login. http
+    never filled. No opaque origins, sandboxed frames, PDF viewer, reader. A frame of
+    another site than the tab's: not filled at first. Punycode shown for lookalike hosts.
+  - Filling: a key symbol in the toolbar when the page has a login form (its preload tells
+    only "a login form is here"). The user taps it and picks the login in Myoni's own UI,
+    which no page can cover or fake a tap in. Main then checks that the tab, the frame, its
+    document and its origin are still the same, sends the login to that one frame, and the
+    preload (isolated world) fills visible fields only. Never on load, never submitted.
+  - Saving: asked after a submit that seems to have worked, in the toolbar, with host and
+    user name; never in private tabs; "never for this site" kept. Updates ask too. New
+    passwords from crypto.randomInt, offered for autocomplete=new-password.
+  - One-time codes: autocomplete=one-time-code left to the user. TOTP secrets not kept
+    beside the passwords.
+  - Addresses and names: the same vault, picked the same way; shows which fields it will
+    fill and fills no hidden ones. Card numbers: only if asked for, never the CVC.
+  - Copy: cleared after 45 s if the clipboard is still ours.
+  - Never in the log, the crash report, the keyboard trace, page:* messages, the saved
+    session. Core dumps off for the vault process (to check in sailjail).
+  - Firefox: CSV files moved by hand, both ways (operator 2026-12-24). No Mozilla account
+    Sync (needs a client ID registered by Mozilla), no extension (Firefox gives extensions no
+    access to its logins, bug 1324919; it would have to replace Firefox's own manager).
+    - In: Firefox's export (url, username, password, httpRealm, formActionOrigin, guid,
+      timeCreated, timeLastUsed, timePasswordChanged). Matched by guid, then by site and
+      user name; the newer timePasswordChanged wins. A summary first (new, changed, same),
+      nothing written before the user agrees, a copy of the vault kept. HTTP-auth logins
+      (httpRealm) are kept but not filled in forms.
+    - Out: the same columns, but guid left empty. Firefox's import (LoginHelper.sys.mjs,
+      read 2026-12-24) takes a row whose guid it knows as it is, older password or not;
+      without one it matches site, form address and user name and the newer
+      timePasswordChanged wins. So formActionOrigin and the times go back as they came. A
+      changed user name becomes a second login in Firefox. To test with a real Firefox.
+    - Deletions don't travel in a CSV: delete on both sides. Myoni lists what is missing
+      from a full Firefox export, and never deletes by itself.
+    - The file is plain text: master password again before an export, mode 600, and Myoni
+      offers to delete it after an import or once it has been moved. (Deleting on flash
+      storage doesn't surely erase.) Never opened from a web page or a link.
+  - Bitwarden's CLI (linux-arm64 builds): the master password through its environment or a
+    pipe, never on the command line (Min does that); the session key in memory only.
+    1Password's CLI: not checked on the phone. Both behind the same interface as the vault.
+  - Order: P1 vault, unlock, list, generator, CSV both ways. P2 filling and saving. P3
+    addresses. P1 and P2 ship together, off by default
+    until the operator has used them.
+  - Tests before release: a hostile page set (hidden and covered fields, a frame swapped or
+    navigated between pick and fill, lookalike and subdomain hosts, sandboxed and opaque
+    frames, fake taps, prototype tampering, a compromised renderer calling every IPC),
+    damaged and rolled-back vault files, a marker password searched for in the log, trace,
+    session, profile and backups. Then an outside review if one can be had: "watertight" is
+    a goal, not something our own tests can prove.
 - **More from Min** (2026-12-23, ideas, not promised): always open chosen sites in the reader
   view; search the text of visited pages (off by default, never private tabs; the text is
   stored on the phone); `!` search shortcuts in the address bar. Smaller: a calculator in the

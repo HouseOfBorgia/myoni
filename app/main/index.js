@@ -75,6 +75,12 @@ const SEARCH = [
 
 const REPO = 'https://github.com/HouseOfBorgia/myoni';
 app.setName('myoni');
+// No spell checker (no view uses one): a session with it on fetches a
+// dictionary from Google at its start (tools/nettest.mjs).
+app.on('session-created', (s) => {
+  s.setSpellCheckerEnabled(false);
+  s.setSpellCheckerLanguages([]);
+});
 // A web app from the App Grid (myoni-app.sh, main/webapps.js): its own
 // profile, its page only, one copy running.
 if (cfg.app) {

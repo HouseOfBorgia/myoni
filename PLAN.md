@@ -1435,6 +1435,9 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    again. Leaks (2026-12-24, tools/privacytest.mjs): "Clear history" left visits in the
    database file, the download list and the icons; Chromium's DIPS journal kept names;
    private tabs' fields were learnable by the keyboard; their notifications stayed. Fixed.
+   Network (tools/nettest.mjs, a sealed network with a made-up DNS): a dictionary fetched from
+   Google (redirector.gvt1.com) though no page is spell-checked; with encrypted DNS on, the
+   list servers' names asked in the clear. Fixed. Run nettest before each release.
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.

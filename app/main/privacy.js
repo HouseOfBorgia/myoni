@@ -26,7 +26,7 @@
 // lists turned on are fetched again there, in a worker, once a week old.
 'use strict';
 
-const { app, ipcMain } = require('electron');
+const { app, ipcMain, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
@@ -45,7 +45,7 @@ try {
   tldts = require('tldts-experimental');
 } catch (e) { /* third-party test falls back to host names */ }
 
-const { LIST_SET, LISTS, IDS, listFile, comboFile } = require('./adblock-worker');
+const { LIST_SET, LISTS, IDS, listFile, comboFile, get } = require('./adblock-worker');
 const SHIPPED = path.join(__dirname, '..', 'adblock');
 const WORKER = path.join(__dirname, 'adblock-worker.js');
 const REFRESH_MS = 7 * 24 * 3600 * 1000;
@@ -207,14 +207,25 @@ class Privacy {
     w.on('exit', () => this.merging.delete(key));
   }
 
-  // The old ones of the lists turned on, fetched from their own projects.
-  refresh() {
+  // The old ones of the lists turned on, fetched from their own projects:
+  // here, with Chromium's network (encrypted DNS covers it; Node's fetch in
+  // the worker asked the network's DNS), in a session that keeps nothing.
+  async refresh() {
     const ids = this.listsOn().filter((id) => this.old(id));
     if (this.refreshing || !ids.length || !this.store.settings.adblock)
       return;
     this.refreshing = true;
     log(`ad blocker: refreshing ${ids.length} lists in the background`);
-    const w = new Worker(WORKER, { workerData: { task: 'build', dir: this.dir, res: path.join(SHIPPED, 'resources.json'), ids } });
+    const ses = session.fromPartition('myoni-lists', { cache: false });
+    const texts = {};
+    for (const l of LISTS.filter((x) => ids.includes(x.id))) {
+      try {
+        texts[l.id] = await get(l.url, (u, o) => ses.fetch(u, Object.assign({ cache: 'no-store' }, o)));
+      } catch (e) {
+        log(`ad blocker: ${l.id} not fetched (${e.message})`);
+      }
+    }
+    const w = new Worker(WORKER, { workerData: { task: 'build', dir: this.dir, res: path.join(SHIPPED, 'resources.json'), ids, texts } });
     w.on('message', (m) => {
       if (!(m && m.ok)) {
         log(`ad blocker: refresh failed: ${m && m.error}`);

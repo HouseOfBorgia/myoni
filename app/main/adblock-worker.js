@@ -9,7 +9,7 @@
 // (an exception in one list applies to the others' filters, as in a single
 // engine); merging takes a moment, so it is done here once and kept.
 //
-//   build:  { task: 'build', dir, res, ids }   these lists, fetched today
+//   build:  { task: 'build', dir, res, ids, texts }   these lists, as fetched
 //   merge:  { task: 'merge', from: [files], out }
 'use strict';
 
@@ -142,10 +142,11 @@ function looksLikeList(text) {
 
 const TIMEOUT_MS = 60000;
 const MAX_BYTES = 20 * 1024 * 1024;
-async function get(url) {
+// (fetch: Node's at build time; in Myoni Chromium's, main/privacy.js)
+async function get(url, fetchWith = fetch) {
   for (let left = 2; ; left--) {
     try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), credentials: 'omit' });
+      const r = await fetchWith(url, { signal: AbortSignal.timeout(TIMEOUT_MS), credentials: 'omit' });
       if (!r.ok)
         throw new Error(`answered ${r.status}`);
       const parts = [];
@@ -177,14 +178,17 @@ function write(out, buf) {
 }
 
 // Each list by itself: one that can't be fetched keeps its old engine.
-async function build(dir, resFile, ids = IDS) {
+// (texts: the lists already fetched, id -> text)
+async function build(dir, resFile, ids = IDS, texts = null) {
   const t0 = Date.now();
   fs.mkdirSync(dir, { recursive: true });
   const res = fs.readFileSync(resFile, 'utf8');
   const r = { ok: true, ms: 0, filters: 0, bytes: 0, done: [], failed: [] };
   for (const l of LISTS.filter((x) => ids.includes(x.id))) {
     try {
-      const text = await get(l.url);
+      if (texts && typeof texts[l.id] !== 'string')
+        throw new Error('not fetched');
+      const text = texts ? texts[l.id] : await get(l.url);
       if (!looksLikeList(text))
         throw new Error('not a filter list');
       const e = FiltersEngine.parse(prepare(l.id, text), { loadCosmeticFilters: true, loadNetworkFilters: true });
@@ -236,11 +240,11 @@ try {
   wt = require('worker_threads');
 } catch (e) { /* plain script */ }
 
-module.exports = { LIST_SET, LISTS, IDS, DROP, ADD, listFile, comboFile, condition, prepare, looksLikeList };
+module.exports = { LIST_SET, LISTS, IDS, DROP, ADD, listFile, comboFile, condition, prepare, looksLikeList, get };
 
 if (wt && !wt.isMainThread) {
   const d = wt.workerData || {};
-  Promise.resolve().then(() => (d.task === 'merge' ? merge(d.from, d.out) : build(d.dir, d.res, d.ids)))
+  Promise.resolve().then(() => (d.task === 'merge' ? merge(d.from, d.out) : build(d.dir, d.res, d.ids, d.texts)))
     .then((r) => wt.parentPort.postMessage(r),
       (e) => wt.parentPort.postMessage({ ok: false, error: String((e && e.message) || e) }));
 } else if (require.main === module) {

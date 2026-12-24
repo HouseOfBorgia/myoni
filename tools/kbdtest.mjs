@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The Myoni authors
+// kbdtest.mjs -- on the PC: what the phone's keyboard is told of a field
+// (runtime/js/kbdfield.js), read from the keyboard trace (main/kbdtrace.js):
+// never a password, also once the page shows it as text. And the package's
+// log (main/util.js plain): no word of the sites visited, an older log that
+// has them emptied.
+//
+//   node tools/kbdtest.mjs <electron> <app dir> <out dir>
+//
+// One line per check. Development only.
+import http from 'node:http';
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { sleep, launch, targets, connect, evalIn, tap } from './cdp.mjs';
+
+const [electron, appDir, out] = process.argv.slice(2);
+const PORT = 9481;
+let n = 0, bad = 0;
+const check = (name, ok, detail = '') => { n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ': ' + detail}`); };
+const css = 'position:absolute;left:20px;width:300px;height:44px;font-size:18px;top:20px';
+const PAGES = {
+  '/toggle': `<input id=f type=password style="${css}">`,
+  '/shown': `<input id=f type=text name=user_password style="${css}">`,
+  '/swap': `<input id=f type=text autocomplete="section-a current-password" style="${css}">`,
+  '/code': `<input id=f type=text inputmode=numeric autocomplete=one-time-code style="${css}">`,
+  '/plain': `<input id=f type=text name=comment style="${css}">`,
+  '/likely': `<input id=f type=text name=opinion style="${css}">`,
+};
+const server = http.createServer((q, r) => {
+  r.writeHead(200, { 'content-type': 'text/html' });
+  r.end(`<!doctype html><title>x</title><meta name=viewport content="width=device-width"><body>${PAGES[q.url] || ''}`);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+mkdirSync(join(out, 'config', 'myoni'), { recursive: true });
+mkdirSync(join(out, 'logs'), { recursive: true });
+writeFileSync(join(out, 'config', 'myoni', 'kbd-trace'), '');
+const LOG = join(out, 'logs', 'myoni.log');
+writeFileSync(LOG, 'load end url=https://visited.example/\n');
+writeFileSync(LOG + '.old', 'load end url=https://visited.example/\n');
+const run = launch(electron, appDir, out, `${base}/toggle`, { SFE_APP_DIR: appDir, SFE_LOG: LOG, MYONI_LOG_SITES: '0', MYONI_KBD: '1' }, PORT);
+const trace = () => { try { return readFileSync(join(out, 'logs', 'kbd-trace.log'), 'utf8'); } catch (e) { return ''; } };
+const wait = async (fn, ms = 6000) => { for (const t0 = Date.now(); ;) { let v; try { v = await fn(); } catch (e) { v = null; } if (v || Date.now() - t0 > ms) return v; await sleep(100); } };
+let barC, pageC;
+try {
+  barC = connect((await targets(PORT)).find((t) => t.url.endsWith('ui/bar.html')).webSocketDebuggerUrl);
+  await barC.ready;
+  const page = (js) => evalIn(pageC, js);
+  // opens a page, taps its field and types: the trace's lines for it
+  async function typed(path, text, then) {
+    await evalIn(barC, `setMode('bar'); api.send('nav', { a: 'go', url: '${base}${path}' }); true`);
+    await wait(async () => {
+      const t = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((x) => x.type === 'page' && x.url === base + path);
+      if (!t) return false;
+      if (pageC) pageC.close();
+      pageC = connect(t.webSocketDebuggerUrl);
+      await pageC.ready;
+      return page('document.readyState === "complete"');
+    });
+    await sleep(500);
+    const from = trace().length;
+    await tap(pageC, 100, 40);
+    await wait(() => /"op":"focus"/.test(trace().slice(from)), 3000);
+    await pageC.send('Input.insertText', { text });
+    await sleep(300);
+    if (then) {
+      await page(then);
+      await tap(pageC, 100, 40);
+      await sleep(300);
+      await pageC.send('Input.insertText', { text: 'More' });
+      await sleep(300);
+    }
+    return trace().slice(from);
+  }
+  const plainT = await typed('/plain', 'HelloThere');
+  check('an ordinary field: its text for the suggestions', /"kind":"text"[^\n]*HelloThere/.test(plainT), plainT);
+  const tog = await typed('/toggle', 'SecretOne', `f.type = 'text'; f.blur(); true`);
+  check('a password: told as one', /"kind":"password"/.test(tog), tog);
+  check('... shown as text by the page: still one, its text kept', !/SecretOne|"kind":"text"/.test(tog) && await page('f.value.length === 13 && f.value.includes("More")'), tog);
+  const shown = await typed('/shown', 'SecretTwo');
+  check('shown before it was touched: known by its name', /"kind":"password"/.test(shown) && !/SecretTwo/.test(shown), shown);
+  const swap = await typed('/swap', 'SecretThree');
+  check('another field put in its place: known by its autocomplete', /"kind":"password"/.test(swap) && !/SecretThree/.test(swap), swap);
+  const code = await typed('/code', '493817');
+  check('a one-time code: the number pad stays, the code isn\'t told', /"kind":"text","im":"numeric"/.test(code) && !/493817/.test(code), code);
+  const likely = await typed('/likely', 'Anything');
+  check('names that only look alike: ordinary', /"kind":"text"[^\n]*Anything/.test(likely), likely);
+  const log = run.log().split('\n').filter((l) => l.startsWith('[myoni]')).join('\n');
+  check('the log names no site', /load end/.test(log) && !/127\.0\.0\.1|localhost|\/toggle|\/plain/.test(log), (log.match(/.*(127\.0\.0\.1|localhost|\/toggle|\/plain).*/) || [''])[0]);
+  check('an older log that did: emptied', !readFileSync(LOG, 'utf8').includes('visited') && !existsSync(LOG + '.old'));
+} catch (e) {
+  check('the test itself', false, e.stack);
+} finally {
+  try { run.child.kill('SIGKILL'); } catch (e) { /* gone */ }
+  server.close();
+  console.log(`${n - bad}/${n} checks passed`);
+  process.exit(bad ? 1 : 0);
+}

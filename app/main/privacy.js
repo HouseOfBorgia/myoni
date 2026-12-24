@@ -2,9 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 // privacy.js -- what Myoni does to requests, per session:
 //   - ad and tracker blocking, annoyances hidden: Ghostery's adblocker
-//     (MPL-2.0), with the lists of its "full" preset (EasyList, EasyPrivacy,
-//     uBlock filters, uBlock annoyances) less the cookie-banner ones (cookie
-//     pop-ups are answered by main/consent.js instead);
+//     (MPL-2.0), with the lists of main/adblock-worker.js, each with its
+//     own switch (Settings, Filter lists);
 //   - third-party cookies: none sent, none stored;
 //   - Chrome's client-hint headers, for the identity (main/identity.js).
 // Electron allows one handler per webRequest event, so this file owns them
@@ -20,11 +19,11 @@
 // own preload still asks for the element-hiding CSS.
 //
 // The filter engines ship with the app, compiled on the PC at build time
-// (main/adblock-worker.js, one per kind of list: ads, trackers, annoyances,
-// in resources/app/adblock/), so the phone only loads them. The kinds turned
-// on (settings) are merged into one engine in a worker thread and kept in
-// <userData>/adblock-<list set>/; until then the first kind serves alone.
-// The lists are fetched again there, in a worker, once they are a week old.
+// (main/adblock-worker.js, one per list, in resources/app/adblock/), so the
+// phone only loads them. The lists turned on are merged into one engine in a
+// worker thread and kept in <userData>/adblock-<list set>/; until then the
+// engine in use goes on, or at the first start the first list alone. The
+// lists turned on are fetched again there, in a worker, once a week old.
 'use strict';
 
 const { app, ipcMain } = require('electron');
@@ -46,12 +45,10 @@ try {
   tldts = require('tldts-experimental');
 } catch (e) { /* third-party test falls back to host names */ }
 
-const { LIST_SET, KINDS, kindFile, comboFile } = require('./adblock-worker');
+const { LIST_SET, LISTS, IDS, listFile, comboFile } = require('./adblock-worker');
 const SHIPPED = path.join(__dirname, '..', 'adblock');
 const WORKER = path.join(__dirname, 'adblock-worker.js');
 const REFRESH_MS = 7 * 24 * 3600 * 1000;
-// the setting for each kind (main/store.js)
-const KIND_KEY = { ads: 'adblockAds', trackers: 'adblockTrackers', annoyances: 'adblockAnnoyances' };
 
 function mtime(p) {
   try {
@@ -85,8 +82,8 @@ class Privacy {
     this.blocker = null;
     this.sessions = new Set();
     this.blocked = new Map();  // webContents id -> count on the current page
-    this.kinds = '';           // the kinds in this.blocker ('ads+trackers')
-    this.merging = new Set();  // kinds being merged in a worker
+    this.lists = '';           // the lists in this.blocker ('easylist+ubo-filters')
+    this.merging = new Set();  // choices of lists being merged in a worker
     // named by list set, so engines built from other lists are never loaded
     this.dir = path.join(app.getPath('userData'), `adblock-${LIST_SET}`);
     this.ipcReady = false;
@@ -95,55 +92,77 @@ class Privacy {
 
   // ---- the filter engine
 
-  kindsOn() {
-    return KINDS.filter((k) => this.store.settings[KIND_KEY[k]] !== false);
+  // the lists turned on, in LISTS' order (the setting names those turned off)
+  listsOn() {
+    const off = String(this.store.settings.adblockOff).split(',');
+    return IDS.filter((id) => !off.includes(id));
   }
 
-  // a kind's newest engine: fetched here, or the one the app came with
-  kindPath(k) {
-    const mine = kindFile(this.dir, k), shipped = kindFile(SHIPPED, k);
+  // One list on or off (Settings, Filter lists).
+  setList(id, on) {
+    if (!IDS.includes(id))
+      return false;
+    const want = new Set(this.listsOn());
+    if (on)
+      want.add(id);
+    else
+      want.delete(id);
+    this.store.set('adblockOff', IDS.filter((x) => !want.has(x)).join(','));
+    this.load();
+    return true;
+  }
+
+  // For Settings: every list, where it comes from and how old it is here.
+  listsView() {
+    const on = this.listsOn();
+    return LISTS.map((l) => ({ id: l.id, kind: l.kind, name: l.name, sub: l.sub, from: new URL(l.url).hostname, home: l.home,
+      on: on.includes(l.id), at: mtime(this.listPath(l.id)) }));
+  }
+
+  // a list's newest engine: fetched here, or the one the app came with
+  listPath(id) {
+    const mine = listFile(this.dir, id), shipped = listFile(SHIPPED, id);
     return mtime(mine) > mtime(shipped) ? mine : shipped;
   }
 
   ready() {
-    return !!ghostery && (!!this.blocker || mtime(kindFile(SHIPPED, 'ads')) > 0);
+    return !!ghostery && (!!this.blocker || mtime(listFile(SHIPPED, IDS[0])) > 0);
   }
 
-  // The engine for the kinds turned on (at start, and when they change).
+  // The engine for the lists turned on (at start, and when they change).
   load() {
     if (!ghostery)
       return;
     if (!this.cleaned) {
       this.cleaned = true;
-      // list set 2's single engine (M2..M4.8), 7 MB
-      fs.rm(path.join(app.getPath('userData'), 'adblock-2.bin'), { force: true }, () => {});
-      // list set 3's engines (M4.8..0.2.0), before the mobile banner lists
-      fs.rm(path.join(app.getPath('userData'), 'adblock-3'), { recursive: true, force: true }, () => {});
-      // list sets 4 and 5 (0.3.0 test builds), before adblock-worker.js's DROP, ADD
-      for (const old of ['adblock-4', 'adblock-5'])
+      // engines of older versions' lists: one of 7 MB (M2..M4.8), then one
+      // per kind (up to 0.4.x)
+      for (const old of ['adblock-2.bin', 'adblock-3', 'adblock-4', 'adblock-5', 'adblock-6'])
         fs.rm(path.join(app.getPath('userData'), old), { recursive: true, force: true }, () => {});
     }
-    const kinds = this.kindsOn();
-    const key = kinds.join('+');
-    if (!kinds.length) {
+    const ids = this.listsOn();
+    const key = ids.join('+');
+    if (!ids.length) {
       this.use(null, '');
       return;
     }
-    const srcs = kinds.map((k) => this.kindPath(k));
-    if (kinds.length === 1) {
+    const srcs = ids.map((id) => this.listPath(id));
+    if (ids.length === 1) {
       this.read(srcs[0], key);
     } else {
-      const combo = comboFile(this.dir, kinds);
+      const combo = comboFile(this.dir, ids);
       if (!(mtime(combo) >= Math.max(...srcs.map(mtime)) && this.read(combo, key))) {
-        // for now the first kind alone (ads, the most of it)
-        if (this.kinds !== key)
-          this.read(srcs[0], kinds[0]);
-        this.merge(kinds, srcs, combo);
+        if (!this.blocker)
+          this.read(srcs[0], ids[0]);
+        this.merge(ids, srcs, combo);
       }
     }
-    const age = Date.now() - mtime(this.kindPath('ads'));
-    if (age > REFRESH_MS && !this.refreshTimer)
+    if (ids.some((id) => this.old(id)) && !this.refreshTimer)
       this.refreshTimer = setTimeout(() => this.refresh(), 60000).unref();
+  }
+
+  old(id) {
+    return Date.now() - mtime(this.listPath(id)) > REFRESH_MS;
   }
 
   read(p, key) {
@@ -151,7 +170,7 @@ class Privacy {
     try {
       const buf = fs.readFileSync(p);
       this.use(ghostery.ElectronBlocker.deserialize(new Uint8Array(buf)), key);
-      log(`ad blocker: ${key} from ${path.basename(path.dirname(p))}/${path.basename(p)} in ` +
+      log(`ad blocker: ${key.split('+').length} lists from ${path.basename(path.dirname(p))}/${path.basename(p)} in ` +
           `${Date.now() - t0} ms (${Math.round(buf.length / 1024)} kB, ${Math.round((Date.now() - mtime(p)) / 86400000)} days old)`);
       return true;
     } catch (e) {
@@ -162,12 +181,12 @@ class Privacy {
 
   use(blocker, key) {
     this.blocker = blocker;
-    this.kinds = key;
+    this.lists = key;
     this.scriptCache.clear();
   }
 
-  merge(kinds, srcs, out) {
-    const key = kinds.join('+');
+  merge(ids, srcs, out) {
+    const key = ids.join('+');
     if (this.merging.has(key))
       return;
     this.merging.add(key);
@@ -177,30 +196,33 @@ class Privacy {
     const w = new Worker(WORKER, { workerData: { task: 'merge', from: srcs, out } });
     w.on('message', (m) => {
       if (!(m && m.ok)) {
-        log(`ad blocker: merging ${key} failed: ${m && m.error}`);
+        log(`ad blocker: merging failed: ${m && m.error}`);
         return;
       }
-      log(`ad blocker: ${key} merged in ${m.ms} ms (${Math.round(m.bytes / 1024)} kB)`);
-      if (this.kindsOn().join('+') === key)
+      log(`ad blocker: ${ids.length} lists merged in ${m.ms} ms (${Math.round(m.bytes / 1024)} kB)`);
+      if (this.listsOn().join('+') === key)
         this.read(out, key);
     });
-    w.on('error', (e) => log(`ad blocker: merging ${key} failed: ${e.message}`));
+    w.on('error', (e) => log(`ad blocker: merging failed: ${e.message}`));
     w.on('exit', () => this.merging.delete(key));
   }
 
+  // The old ones of the lists turned on, fetched from their own projects.
   refresh() {
-    if (this.refreshing)
+    const ids = this.listsOn().filter((id) => this.old(id));
+    if (this.refreshing || !ids.length || !this.store.settings.adblock)
       return;
     this.refreshing = true;
-    log('ad blocker: refreshing the lists in the background');
-    const w = new Worker(WORKER, { workerData: { task: 'build', dir: this.dir } });
+    log(`ad blocker: refreshing ${ids.length} lists in the background`);
+    const w = new Worker(WORKER, { workerData: { task: 'build', dir: this.dir, res: path.join(SHIPPED, 'resources.json'), ids } });
     w.on('message', (m) => {
-      if (m && m.ok) {
-        log(`ad blocker: lists refreshed (${m.filters} filters, ${m.ms} ms)`);
-        this.load();
-      } else {
+      if (!(m && m.ok)) {
         log(`ad blocker: refresh failed: ${m && m.error}`);
+        return;
       }
+      log(`ad blocker: ${m.done.length} lists refreshed (${m.filters} filters, ${m.ms} ms)${m.failed.length ? `; not ${m.failed.join(', ')}` : ''}`);
+      if (m.done.length)
+        this.load();
     });
     w.on('error', (e) => log(`ad blocker: refresh failed: ${e.message}`));
     w.on('exit', () => { this.refreshing = false; });

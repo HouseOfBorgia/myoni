@@ -35,10 +35,8 @@ create table if not exists dial (
 
 // Defaults; the settings page changes them.
 const DEFAULTS = {
-  adblock: true,          // Ghostery's blocker (the menu's switch, settings), for the kinds below
-  adblockAds: true,       // ... ads (and the lists' fixes)
-  adblockTrackers: true,  // ... trackers
-  adblockAnnoyances: true, // ... other annoyances (not cookie pop-ups: cookiePopups)
+  adblock: true,          // Ghostery's blocker (the menu's switch, settings)
+  adblockOff: '',         // ... the lists turned off, by id: 'a,b' (main/adblock-worker.js LISTS; privacy.js setList)
   cookiePopups: true,     // cookie pop-ups answered "reject" (main/consent.js)
   thirdPartyCookies: false,
   swipeNav: true,         // swipe from the middle of the page: back / forward
@@ -59,10 +57,18 @@ const DEFAULTS = {
   httpsUpgrade: true,     // http addresses tried over https first (main/index.js)
   dns: 'off',             // encrypted DNS: 'off', 'quad9', 'mullvad', 'cloudflare'
   // Performance (0.4.0 steps 8-16: each change off until a phone A/B wins)
-  perfLog: false,         // the performance log: [perf] lines, pages' frame timing (main/perf.js)
+  perfLog: false,         // the performance log: [perf] lines, pages' frame timing (main/perf.js); only with the debug file (index.js)
   autoplay: 'auto',       // videos start: 'auto' (as the page wants) or 'tap' (after a tap; preload/page.js)
   earlyConnect: true,     // a connection to the site under a finger on a suggestion or dial tile (index.js preconnect; on since the phone A/B 2026-12-21)
   sleepTabs: 'low',       // background tabs' pages closed: 'off', 'low' (when memory runs low), or after '5', '30', '120' minutes (index.js)
+};
+
+// Up to 0.4.x the ad blocker had three switches: what each held, by the
+// lists' ids of now.
+const OLD_KINDS = {
+  adblockAds: 'easylist,ubo-filters,ubo-fixes,ubo-unbreak,peter-lowe,ubo-badware,ubo-abuse',
+  adblockTrackers: 'easyprivacy,ubo-privacy',
+  adblockAnnoyances: 'ubo-annoyances,adguard-app,fanboy-notify',
 };
 
 const HISTORY_MAX = 20000;
@@ -83,6 +89,16 @@ class Store {
         } catch (e) { /* keep the default */ }
       }
     }
+    const off = [];
+    for (const [key, ids] of Object.entries(OLD_KINDS)) {
+      const r = this.db.prepare('select value from settings where key = ?').get(key);
+      if (r && r.value === 'false')
+        off.push(ids);
+    }
+    if (off.length)
+      this.set('adblockOff', off.join(','));
+    for (const key of Object.keys(OLD_KINDS))
+      this.db.prepare('delete from settings where key = ?').run(key);
     this.trim();
   }
 

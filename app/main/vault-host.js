@@ -16,11 +16,12 @@ try {
 } catch (e) { /* not here */ }
 
 const v = new Vault(process.argv[2]);
+const text = (b) => (ArrayBuffer.isView(b) ? Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('utf8') : b);   // the master password, as bytes
 const OPS = {
-  create: (a) => v.create(a.master),
-  unlock: (a) => v.unlock(a.master),
-  verify: (a) => v.verify(a.master),
-  change: (a) => v.change(a.old, a.master),
+  create: (a) => v.create(text(a.master)),
+  unlock: (a) => v.unlock(text(a.master)),
+  verify: (a) => v.verify(text(a.master)),
+  change: (a) => v.change(text(a.old), text(a.master)),
   list: () => v.list(),
   item: (a) => v.item(a.id),
   secret: (a) => v.byId(a.id).password,

@@ -139,7 +139,7 @@ done
 (cd "$R/app" && npm ci --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund >/dev/null)
 cp -a "$R/app/node_modules" "$A/"
 rm -f "$A/node_modules/electron-sailfish"   # (npm links it: a symlink)
-# The ad blocker's filter engines (one per kind of list), compiled here from
+# The ad blocker's filter engines (one per list), compiled here from
 # today's lists so the phone only loads them (app/main/privacy.js). Kept in
 # app/ too for PC tests.
 node "$R/app/main/adblock-worker.js" "$R/app/adblock"

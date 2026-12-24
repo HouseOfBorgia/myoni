@@ -6,8 +6,27 @@
 const T0 = Date.now();
 
 // "[myoni] t=<s> ..." on stderr: tools/myoni.sh greps these for its report.
+// The package's log stays on the phone between runs, so it says nothing of
+// where the user has been: sites are left out (plain), unless the user made
+// the file "debug" in Myoni's profile (main/index.js).
+let sites = false;
 function log(s) {
-  process.stderr.write(`[myoni] t=${uptime()} ${s}\n`);
+  process.stderr.write(`[myoni] t=${uptime()} ${sites ? s : plain(s)}\n`);
+}
+function logSites(on) {
+  sites = !!on;
+}
+
+// A line without addresses and host names. The parts of Myoni that name
+// files or versions lose some of those too; that is the cheaper mistake.
+function plain(s) {
+  return String(s)
+    .replace(/\b(?:https?|wss?|ftp|blob|data|file|view-source):\S+/gi, '<address>')
+    .replace(/(?<![\w.-])(?:[\p{L}\p{N}_](?:[\p{L}\p{N}_-]*[\p{L}\p{N}_])?\.)+(?:\p{L}{2,}|xn--[a-z0-9-]+)\.?(?::\d+)?(?:\/[^\s)]*)?/gu,
+             (m) => (/^[\w-]+\.(js|json|bin|log|so|gz|db|desktop|conf)$/.test(m) ? m : '<site>'))
+    .replace(/(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?![\w.])/g, '<site>')
+    .replace(/\[[0-9a-f:.]*:[0-9a-f:.]*\](?::\d+)?/gi, '<site>')
+    .replace(/\blocalhost(?::\d+)?\b/gi, '<site>');
 }
 
 // Seconds since start, as in the log lines.
@@ -114,4 +133,4 @@ function dropLauncherLock() {
   return out;
 }
 
-module.exports = { log, uptime, env, envb, cfg, fixup, displayHost, WEB, dropLauncherLock };
+module.exports = { plain, logSites, log, uptime, env, envb, cfg, fixup, displayHost, WEB, dropLauncherLock };

@@ -33,7 +33,7 @@
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { log, uptime, cfg, fixup, displayHost, WEB, dropLauncherLock } = require('./util');
+const { log, plain, logSites, uptime, cfg, fixup, displayHost, WEB, dropLauncherLock } = require('./util');
 const identity = require('./identity');
 const crypto = require('crypto');
 let tldts = null;
@@ -73,6 +73,7 @@ const SEARCH = [
   ['Bing', 'https://www.bing.com/search?q=%s'],
 ];
 
+const REPO = 'https://github.com/HouseOfBorgia/myoni';
 app.setName('myoni');
 // A web app from the App Grid (myoni-app.sh, main/webapps.js): its own
 // profile, its page only, one copy running.
@@ -93,6 +94,28 @@ const ICON = path.join(HOME, 'icons', '172x172', 'harbour-myoni.png');
 // Installed from the harbour-myoni package (M3, root's /usr/share/harbour-myoni)
 // rather than unpacked in ~/myoni: the package brings its App Grid entry.
 const PACKAGED = HOME === '/usr/share/harbour-myoni';
+// The file "debug" in Myoni's profile (touch ~/.config/myoni/debug, then
+// start Myoni): the log names sites, and Settings has the performance log
+// (main/perf.js). For looking into a problem; not something to leave on.
+const DEBUG = process.env.MYONI_DEBUG === '1' || fs.existsSync(path.join(app.getPath('appData'), 'myoni', 'debug'));
+logSites(DEBUG || (!PACKAGED && process.env.MYONI_LOG_SITES !== '0'));
+// Logs that name sites (0.4.x's all did, private tabs' too) don't outlive
+// the debugging: emptied at the first start without it.
+if (process.env.SFE_LOG) {
+  const named = !fs.existsSync(process.env.SFE_LOG + '.plain');
+  try {
+    if (DEBUG) {
+      fs.rmSync(process.env.SFE_LOG + '.plain', { force: true });
+    } else if (named) {
+      fs.rmSync(process.env.SFE_LOG + '.old', { force: true });
+      fs.truncateSync(process.env.SFE_LOG, 0);
+      fs.writeFileSync(process.env.SFE_LOG + '.plain', '');
+      log('the log emptied: it named sites');
+    }
+  } catch (e) {
+    log(`the old log not emptied: ${e.code}`);
+  }
+}
 const store = new Store(app.getPath('userData'));
 const dial = new Dial(store);   // the address editor's speed dial (main/dial.js)
 // Black/white OLED fix: this panel lights pixels slowly from fully off, so
@@ -322,7 +345,8 @@ function perfLabels() {
     add(pidOf(pdf.view.webContents), 'pdf');
   return new Map([...m].map(([pid, l]) => [pid, l.join('+').replace(/[\s=]+/g, '_')]));
 }
-const statsOn = () => cfg.stats || !!store.settings.perfLog;
+const perfOn = () => DEBUG && !!store.settings.perfLog;
+const statsOn = () => cfg.stats || perfOn();
 const privacy = new Privacy({ store, tabOf, perf, onPdf: (t, url) => pdf.caught(t, url) });
 const consent = new Consent({ on: () => !!store.settings.cookiePopups });
 const files = new Files({
@@ -938,10 +962,11 @@ function settingsView() {
   const st = store.settings;
   return {
     adblock: st.adblock, adblockReady: privacy.ready(), thirdPartyCookies: st.thirdPartyCookies,
-    adblockAds: st.adblockAds, adblockTrackers: st.adblockTrackers, adblockAnnoyances: st.adblockAnnoyances,
+    lists: privacy.listsView(),
     cookiePopups: st.cookiePopups,
     identity: st.identity, fpNoise: st.fpNoise, httpsUpgrade: st.httpsUpgrade, dns: st.dns,
-    perfLog: st.perfLog, autoplay: st.autoplay, sleepTabs: st.sleepTabs, earlyConnect: st.earlyConnect, tracing: perf.tracing,
+    about: { version: app.getVersion(), chrome: process.versions.chrome, electron: process.versions.electron, repo: REPO },
+    debug: DEBUG, perfLog: st.perfLog, autoplay: st.autoplay, sleepTabs: st.sleepTabs, earlyConnect: st.earlyConnect, tracing: perf.tracing,
     swipeNav: st.swipeNav, kbdPredict: st.kbdPredict, floatBar: st.floatBar, barBlur: st.barBlur, turnButton: st.turnButton, oledFix: st.oledFix, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
     translateTo: st.translateTo, translateAuto: langName(trTarget()),
@@ -1294,7 +1319,7 @@ function preconnect(t, url) {
   } catch (e) {
     return;
   }
-  if (store.settings.perfLog)
+  if (perfOn())
     log(`[perf] connect early ${u.origin}`);
 }
 
@@ -1639,7 +1664,7 @@ function setupIpc() {
       if (handlesLog.length >= 10)
         return;
       handlesLog.push(now);
-      process.stderr.write(line.slice(0, 200).replace(/[^\x20-\x7e]/g, '?') + '\n');
+      process.stderr.write((DEBUG ? line : plain(line)).slice(0, 200).replace(/[^\x20-\x7e]/g, '?') + '\n');
       return;
     }
     if (statsOn() && activePage(e) && typeof line === 'string' && /^\[(raf|media|scroll|swipe|loaf|drag|fling|nav)\] /.test(line))
@@ -1899,6 +1924,8 @@ function setupIpc() {
       }
       case 'set': {
         const key = String(d.key || '');
+        if (key === 'adblockOff')
+          break;   // ('list', below)
         if (key === 'tabsSide' && d.value !== 'left' && d.value !== 'right')
           break;
         if (key === 'identity' && d.value !== 'android' && d.value !== 'linux')
@@ -1957,23 +1984,33 @@ function setupIpc() {
           if (key === 'dns')
             applyDns();
           if (key === 'perfLog')
-            perf.set(d.value);
-          if (key === 'perfLog' && d.value)
+            perf.set(perfOn());
+          if (key === 'perfLog' && perfOn())
             logCacheSize();
           if (key === 'passwords' && !d.value)
             passwords.lock('turned off');
           if (key === 'perfLog' || key === 'autoplay' || key === 'passwords')
             sendPageCfg();   // pages loaded from now on (and frames: at their next load)
-          if (/^adblock(Ads|Trackers|Annoyances)$/.test(key))
-            privacy.load();
-          if (key.startsWith('adblock') || key === 'cookiePopups')
+          if (key === 'adblock' || key === 'cookiePopups')
             for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
           pushState();
         }
         break;
       }
+      case 'list':            // Settings, Filter lists: one list on or off
+        // (the shown page isn't loaded again for each: the lists apply to
+        // pages opened from now on)
+        if (privacy.setList(String(d.id || ''), !!d.on))
+          log(`filter list ${d.id} ${d.on ? 'on' : 'off'}`);
+        break;
+      case 'about': {         // Settings: a project's own page, in a new tab
+        const url = [REPO, ...privacy.listsView().map((l) => l.home)].find((u) => u === d.url);
+        if (url)
+          tabs.create({ url });
+        break;
+      }
       case 'trace':           // Settings, Performance: 20 s of Chromium's trace beside the log
-        if (!perf.tracing) {
+        if (DEBUG && !perf.tracing) {
           toast('Recording a trace for 20 seconds');
           perf.trace((file) => toast(file ? 'Trace saved beside the log' : 'The trace failed (see the log)'));
         }
@@ -2464,8 +2501,8 @@ app.whenReady().then(() => {
   createWindow();
   if (!cfg.app && !PACKAGED)   // (the package has its own App Grid entry, and may not write there)
     webApps.ensureLauncher(ICON, PACKAGED, cfg.webApps);
-  perf.set(!!store.settings.perfLog);
-  if (store.settings.perfLog)
+  perf.set(perfOn());
+  if (perfOn())
     logCacheSize();
   setInterval(sleepTick, SLEEP_TEST_S ? Math.max(1000, SLEEP_TEST_S * 250) : 10000);
   // What Chromium settled on (GPU or CPU raster, GPU compositing): known

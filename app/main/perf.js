@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// perf.js -- the performance log (Settings, Performance; off by default),
+// perf.js -- the performance log (Settings, Performance, shown only with
+// the file "debug" in the profile, main/index.js; off by default),
 // for measuring on the phone before anything is changed for speed (PLAN.md,
 // 0.4.0 step 8). While it is on, every 2 s that something ran:
 //   [perf] t=.. cpu: Myoni's processes, the CPU each took (% of one core),

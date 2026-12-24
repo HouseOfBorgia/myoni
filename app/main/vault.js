@@ -51,7 +51,7 @@ function unseal(key, box, aad) {
 function masterKey(master, kdf) {
   const { N, r, p } = kdf;
   // (a changed file can't ask for less than we'd make, or for all the memory)
-  if (kdf.name !== 'scrypt' || !Number.isInteger(N) || N < KDF.N || N > 1 << 20 || (N & (N - 1)) || r !== 8 || !Number.isInteger(p) || p < 1 || p > 4)
+  if (kdf.name !== 'scrypt' || !Number.isInteger(N) || N < KDF.N || N > 1 << 18 || (N & (N - 1)) || r !== 8 || !Number.isInteger(p) || p < 1 || p > 4)
     throw new VaultError('damaged');
   const salt = Buffer.from(String(kdf.salt), 'base64');
   if (salt.length < 16)
@@ -147,7 +147,8 @@ function readCsv(text) {
   const rows = parseCsv(text);
   const at = {};
   (rows.shift() || []).forEach((h, i) => {
-    const k = COLS[h.trim().toLowerCase()];
+    const name = h.trim().toLowerCase();
+    const k = Object.hasOwn(COLS, name) && COLS[name];
     if (k && !(k in at))
       at[k] = i;
   });
@@ -215,8 +216,13 @@ class Vault {
     if (fs.existsSync(this.file))
       throw new VaultError('exists');
     this.d = { logins: [], never: [] };
-    await this.rekey(master);
-    this.save();
+    try {
+      await this.rekey(master);
+      this.save();
+    } catch (e) {
+      this.key = this.head = this.d = null;
+      throw e;
+    }
   }
 
   async rekey(master) {
@@ -288,13 +294,18 @@ class Vault {
   async change(old, master) {
     Vault.checkMaster(master);
     await this.verify(old);
-    await this.rekey(master);
-    this.save();
-    fs.rmSync(this.file + '.bak', { force: true });   // (the old master password opens it)
+    const was = { key: this.key, head: this.head };
+    try {
+      await this.rekey(master);
+      this.save(false);   // (no copy: the old master password would open it)
+    } catch (e) {
+      Object.assign(this, was);   // not changed: the next save mustn't change it either
+      throw e;
+    }
   }
 
   // Whole and on the disk before it takes the old one's place, which stays as .bak.
-  save() {
+  save(copy = true) {
     let text = JSON.stringify(this.d);
     text += ' '.repeat(PAD - (Buffer.byteLength(text) % PAD));
     const f = Object.assign({ v: 1 }, this.head);
@@ -310,7 +321,8 @@ class Vault {
     }
     if (fs.existsSync(this.file)) {
       fs.rmSync(bak, { force: true });
-      fs.linkSync(this.file, bak);
+      if (copy)
+        fs.linkSync(this.file, bak);
     }
     fs.renameSync(tmp, this.file);
     try {

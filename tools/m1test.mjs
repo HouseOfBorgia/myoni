@@ -677,21 +677,34 @@ try {
 
   // ---- cookie pop-ups answered "reject" (main/consent.js)
   check('settings offer rejecting cookie pop-ups', /Reject cookie pop-ups/.test(settingsText));
-  check('settings offer the ad blocker and its kinds of lists', /Ad blocker[^]*Block ads[^]*Block trackers[^]*Hide annoyances/.test(settingsText));
-  // a kind off: the others merged (in a worker) and loaded; on again: the three
-  await bar(`api.send('do', { a: 'set', key: 'adblockTrackers', value: false }); true`);
-  const kindOff = await waitFor(async () => /ad blocker: ads\+annoyances from adblock-6\//.test(run.log()), 5000);
-  await bar(`api.send('do', { a: 'set', key: 'adblockTrackers', value: true }); true`);
-  const kindOn = await waitFor(async () => /ads\+annoyances from adblock-6\/[^]*ad blocker: ads\+trackers\+annoyances from adblock-6\//.test(run.log()), 5000);
-  check('ad blocker kinds: trackers off merges ads and annoyances, on again all three', kindOff && kindOn, `off ${kindOff} on ${kindOn}`);
+  check('settings offer the ad blocker and its lists', /Ad blocker[^]*Filter lists\s*12 of 12 on/.test(settingsText), settingsText.slice(0, 300));
+  check('settings: nothing for debugging without the debug file', !/Performance log|Record a trace|Debugging/.test(settingsText));
+  await bar(`openPanel('lists'); true`);
+  const abText = await waitFor(async () => { const x = await bar(`$('panelbody').textContent`); return /Fanboy/.test(x) && x; }, 3000);
+  check('filter lists: each with its source', (await bar(`document.querySelectorAll('#panelbody .tswitch').length`)) === 12 &&
+    /EasyList[^]*easylist\.to[^]*uBlock filters[^]*ublockorigin\.github\.io[^]*Peter Lowe[^]*pgl\.yoyo\.org[^]*AdGuard[^]*filters\.adtidy\.org/.test(abText || ''), String(abText).slice(0, 300));
+  // one off, by its switch: the others merged (in a worker) and loaded; on again: all
+  const flipList = (name) => bar(`[...document.querySelectorAll('#panelbody .tswitch')].find((x) => x.getAttribute('aria-label') === '${name}').click(); true`);
+  await flipList('EasyPrivacy');
+  const kindOff = await waitFor(async () => /ad blocker: 11 lists from adblock-7\//.test(run.log()), 8000);
+  const saved = await bar(`api.invoke('get', { what: 'settings' }).then((s) => s.lists.filter((l) => !l.on).map((l) => l.id).join())`);
+  await flipList('EasyPrivacy');
+  const kindOn = await waitFor(async () => /11 lists from adblock-7\/[^]*ad blocker: 12 lists from adblock-7\//.test(run.log()), 8000);
+  check('one filter list off and on again, by itself', kindOff && kindOn && saved === 'easyprivacy', `off ${kindOff} on ${kindOn} saved ${saved}`);
+  await bar(`api.send('do', { a: 'set', key: 'adblockOff', value: 'easylist' }); api.send('do', { a: 'list', id: '../x', on: false }); true`);
+  await sleep(300);
+  check('... only through its own switch', (await bar(`api.invoke('get', { what: 'settings' }).then((s) => s.lists.every((l) => l.on))`)) === true);
+  await bar(`panelBack(); true`);
+  check('filter lists: back to the settings', await waitFor(async () => bar(`panelKind === 'settings'`), 2000));
+  await bar(`setMode('bar')`);
   // the shipped engines (build.sh): Reddit keeps its touchmove listeners
   // (Fanboy's blanket rule took them all: carousels didn't swipe), and
   // AdGuard's rule against the app sheet's scroll lock stays
   {
     const req = createRequire(join(appDir, 'package.json'));
     const { FiltersEngine } = req('@ghostery/adblocker');
-    const eng = FiltersEngine.merge(['ads', 'trackers', 'annoyances'].map((k) =>
-      FiltersEngine.deserialize(new Uint8Array(readFileSync(join(appDir, 'adblock', `adblock-${k}.bin`))))));
+    const eng = FiltersEngine.merge(readdirSync(join(appDir, 'adblock')).filter((f) => /^list-/.test(f)).map((f) =>
+      FiltersEngine.deserialize(new Uint8Array(readFileSync(join(appDir, 'adblock', f))))));
     const sc = eng.getCosmeticsFilters({ url: 'https://www.reddit.com/', hostname: 'www.reddit.com', domain: 'reddit.com',
       getBaseRules: false, getInjectionRules: true, getExtendedRules: false, getRulesFromHostname: true, getRulesFromDOM: false }).scripts;
     const args = sc.map((s) => (s.match(/\(\.\.\.\[`([^`]*)`,`([^`]*)`/) || []).slice(1).join(', '));

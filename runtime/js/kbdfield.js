@@ -81,6 +81,24 @@ function sfeKbdField(send) {
     return e;
   }
   function docOf(e) { return (e && e.ownerDocument) || document; }
+  // A password's field stays one for the keyboard when the page shows what is
+  // in it: "show password" makes it a text field (or puts one in its place),
+  // and the keyboard was then sent the password, and learned from it.
+  // Known by having been one, by its autocomplete, or by its name.
+  var secret = new WeakSet();
+  var NAMED = /passw|passphrase|passcode|(^|[^a-z])(pwd?|pin|otp|cvv|cvc)([^a-z]|$)|salasana|l[o\u00f6]senord|contrase|mot.?de.?passe|kennwort|(^|[^a-z])senha/i;
+  function hidden(e) {
+    try {
+      if (secret.has(e)) return true;
+      if (e.type === 'password' ||
+          /(^|\s)(current-password|new-password|one-time-code|cc-csc)(\s|$)/i.test(e.getAttribute('autocomplete') || '') ||
+          NAMED.test(e.getAttribute('name') || '') || NAMED.test(e.id || '')) {
+        secret.add(e);
+        return true;
+      }
+    } catch (x) { /* no field */ }
+    return false;
+  }
   function kind(e) {
     if (!e || e.disabled || e.readOnly) return '';
     if (e.isContentEditable || (e === docOf(e).body && docOf(e).designMode === 'on')) return 'editable';
@@ -148,6 +166,9 @@ function sfeKbdField(send) {
     var e = deep(document.activeElement), k = kind(e);
     if (k && (shown || reopen || Date.now() - lastTap < 1500)) {
       var o = {on: 1, kind: k, im: (e.getAttribute('inputmode') || '').toLowerCase()};
+      var sec = e.tagName === 'INPUT' && hidden(e);
+      // (a code's field with a number pad keeps the pad: no suggestions there)
+      if (sec && !/^(numeric|decimal|tel)$/.test(o.im) && k !== 'number' && k !== 'tel') o.kind = 'password';
       // autocapitalize="off"/"none" (Chromium reads both as "none"): no capital
       // letter at the start (user names, the address bar)
       if (e.autocapitalize === 'none') o.ac = 0;
@@ -163,7 +184,7 @@ function sfeKbdField(send) {
       // has no preedit in it, so it stays the same until the commit. (Left
       // out, the keyboard took the field for empty: every word emptied and
       // refilled its copy, 2026-12-23.) Not if the page changed the word.
-      var ar = k === 'email' || k === 'number' || k === 'password' ? null : around(e, k);
+      var ar = sec || k === 'email' || k === 'number' || k === 'password' ? null : around(e, k);
       if (ar && pre > 0) {
         if (ar.cur === ar.anc && ar.cur >= pre && same(ar.text.slice(ar.cur - pre, ar.cur), preText)) {
           ar.text = ar.text.slice(0, ar.cur - pre) + ar.text.slice(ar.cur);

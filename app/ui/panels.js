@@ -315,71 +315,77 @@ function fillPanel() {
       if (panelKind !== kind) return;
       body.textContent = '';
       const set = (key, value) => { api.send('do', { a: 'set', key, value }); setTimeout(fillPanel, 100); };
+      const sw = (title, sub, key) => body.append(textSwitch(title, sub, s[key], (v) => set(key, v)));
+      const pickOne = (label, key, options, sub) => body.append(comboBox(label, options, s[key], (v) => set(key, v), sub));
+
+      const engines = s.engines.map((x) => ({ value: x.url, text: x.name }));
+      if (!engines.some((x) => x.value === s.search))
+        engines.unshift({ value: s.search, text: s.searchName || 'Custom' });
+      pickOne('Search with', 'search', engines);
+
       body.append(section('Privacy'));
-      // Ghostery's blocker (also the menu's switch) and its kinds of lists
-      body.append(textSwitch('Ad blocker',
-        s.adblockReady ? 'Ghostery\'s blocker, with the lists below; also in the menu' : 'The filter lists are missing from this build',
-        s.adblock, (v) => set('adblock', v)));
-      const listKind = (title, sub, key) => {
-        const r = textSwitch(title, sub, s[key], (v) => set(key, v));
-        if (!s.adblock || !s.adblockReady)
-          r.classList.add('dis');
-        body.append(r);
-      };
-      listKind('Block ads', 'EasyList, Peter Lowe\'s list, uBlock filters and their fixes', 'adblockAds');
-      listKind('Block trackers', 'EasyPrivacy, uBlock privacy', 'adblockTrackers');
-      listKind('Hide annoyances', 'uBlock annoyances: newsletter and app pop-ups, chat boxes, social widgets', 'adblockAnnoyances');
-      body.append(textSwitch('Reject cookie pop-ups', 'Answers them for you where it knows the site\'s pop-up; others stay for you to answer',
-        s.cookiePopups, (v) => set('cookiePopups', v)));
-      body.append(textSwitch('Allow third-party cookies', 'Off: sites can\'t follow you through other sites\' frames and ads',
-        s.thirdPartyCookies, (v) => set('thirdPartyCookies', v)));
-      // what sites are told (main/identity.js), the noise (preload/page.js)
-      body.append(comboBox('Present as', [
-        { value: 'android', text: 'Chromium on Android' },
-        { value: 'linux', text: 'Chromium on Linux' },
-      ], s.identity, (v) => set('identity', v),
-      'What sites are told this browser is. Android gets phone layouts and is one of millions; Linux is the truth, and rare'));
-      body.append(textSwitch('Fingerprint noise', 'Canvas, graphics and audio readouts changed slightly for each site, so sites can\'t match you up. Rarely, a site\'s checks fail',
-        s.fpNoise, (v) => set('fpNoise', v)));
-      body.append(textSwitch('HTTPS first', 'Addresses without https are tried with it first; plain http only if the site has nothing else',
-        s.httpsUpgrade, (v) => set('httpsUpgrade', v)));
-      body.append(comboBox('Encrypted DNS', [
+      // Ghostery's blocker (also the menu's switch) and its lists
+      sw('Ad blocker', s.adblockReady ? 'Blocks ads and trackers; also in the menu' : 'The filter lists are missing from this build', 'adblock');
+      const nOn = s.lists.filter((l) => l.on).length;
+      const lists = row({ title: 'Filter lists', sub: `${nOn} of ${s.lists.length} on`, onTap: () => openPanel('lists') });
+      if (!s.adblock || !s.adblockReady)
+        lists.classList.add('dis');
+      body.append(lists);
+      sw('Reject cookie pop-ups', 'Answers them for you on sites whose pop-up it knows', 'cookiePopups');
+      sw('Allow third-party cookies', 'Lets sites follow you through other sites\' frames and ads', 'thirdPartyCookies');
+      sw('HTTPS first', 'Tries the encrypted address first; plain http only if a site has nothing else', 'httpsUpgrade');
+      pickOne('Encrypted DNS', 'dns', [
         { value: 'off', text: 'Off (the network\'s DNS)' },
         { value: 'quad9', text: 'Quad9' },
         { value: 'mullvad', text: 'Mullvad' },
         { value: 'cloudflare', text: 'Cloudflare' },
-      ], s.dns, (v) => set('dns', v),
-      'Site names looked up over an encrypted connection. Turn it off for Wi-Fi with a sign-in page'));
+      ], 'Hides the names of the sites you open from the network. Turn it off for Wi-Fi with a sign-in page');
+      // what sites are told (main/identity.js), the noise (preload/page.js)
+      pickOne('Present as', 'identity', [
+        { value: 'android', text: 'Chromium on Android' },
+        { value: 'linux', text: 'Chromium on Linux' },
+      ], 'Android gets phone layouts and stands out less; Linux is the truth');
+      sw('Fingerprint noise', 'Makes it harder for sites to recognise this phone. Now and then a site\'s checks fail', 'fpNoise');
+
       passwordSettings(body);   // (passwords.js)
-      body.append(section('Browsing'));
-      body.append(textSwitch('Swipe for back and forward', 'Drag from the middle of the page: right goes back, left goes forward',
-        s.swipeNav, (v) => set('swipeNav', v)));
-      body.append(textSwitch('Floating toolbar', 'Over the page, folding away as you scroll down; off: the page ends above it',
-        s.floatBar, (v) => set('floatBar', v)));
-      body.append(textSwitch('Blur behind the toolbar', 'The page under the floating toolbar blurred, as Sailfish OS\'s panels; uses more power while scrolling',
-        s.barBlur, (v) => set('barBlur', v)));
-      body.append(textSwitch('Word prediction', 'The keyboard suggests words in text fields and the address bar; never in password, email or number fields, or a page\'s web address fields',
-        s.kbdPredict, (v) => set('kbdPredict', v)));
-      body.append(textSwitch('Video turn button', 'In fullscreen, a button that turns the video sideways while the phone stays upright',
-        s.turnButton, (v) => set('turnButton', v)));
-      body.append(comboBox('Tabs button', [
-        { value: 'right', text: 'On the right' },
-        { value: 'left', text: 'On the left' },
-      ], s.tabsSide, (v) => set('tabsSide', v)));
-      body.append(comboBox('Page colours', [
+
+      body.append(section('Appearance'));
+      pickOne('Page colours', 'pageColors', [
         { value: 'ambience', text: `As the ambience (${s.ambienceLight ? 'light' : 'dark'})` },
         { value: 'dark', text: 'Dark' },
         { value: 'light', text: 'Light' },
-      ], s.pageColors, (v) => set('pageColors', v), 'Sites with a dark look of their own use it'));
-      body.append(textSwitch('Darken all pages', 'Also pages with no dark look (Chromium\'s automatic dark mode); after a restart',
-        s.darkenAll, (v) => set('darkenAll', v)));
-      body.append(textSwitch('Black/white OLED fix', 'Black lifted a touch, so white text on black stays bright and white while scrolling (this screen lights fully black pixels slowly)',
-        s.oledFix, (v) => set('oledFix', v)));
+      ], 'For sites that have both a light and a dark look');
+      sw('Darken all pages', 'Also pages with no dark look of their own; after a restart', 'darkenAll');
+      sw('Black/white OLED fix', 'Black slightly lifted, so white text stays clear while scrolling', 'oledFix');
+      sw('Floating toolbar', 'Over the page, folding away as you scroll down', 'floatBar');
+      sw('Blur behind the toolbar', 'Uses more power while scrolling', 'barBlur');
+      pickOne('Tabs button', 'tabsSide', [
+        { value: 'right', text: 'On the right' },
+        { value: 'left', text: 'On the left' },
+      ]);
+
+      body.append(section('Browsing'));
+      sw('Swipe for back and forward', 'Drag from the middle of the page', 'swipeNav');
+      sw('Word prediction', 'The keyboard suggests words; never in password, email or number fields', 'kbdPredict');
+      pickOne('Videos start', 'autoplay', [
+        { value: 'auto', text: 'As the page wants' },
+        { value: 'tap', text: 'After a tap' },
+      ], 'After a tap, the page menu has "Videos start here" for sites that may start them. For pages opened from now on');
+      sw('Video turn button', 'Turns a fullscreen video sideways while the phone stays upright', 'turnButton');
+      sw('Connect early', 'Starts connecting as your finger touches a suggestion or a speed dial tile', 'earlyConnect');
+      pickOne('Sleep background tabs', 'sleepTabs', [
+        { value: 'off', text: 'Never' },
+        { value: 'low', text: 'When memory runs low' },
+        { value: '5', text: 'After 5 minutes' },
+        { value: '30', text: 'After 30 minutes' },
+        { value: '120', text: 'After 2 hours' },
+      ], 'Frees memory; a sleeping tab opens again where you were. Not pinned tabs, tabs playing something or pages you typed in');
+
       // translation on the phone (main/translate.js)
       body.append(section('Translation'));
       body.append(comboBox('Translate into', [{ value: '', text: `Automatic (${s.translateAuto})` }]
         .concat(s.languages.map((x) => ({ value: x.code, text: x.name }))), s.translateTo, (v) => set('translateTo', v),
-      'Pages are translated on the phone, with Mozilla\'s language models (Firefox\'s); nothing you read is sent anywhere. In the menu, Translate page lights up on pages in other languages'));
+      'Pages are translated on the phone, with Firefox\'s language models; nothing you read is sent anywhere'));
       const u = s.trUsage;
       const modelsRow = row({ title: 'Downloaded language models',
         sub: u.pairs ? `${u.pairs} (${size(u.bytes)}); a model is downloaded again when needed` : 'None yet: each is downloaded the first time it is needed (about 20 MB)',
@@ -388,10 +394,7 @@ function fillPanel() {
           setTimeout(fillPanel, 300);
         }) }] : null });
       body.append(modelsRow);
-      const engines = s.engines.map((x) => ({ value: x.url, text: x.name }));
-      if (!engines.some((x) => x.value === s.search))
-        engines.unshift({ value: s.search, text: s.searchName || 'Custom' });
-      body.append(comboBox('Search with', engines, s.search, (v) => set('search', v)));
+
       body.append(section('Site permissions'));
       if (!perms.length)
         body.append(el('div', 'empty small', 'Sites ask before using your camera, microphone, location or notifications. Your answers show up here.'));
@@ -404,41 +407,63 @@ function fillPanel() {
           }) }] });
         body.append(r);
       }
-      // measuring before changing anything for speed (main/perf.js): the
-      // log, and the switches whose phone A/B decides their default
-      body.append(section('Performance'));
-      body.append(textSwitch('Performance log', 'Every 2 seconds while pages work, what took the time (processes, threads, CPU clocks, frames) goes into Myoni\'s log. Costs a little itself; for pages loaded from now on',
-        s.perfLog, (v) => set('perfLog', v)));
-      body.append(comboBox('Videos start', [
-        { value: 'auto', text: 'As the page wants' },
-        { value: 'tap', text: 'After a tap' },
-      ], s.autoplay, (v) => set('autoplay', v),
-      'After a tap: videos stay still until you start one, muted ones too (video calls aren\'t held), and the page menu gets "Videos start here" for a site whose videos you want to start on their own. For pages loaded from now on'));
-      body.append(textSwitch('Connect early', 'A finger on a suggestion or a speed dial tile starts the connection to its site before the tap ends, and the first letter typed one to the search engine',
-        s.earlyConnect, (v) => set('earlyConnect', v)));
-      body.append(comboBox('Sleep background tabs', [
-        { value: 'off', text: 'Never' },
-        { value: 'low', text: 'When memory runs low' },
-        { value: '5', text: 'After 5 minutes' },
-        { value: '30', text: 'After 30 minutes' },
-        { value: '120', text: 'After 2 hours' },
-      ], s.sleepTabs, (v) => set('sleepTabs', v),
-      'A tab out of sight closes its page to free memory, and opens it again where you were when you come back to it; the one unseen longest first when memory runs low. Not pinned tabs, tabs playing sound or video, or pages you typed in'));
-      const traceRow = row({ title: s.tracing ? 'Recording a trace' : 'Record a trace',
-        sub: s.perfLog ? 'Chromium\'s own events for 20 seconds, saved beside the log: start it, go back to the page and use it'
-          : 'With the performance log on',
-        onTap: s.perfLog && !s.tracing ? () => { api.send('do', { a: 'trace' }); setTimeout(fillPanel, 300); } : null });
-      if (!s.perfLog)
-        traceRow.classList.add('dis');
-      body.append(traceRow);
+
       body.append(section('Data'));
       body.append(row({ title: 'Clear history', sub: 'Addresses you have visited',
         onTap: () => remorsePopup('Clearing history', () => api.send('do', { a: 'clear', what: 'history' })) }));
       body.append(row({ title: 'Clear cookies and site data', sub: 'Signs you out of sites',
         onTap: () => remorsePopup('Clearing cookies and site data', () => api.send('do', { a: 'clear', what: 'data' })) }));
+
+      body.append(section('About'));
+      body.append(row({ title: `Myoni ${s.about.version}`, sub: `Chromium ${s.about.chrome}, Electron ${s.about.electron}` }));
+      body.append(row({ title: 'Source code and licences', sub: shortUrl(s.about.repo),
+        onTap: () => { api.send('do', { a: 'about', url: s.about.repo }); setMode('bar'); } }));
+
+      // for looking into a problem: only with the file "debug" in the
+      // profile (main/index.js), never otherwise
+      if (s.debug) {
+        body.append(section('Debugging'));
+        sw('Performance log', 'What takes the time, every 2 seconds, into the log. The log names the sites you open', 'perfLog');
+        const trace = row({ title: s.tracing ? 'Recording a trace' : 'Record a trace', sub: s.perfLog ? '20 seconds of Chromium\'s events, saved beside the log' : 'With the performance log on',
+          onTap: s.perfLog && !s.tracing ? () => { api.send('do', { a: 'trace' }); setTimeout(fillPanel, 300); } : null });
+        if (!s.perfLog)
+          trace.classList.add('dis');
+        body.append(trace);
+      }
     });
   }
 }
+
+// The ad blocker's lists (main/adblock-worker.js LISTS), each with its own
+// switch, where it comes from and its age; the project's page on a tap.
+const LIST_KINDS = [['ads', 'Ads'], ['privacy', 'Trackers and malware'], ['annoyances', 'Annoyances']];
+extraPanels.lists = {
+  title: () => 'Filter lists',
+  back() { openPanel('settings'); return true; },
+  fill(body) {
+    api.invoke('get', { what: 'settings' }).then((s) => {
+      if (panelKind !== 'lists')
+        return;
+      body.textContent = '';
+      body.append(el('div', 'empty small', 'Each list comes straight from the project that keeps it. Lists that are on are fetched again when a week old. Changes apply to pages opened from now on.'));
+      for (const [kind, name] of LIST_KINDS) {
+        body.append(section(name));
+        for (const l of s.lists.filter((x) => x.kind === kind)) {
+          const r = textSwitch(l.name, l.sub, l.on, (v) => api.send('do', { a: 'list', id: l.id, on: v }));
+          const from = el('div', 'tsfrom', `${l.from}${l.at ? `, ${new Date(l.at).toLocaleDateString()}` : ''}`);
+          from.setAttribute('role', 'link');
+          from.addEventListener('click', (e) => {
+            e.stopPropagation();
+            api.send('do', { a: 'about', url: l.home });
+            setMode('bar');
+          });
+          r.querySelector('.tstext').append(from);
+          body.append(r);
+        }
+      }
+    });
+  },
+};
 
 // Back from a panel: in a folder of the picker up a level (or back to the
 // places), otherwise to the page.

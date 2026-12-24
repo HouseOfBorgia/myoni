@@ -1413,12 +1413,31 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    and with it the package's write access to ~/.local/share/applications, where a hacked
    Myoni could have planted an entry that starts outside the sandbox. The code stays
    (main/webapps.js, MYONI_WEBAPPS=1 for development and the tests).
+   **Also in 0.5.0** (operator 2026-12-24), coded, PC only:
+   - *Filter lists*: Settings, Filter lists: 12 lists, a switch each, where each comes from
+     and its date. One engine per list, merged in the worker (LIST_SET 7); fetched from the
+     projects themselves: Ghostery's copies were of August 2026 (Peter Lowe's of 2024) and
+     had no uBlock filters-2025/2026. "!#if" lines decided for Chromium on a phone.
+   - *Settings gone over*: sections Privacy, Passwords, Appearance, Browsing, Translation,
+     Site permissions, Data, About; shorter texts. The performance log and trace only with
+     the file ~/.config/myoni/debug.
+   - *The log names no sites* (0.4.x's did, private tabs' too, up to 8 MB kept): addresses
+     and host names left out unless that debug file is there; older logs emptied once.
+   - *Passwords and the keyboard*: a password the page shows as text ("show password") was
+     sent to the keyboard as ordinary text, with prediction on. Such fields now stay
+     passwords for it (kbdfield.js hidden(); tools/kbdtest.mjs). Same kind of report as
+     Atlantic's of 2026-12-01 (baltic-engine BACKLOG). Operator checks Sailfish Browser.
+   - *Login forms*: fields in web components (Reddit), a name page that doesn't say it is
+     one (Netflix). 24 real login pages tried on the PC, nothing typed.
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.
-4. Tabs and everyday use: tab view menu with Close all and recently closed tabs, inactive
+4. Tabs and everyday use: tab view as a list too (a choice beside the grid) and the sites'
+   icons on the tabs (both operator 2026-12-24), tab view menu with Close all and recently closed tabs, inactive
    tabs, back button hidden when unused, page for sites without HTTPS, encrypted DNS
-   exceptions, WhatsApp links. Names and addresses in the vault.
+   exceptions, WhatsApp links. Names and addresses in the vault. Filter lists: your own (by
+   address, and own filters) and per country, as uBlock Origin has (operator 2026-12-24);
+   a new list is one entry in adblock-worker.js LISTS, those not shipped need a first fetch.
 5. Bigger or uncertain: landscape video, hardware video, DRM, a real 2.5x scale, the notch
    toolbar. Parked: web apps from the App Grid.
 6. Ideas from Min.
@@ -1436,8 +1455,10 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   content from other sites blocked and JavaScript off, both allowed per site; WebRTC off; no
   early connections; no translation downloads, no Google Lens; history and cookies gone when
   Myoni closes. Needs a per-site switch for scripts and other sites' content.
-- **First:** record an idle Myoni's traffic. By the code its own connections are only
-  translation downloads (asked for) and early connections.
+- **First:** record an idle Myoni's traffic. By the code its own connections are the
+  ad blocker's lists (those turned on, fetched again once a week old, each from its own
+  project: easylist.to, ublockorigin.github.io, pgl.yoyo.org, adtidy.org, fanboy.co.nz), translation downloads (asked for) and early connections. Strict: the lists that
+  came with the package, no fetching.
 - **Say plainly:** not anonymous (sites see the IP address), and many sites look broken until
   allowed. The normal package keeps its permissions (Internet, Audio, Microphone, Camera,
   Location, UserDirs, RemovableMedia).
@@ -1806,7 +1827,14 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   (128 MB); master password at least 10 characters; "off by default" = no vault until it is
   set up; a frame must be of the tab's site, every frame above it too; not in web apps
   (own profiles). Not built: names and addresses, Sailfish Secrets, lookalike warning beyond
-  showing punycode. Replaces the earlier Sync and
+  showing punycode. **Audited 2026-12-24** (own second pass, THREAT-MODEL S9; nobody outside
+  has): fixed a failed master password change that took effect with the next save (a full
+  disk; the old password then opened nothing), forms that send to plain http (no key), forms
+  whose fields hide their properties. Tests: tools/vaultfuzz.mjs (each file operation failing,
+  a full disk, killed while saving, damaged files, random CSV; in CI), tools/pwmem.mjs (what
+  stays in memory after locking: some copies of the master password in the toolbar's process).
+  To check on the phone: the clipboard cleared from another app, the keyboard's suggestions,
+  the app switcher. Wanted: lock when the phone locks. Replaces the earlier Sync and
   password manager entries; Min 1.35.8's source (Apache-2.0) was read as a model, not copied.
   What it protects against: hostile sites, frames and scripts; a page's renderer taken over
   (it gets the login filled there, no other); a copied or stolen profile or backup;

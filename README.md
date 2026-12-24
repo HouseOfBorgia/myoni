@@ -43,6 +43,20 @@ those are not encrypted, so delete them afterwards. What it can't protect
 against: a program running as your user while the passwords are unlocked, or a
 site's own scripts once its password is in the form.
 
+### The ad blocker's lists
+
+Settings, Filter lists shows every list with its own switch, the project it
+comes from and its date. The lists come with the package; those turned on are
+fetched again from their projects when a week old.
+
+### The log
+
+Myoni writes a log to `~/.cache/harbour-myoni/logs`, at most some 8 MB. It
+leaves out the sites you visit. To look into a problem, `touch
+~/.config/myoni/debug` and start Myoni again: the log then names sites, and
+Settings has a performance log. Remove the file afterwards; the next start
+empties the log.
+
 ### The black strip at the bottom (Jolla Phone 2026)
 
 Sailfish leaves 20 pixels black below Myoni, and below other apps with the

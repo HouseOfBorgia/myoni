@@ -69,7 +69,16 @@ class Passwords {
       else
         q.ok(m.r);
     });
-    p.on('exit', () => { if (this.proc === p) this.ended(); });
+    p.on('exit', () => {
+      if (this.proc !== p)
+        return;   // (ended by lock)
+      const open = this.open;
+      this.ended();
+      this.pick = null;
+      log('passwords: the vault\'s process ended by itself');
+      if (open)
+        this.ui({ locked: true });
+    });
   }
   ended() {
     this.proc = null;
@@ -334,6 +343,10 @@ class Passwords {
       return { r: await OPS[op].call(this, d) };
     } catch (e) {
       return { error: String(e.code || 'failed'), left: e.left };
+    } finally {
+      for (const k of ['master', 'old'])   // (bytes: ui/passwords.js pwMaster)
+        if (d && ArrayBuffer.isView(d[k]))
+          d[k].fill(0);
     }
   }
 

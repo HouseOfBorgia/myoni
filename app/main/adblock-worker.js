@@ -1,43 +1,62 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
-// adblock-worker.js -- the ad blocker's filter engines, off the main thread
-// (main/privacy.js), or on the PC at build time (tools/build.sh runs this
-// with plain Node and a directory).
+// adblock-worker.js -- the ad blocker's lists and filter engines, off the
+// main thread (main/privacy.js), or on the PC at build time (tools/build.sh
+// runs this with plain Node and a directory).
 //
-// One engine per kind of list, as Ghostery's own settings have them: ads
-// (with the lists of fixes and unbreaks), trackers, annoyances. The kinds
-// turned on are merged into one engine (an exception in one list applies to
-// the others' filters, as in a single engine); merging takes a moment (some
-// 150 ms on the PC), so it is done here once and the result kept.
+// One engine per list, so each can be turned on and off by itself
+// (Settings, Filter lists). The lists turned on are merged into one engine
+// (an exception in one list applies to the others' filters, as in a single
+// engine); merging takes a moment, so it is done here once and kept.
 //
-//   build:  { task: 'build', dir }            every kind from today's lists
+//   build:  { task: 'build', dir, res, ids }   these lists, fetched today
 //   merge:  { task: 'merge', from: [files], out }
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
-const { FiltersEngine, fullLists } = require('@ghostery/adblocker');
+const { FiltersEngine } = require('@ghostery/adblocker');
 
-// Ghostery's "full" preset by kind, less its two cookie-banner lists: those
-// hid pop-ups without answering them, which left some pages locked (no
-// scrolling, a consent wall), and autoconsent (main/consent.js) can't answer
-// a pop-up it can't see.
-const file = (u) => u.split('/').pop();
-const COOKIE = /^(easylist-cookie|annoyances-cookies)\.txt$/;
-const TRACKERS = /^(easyprivacy|privacy)\.txt$/;
-const ANNOYANCES = /^annoyances-others\.txt$/;
-const KINDS = ['ads', 'trackers', 'annoyances'];
-// Phones get sites' "open the app" sheets that desktop lists miss (Reddit's,
-// which blocks the feed after 30 s): the two lists Brave adds on mobile.
-const MOBILE_BANNERS = [
-  'https://filters.adtidy.org/extension/ublock/filters/20.txt', // AdGuard Mobile App Banners (GPL-3.0)
-  'https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt', // Fanboy's Mobile Notifications (CC BY 3.0)
+// Every list Myoni knows, each fetched from its own project (until 0.4.x
+// from Ghostery's copies on GitHub, which were four months old in December
+// 2026 and lacked uBlock's filters of 2025 and 2026). `url` is where it
+// comes from and `home` its project's page: Settings shows both. Not here:
+// the cookie-banner lists, which hid pop-ups without answering them, so some
+// pages stayed locked; main/consent.js answers those.
+const UBO = 'https://ublockorigin.github.io/uAssets/filters/';
+const UBO_HOME = 'https://github.com/uBlockOrigin/uAssets';
+const LISTS = [
+  { id: 'easylist', kind: 'ads', name: 'EasyList', sub: 'Ads, in most of the world',
+    url: 'https://easylist.to/easylist/easylist.txt', home: 'https://easylist.to/' },
+  { id: 'ubo-filters', kind: 'ads', name: 'uBlock filters', sub: 'Ads that EasyList misses, YouTube\'s among them',
+    url: UBO + 'filters.min.txt', home: UBO_HOME },
+  { id: 'ubo-fixes', kind: 'ads', name: 'uBlock quick fixes', sub: 'Short-lived fixes for sites that change often',
+    url: UBO + 'quick-fixes.min.txt', home: UBO_HOME },
+  { id: 'ubo-unbreak', kind: 'ads', name: 'uBlock unbreak', sub: 'Exceptions for sites the other lists break; best left on',
+    url: UBO + 'unbreak.min.txt', home: UBO_HOME },
+  { id: 'peter-lowe', kind: 'ads', name: 'Peter Lowe\'s list', sub: 'Ad and tracking servers',
+    url: 'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext', home: 'https://pgl.yoyo.org/adservers/' },
+  { id: 'easyprivacy', kind: 'privacy', name: 'EasyPrivacy', sub: 'Trackers and page counters',
+    url: 'https://easylist.to/easylist/easyprivacy.txt', home: 'https://easylist.to/' },
+  { id: 'ubo-privacy', kind: 'privacy', name: 'uBlock privacy', sub: 'Trackers that EasyPrivacy misses',
+    url: UBO + 'privacy.min.txt', home: UBO_HOME },
+  { id: 'ubo-badware', kind: 'privacy', name: 'uBlock badware risks', sub: 'Sites known for scams and malware',
+    url: UBO + 'badware.min.txt', home: UBO_HOME },
+  { id: 'ubo-abuse', kind: 'privacy', name: 'uBlock resource abuse', sub: 'Coin miners and the like',
+    url: UBO + 'resource-abuse.txt', home: UBO_HOME },
+  { id: 'ubo-annoyances', kind: 'annoyances', name: 'uBlock annoyances', sub: 'Newsletter pop-ups, chat boxes, social widgets',
+    url: UBO + 'annoyances-others.txt', home: UBO_HOME },
+  // Phones get sites' "open the app" sheets that desktop lists miss (Reddit's,
+  // which blocks the feed after 30 s): the two lists Brave adds on mobile.
+  { id: 'adguard-app', kind: 'annoyances', name: 'AdGuard mobile app banners', sub: '"Open in the app" banners',
+    url: 'https://filters.adtidy.org/extension/ublock/filters/20.txt', home: 'https://github.com/AdguardTeam/AdGuardFilters' },
+  { id: 'fanboy-notify', kind: 'annoyances', name: 'Fanboy\'s mobile notifications', sub: 'More app and notification prompts',
+    url: 'https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt', home: 'https://easylist.to/' },
 ];
-const LISTS = {
-  ads: fullLists.filter((u) => !COOKIE.test(file(u)) && !TRACKERS.test(file(u)) && !ANNOYANCES.test(file(u))),
-  trackers: fullLists.filter((u) => TRACKERS.test(file(u))),
-  annoyances: fullLists.filter((u) => ANNOYANCES.test(file(u))).concat(MOBILE_BANNERS),
-};
+const IDS = LISTS.map((l) => l.id);
+// the scripts and stand-in files the filters name, in the form this version
+// of Ghostery's engine reads: fetched at build time, shipped beside the lists
+const RESOURCES = 'https://raw.githubusercontent.com/ghostery/adblocker/master/packages/adblocker/assets/ublock-origin/resources.json';
 // Filters left out of the lists as fetched, each for what it broke (exact
 // lines; the rest of the list stays):
 const DROP = new Set([
@@ -51,7 +70,7 @@ const DROP = new Set([
 // Myoni's own filters, added to a list (with its engine's scriptlets), each
 // for what the lists leave broken:
 const ADD = {
-  [MOBILE_BANNERS[0]]: [
+  'adguard-app': [
     // Reddit's blocking "use the app" sheet (configured-xpromo-modal, after
     // some 30 s of feed): the lists hide it, but while it is open Reddit
     // marks its container data-blocks-background-playback and holds every
@@ -60,39 +79,131 @@ const ADD = {
     'reddit.com##+js(remove-attr, data-blocks-background-playback, [data-blocks-background-playback], stay)',
   ],
 };
-async function fetchLists(url, ...rest) {
-  const r = await fetch(url, ...rest);
-  if (!r.ok)
-    return r;
-  const text = (await r.text()).split('\n').filter((l) => !DROP.has(l.trim())).concat(ADD[url] || []).join('\n');
-  return new Response(text, { status: r.status, headers: r.headers });
+// What uBlock's "!#if" lines ask about: Chromium on a phone, no filtering of
+// a page's HTML before it is parsed. Anything not here is false (the other
+// browsers, uBlock Origin Lite, AdGuard's apps).
+const TRUE = new Set(['ext_ublock', 'env_chromium', 'env_mobile', 'cap_user_stylesheet', 'true']);
+// "a", "!a", "a && !b", "(a || b)": true, false, or null (not understood)
+function condition(text) {
+  const toks = String(text).match(/&&|\|\||[!()]|\w+|\S/g) || [];
+  let i = 0;
+  const atom = () => {
+    const x = toks[i++];
+    if (x === '!')
+      return !atom();
+    if (x === '(') {
+      const v = or();
+      if (toks[i++] !== ')')
+        throw new Error('bracket');
+      return v;
+    }
+    if (!/^\w+$/.test(x || ''))
+      throw new Error('name');
+    return TRUE.has(x);
+  };
+  const and = () => { let v = atom(); while (toks[i] === '&&') { i++; const w = atom(); v = v && w; } return v; };
+  const or = () => { let v = and(); while (toks[i] === '||') { i++; const w = and(); v = v || w; } return v; };
+  try {
+    const v = or();
+    return i === toks.length ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// A list's lines as they apply here: "!#if" blocks decided, DROP and ADD done.
+function prepare(id, text) {
+  const out = [];
+  const ifs = [];   // { on: this branch applies, up: the blocks around it do }
+  for (const raw of text.split('\n')) {
+    const l = raw.trim();
+    const top = ifs[ifs.length - 1];
+    const live = !top || (top.on && top.up);
+    if (l.startsWith('!#if')) {
+      const v = condition(l.slice(4));
+      ifs.push({ on: v === true, up: live, known: v !== null });
+    } else if (l === '!#else') {
+      if (top)
+        top.on = top.known && !top.on;
+    } else if (l === '!#endif') {
+      ifs.pop();
+    } else if (live && !DROP.has(l)) {
+      out.push(l);
+    }
+  }
+  return out.concat(ADD[id] || []).join('\n');
+}
+
+// A Wi-Fi sign-in page or a site's "not found" isn't a list.
+function looksLikeList(text) {
+  const head = text.slice(0, 2000);
+  return /^\uFEFF?\s*(!|\[)/.test(head) && !/<(!doctype|html|head|body)\b/i.test(head);
+}
+
+const TIMEOUT_MS = 60000;
+const MAX_BYTES = 20 * 1024 * 1024;
+async function get(url) {
+  for (let left = 2; ; left--) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), credentials: 'omit' });
+      if (!r.ok)
+        throw new Error(`answered ${r.status}`);
+      const parts = [];
+      let n = 0;
+      for await (const c of r.body) {
+        if ((n += c.length) > MAX_BYTES)
+          throw new Error('too big');
+        parts.push(c);
+      }
+      return Buffer.concat(parts).toString('utf8');
+    } catch (e) {
+      if (!left)
+        throw e;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
 }
 // names this choice of lists in the cached engines' directory
-const LIST_SET = 6;
+const LIST_SET = 7;
 
-const kindFile = (dir, k) => path.join(dir, `adblock-${k}.bin`);
-const comboFile = (dir, kinds) => path.join(dir, `adblock-${kinds.join('+')}.bin`);
+const listFile = (dir, id) => path.join(dir, `list-${id}.bin`);
+// (the ids' places in LISTS, as bits: short, and in no order)
+const comboFile = (dir, ids) =>
+  path.join(dir, `lists-${ids.reduce((n, id) => n + 2 ** IDS.indexOf(id), 0).toString(16)}.bin`);
 
 function write(out, buf) {
   fs.writeFileSync(out + '.tmp', buf);
   fs.renameSync(out + '.tmp', out);
 }
 
-async function build(dir) {
+// Each list by itself: one that can't be fetched keeps its old engine.
+async function build(dir, resFile, ids = IDS) {
   const t0 = Date.now();
   fs.mkdirSync(dir, { recursive: true });
-  // all lists first, then the files: a failed fetch leaves the old ones whole
-  const bufs = {};
-  let filters = 0;
-  for (const k of KINDS) {
-    const e = await FiltersEngine.fromLists(fetchLists, LISTS[k], { loadCosmeticFilters: true, loadNetworkFilters: true });
-    const f = e.getFilters();
-    filters += f.networkFilters.length + f.cosmeticFilters.length;
-    bufs[k] = e.serialize();
+  const res = fs.readFileSync(resFile, 'utf8');
+  const r = { ok: true, ms: 0, filters: 0, bytes: 0, done: [], failed: [] };
+  for (const l of LISTS.filter((x) => ids.includes(x.id))) {
+    try {
+      const text = await get(l.url);
+      if (!looksLikeList(text))
+        throw new Error('not a filter list');
+      const e = FiltersEngine.parse(prepare(l.id, text), { loadCosmeticFilters: true, loadNetworkFilters: true });
+      const f = e.getFilters();
+      const n = f.networkFilters.length + f.cosmeticFilters.length;
+      if (n < 5)
+        throw new Error(`only ${n} filters`);
+      e.updateResources(res, String(res.length));
+      const buf = e.serialize();
+      write(listFile(dir, l.id), buf);
+      r.filters += n;
+      r.bytes += buf.length;
+      r.done.push(l.id);
+    } catch (e) {
+      r.failed.push(`${l.id} (${(e && e.message) || e})`);
+    }
   }
-  for (const k of KINDS)
-    write(kindFile(dir, k), bufs[k]);
-  return { ok: true, ms: Date.now() - t0, filters, bytes: KINDS.reduce((n, k) => n + bufs[k].length, 0) };
+  r.ms = Date.now() - t0;
+  return r;
 }
 
 function merge(from, out) {
@@ -100,7 +211,24 @@ function merge(from, out) {
   const es = from.map((f) => FiltersEngine.deserialize(new Uint8Array(fs.readFileSync(f))));
   const buf = FiltersEngine.merge(es).serialize();
   write(out, buf);
+  // the other choices' (each some 7 MB) aren't needed any more
+  const dir = path.dirname(out);
+  for (const f of fs.readdirSync(dir))
+    if (/^lists-[0-9a-f]+\.bin$/.test(f) && f !== path.basename(out))
+      fs.rmSync(path.join(dir, f), { force: true });
   return { ok: true, ms: Date.now() - t0, bytes: buf.length };
+}
+
+// At build time: the resources too, and every list must be there.
+async function ship(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const res = await get(RESOURCES);
+  JSON.parse(res);
+  write(path.join(dir, 'resources.json'), res);
+  const r = await build(dir, path.join(dir, 'resources.json'));
+  if (r.failed.length)
+    throw new Error(`lists not fetched: ${r.failed.join(', ')}`);
+  return r;
 }
 
 let wt = null;
@@ -108,14 +236,14 @@ try {
   wt = require('worker_threads');
 } catch (e) { /* plain script */ }
 
-module.exports = { LIST_SET, KINDS, LISTS, DROP, ADD, kindFile, comboFile };
+module.exports = { LIST_SET, LISTS, IDS, DROP, ADD, listFile, comboFile, condition, prepare, looksLikeList };
 
 if (wt && !wt.isMainThread) {
   const d = wt.workerData || {};
-  Promise.resolve().then(() => (d.task === 'merge' ? merge(d.from, d.out) : build(d.dir)))
+  Promise.resolve().then(() => (d.task === 'merge' ? merge(d.from, d.out) : build(d.dir, d.res, d.ids)))
     .then((r) => wt.parentPort.postMessage(r),
       (e) => wt.parentPort.postMessage({ ok: false, error: String((e && e.message) || e) }));
 } else if (require.main === module) {
-  build(process.argv[2]).then((r) => console.log(JSON.stringify(r)),
+  ship(process.argv[2]).then((r) => console.log(JSON.stringify(r)),
     (e) => { console.error(e); process.exit(1); });
 }

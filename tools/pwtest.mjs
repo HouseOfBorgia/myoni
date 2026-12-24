@@ -55,6 +55,14 @@ const server = http.createServer((q, r) => {
     if (p === '/own') return h(`<iframe src="/login" width=400 height=300></iframe>`);
     if (p === '/sand') return h(`<iframe sandbox="allow-scripts allow-forms" src="/login" width=400 height=300></iframe>`);
     if (p === '/fake') return h(form('/in') + `<script>setInterval(()=>{b.click();document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true}));p.value='fake'+Math.random()},200)</script>`);
+    if (p === '/plain') return h(form('http://plain.example/in'));
+    if (p === '/plain2') return h(form('/in').replace('<button', '<button formaction="http://plain.example/in"'));
+    if (p === '/named') return h(form('/in', '<input type=hidden name=elements><input type=hidden name=getAttribute><input type=hidden name=action><input type=hidden name=isConnected>'));
+    // Reddit's way: each field in a component of its own, no form, the button in another
+    if (p === '/parts') return h(`<x-f data-n=u data-a="username webauthn" data-t=text data-y=20></x-f><x-f data-n=p data-a=current-password data-t=password data-y=80></x-f><x-f data-n=o data-a=one-time-code data-t=tel data-y=-900></x-f><button id=b style="${css}top:140px">Log in</button><script>customElements.define('x-f',class extends HTMLElement{connectedCallback(){const d=this.dataset;this.attachShadow({mode:'open'}).innerHTML='<input autocomplete="'+d.a+'" type='+d.t+' style="position:absolute;left:20px;width:300px;height:44px;top:'+d.y+'px">';window[d.n]=this.shadowRoot.firstChild}});b.onclick=()=>setTimeout(()=>{location='/home'},200)</script>`);
+    // Netflix's: the name first, unmarked; the password's field there, unseen
+    if (p === '/early') return h(`<form action=/step2><input id=u name=userLoginId autocomplete=email style="${css}top:20px"><input type=password name=password style="opacity:0;position:absolute;top:300px"><button id=b style="${css}top:140px">Continue</button></form>`);
+    if (p === '/letter') return h(`<form action=/x><input id=u name=email autocomplete=email style="${css}top:20px"><button id=b style="${css}top:140px">Subscribe</button></form>`);
     if (p === '/tamper') return h(`<script>window.got=[];const d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');Object.defineProperty(HTMLInputElement.prototype,'value',{get(){return d.get.call(this)},set(v){got.push('set '+v);d.set.call(this,v)}});Document.prototype.querySelectorAll=function(){got.push('qsa');return []};Element.prototype.checkVisibility=()=>{got.push('cv');return true}</script>` + form());
     h('');
   });
@@ -94,7 +102,7 @@ const asked = (ms) => wait(() => bar(`mode === 'prompt' ? $('prompttext').textCo
 async function sign(user, pass, extra = []) {
   for (const [id, v] of [['u', user], ['p', pass], ...extra]) {
     if (v === null) continue;
-    await page(`document.getElementById('${id}').value = ''; document.getElementById('${id}').focus(); true`);
+    await page(`(() => { const f = document.getElementById('${id}') || window['${id}']; f.value = ''; f.focus(); return true; })()`);
     await pageC.send('Input.insertText', { text: v });
   }
   const [x, y] = await page(`(() => { const r = b.getBoundingClientRect(); return [r.x + 50, r.y + 20]; })()`);
@@ -191,13 +199,49 @@ try {
   await bar(`api.invoke('pw', { op: 'add', origin: '${base}', username: 'mari', password: '${PW}' })`);
   // pages that shouldn't get anything
   await go('/hidden');
-  check('hidden, moved away and tiny fields: no key', await key(false) && await page('p.value') === '');
+  await tapKey();
+  await row('mari');
+  check('hidden, moved away and tiny password fields: never filled, only the name', !!(await wait(async () => await page('u.value') === 'mari')) &&
+    await page(`[...document.querySelectorAll('[type=password]')].map((x) => x.value).join('')`) === '');
   await go('/other');
   check('another site\'s frame: no key', !!(await key(false)));
   await go('/sand');
   check('a sandboxed frame: no key', !!(await key(false)));
   await go('/own');
   check('the site\'s own frame: the key', !!(await key()));
+  await go('/plain');
+  check('a form that sends to plain http: no key', !!(await key(false)));
+  await go('/plain2');
+  check('... nor a button that does', !!(await key(false)));
+  await go('/named');
+  await tapKey();
+  await row('mari');
+  check('fields named like a form\'s own properties: filled all the same', !!(await wait(async () => await page('p.value') === PW)));
+  await sign('nimi', 'named-secret');
+  await use('/home');
+  const qn = await asked();
+  check('... and asked to save', /\(nimi\)/.test(qn || ''), String(qn));
+  await bar(`answer(true); true`);
+  await sleep(500);
+  // fields in components of their own (Reddit), a first page that doesn't say (Netflix)
+  await go('/parts');
+  check('each field in a component of its own: the key, before any tap', !!(await key()));
+  await tapKey();
+  await row('mari');
+  check('... filled, and only the two', !!(await wait(async () => await page('u.value + "|" + p.value + "|" + o.value') === `mari|${PW}|`)), await page('u.value + "|" + p.value + "|" + o.value'));
+  await go('/parts');
+  await sign('osa', 'parts-secret');
+  await use('/home');
+  const qo = await asked();
+  check('... and asked to save, with its name', /\(osa\)/.test(qo || ''), String(qo));
+  await bar(`answer(true); true`);
+  await sleep(500);
+  await go('/early');
+  await tapKey();
+  await row('mari');
+  check('the name first, the password\'s field unseen: only the name filled', !!(await wait(async () => await page('u.value') === 'mari')) && await page(`document.querySelector('[type=password]').value`) === '');
+  await go('/letter');
+  check('a newsletter\'s email field: no key', !!(await key(false)));
   await go('/tamper');
   await tapKey();
   await row('mari');
@@ -299,7 +343,7 @@ try {
   await bar(`api.send('menu', { a: 'quit' }); true`);
   await wait(() => run.child.exitCode !== null || run.child.signalCode !== null, 6000);
   const hits = [];
-  const secrets = [PW, MASTER, 'from-firefox', 'typed-while-locked', 'eero-secret', 'private-secret', 'two-step-secret', made || PW].flatMap((s) => [Buffer.from(s), Buffer.from(s, 'utf16le')]);
+  const secrets = [PW, MASTER, 'from-firefox', 'typed-while-locked', 'eero-secret', 'private-secret', 'two-step-secret', 'parts-secret', 'named-secret', made || PW].flatMap((s) => [Buffer.from(s), Buffer.from(s, 'utf16le')]);
   const walk = (d) => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = join(d, f.name); if (f.isDirectory()) walk(p); else if (f.isFile()) { const b = readFileSync(p); if (secrets.some((s) => b.includes(s))) hits.push(p); } } };
   walk(out);
   check('no password in the profile, the caches or any file', hits.length === 0, hits.join(' '));

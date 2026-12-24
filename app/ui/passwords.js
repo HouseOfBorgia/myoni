@@ -61,6 +61,25 @@ function pwLocked(view, arg) {
   openPanel('pw');
 }
 
+// The master password goes as bytes and is wiped after use, here and in the
+// main process; its field empties once it has worked (a text could stay in
+// memory until who knows when). As good as a web page can: tools/pwmem.mjs
+// tells what is left.
+async function pwMaster(op, fields) {
+  const a = {};
+  for (const [k, f] of Object.entries(fields))
+    a[k] = new TextEncoder().encode(f.value);
+  try {
+    const r = await pwAsk(op, a);
+    for (const f of Object.values(fields))
+      f.value = '';
+    return r;
+  } finally {
+    for (const b of Object.values(a))
+      b.fill(0);
+  }
+}
+
 function pwField(body, label, o = {}) {
   body.append(el('div', 'pwlabel', label));
   const f = document.createElement('input');
@@ -119,7 +138,8 @@ const PW_VIEWS = {
     const go = pwDo(body, 'Create', '', async () => {
       if (a.value !== b.value)
         throw { code: '', message: 'The two aren\'t the same.' };
-      await pwAsk('create', { master: a.value });
+      await pwMaster('create', { master: a });
+      b.value = '';
       pwOpen('list', null, true);
     });
   },
@@ -128,7 +148,7 @@ const PW_VIEWS = {
       pwNote(body, 'Unlock to save the login.');
     const f = pwField(body, 'Master password', { enter: () => go() });
     const go = pwDo(body, 'Unlock', '', async () => {
-      const r = await pwAsk('unlock', { master: f.value });
+      const r = await pwMaster('unlock', { master: f });
       if (r.saved && !arg.then)
         return setMode('bar');
       [pw.view, pw.arg] = arg.then || ['list', null];
@@ -297,7 +317,7 @@ const PW_VIEWS = {
     }
     pwNote(body, 'The file is not encrypted: whoever gets it can read every password. Copy it to the computer, import it in Firefox, then delete it in both places.', true);
     const f = pwField(body, 'Master password', { enter: () => go() });
-    const go = pwDo(body, 'Write the file', 'To Downloads', async () => pwOpen('export', await pwAsk('export', { master: f.value }), true));
+    const go = pwDo(body, 'Write the file', 'To Downloads', async () => pwOpen('export', await pwMaster('export', { master: f }), true));
   },
   change(body) {
     const o = pwField(body, 'Master password now', { enter: () => a.focus() });
@@ -306,7 +326,8 @@ const PW_VIEWS = {
     const go = pwDo(body, 'Change', '', async () => {
       if (a.value !== b.value)
         throw { code: '', message: 'The two new ones aren\'t the same.' };
-      await pwAsk('change', { old: o.value, master: a.value });
+      await pwMaster('change', { old: o, master: a });
+      b.value = '';
       pwOpen('list', null, true);
       pwNote($('panelbody'), 'Master password changed.');
     });
@@ -388,7 +409,7 @@ function passwordSettings(body) {
       return;   // (a web app)
     box.append(section('Passwords'));
     if (!s.exists) {
-      box.append(row({ title: 'Set up passwords', sub: 'Myoni saves your logins, encrypted on the phone, and fills them when you ask', onTap: () => pwOpen('setup') }));
+      box.append(row({ title: 'Set up passwords', sub: 'Logins saved encrypted on the phone, filled when you ask', onTap: () => pwOpen('setup') }));
       return;
     }
     box.append(row({ title: 'Passwords', sub: s.locked ? 'Locked' : 'Unlocked', onTap: () => pwOpen('list', null, true) }));

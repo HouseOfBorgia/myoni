@@ -934,6 +934,9 @@ body.panelopen .backdrop, body.gridopen .backdrop { display: none; }
 body.light .tstext { padding-left: var(--pad-m); }
 .tstitle { line-height: 1.25; }
 .tssub { font-size: var(--fs-xs); color: var(--secondary); padding: calc(2 * var(--u)) 0 var(--pad-m); }
+/* where a filter list comes from: opens the project's page */
+.tsfrom { font-size: var(--fs-xs); color: var(--hl2); padding: var(--pad-s) 0 var(--pad-l); margin-top: calc(-1 * var(--pad-m)); }
+.tsfrom:active { color: var(--hl); }
 .tswitch:active .tstitle { color: var(--hl); }
 .tswitch:active .tssub { color: var(--hl2); }
 

@@ -99,6 +99,18 @@ function fixup(input) {
   return cfg.search.replace('%s', encodeURIComponent(s));
 }
 
+// The site a frame speaks for: its origin, '' for none. Not its address: a
+// sandboxed frame has the site's address and none of its rights.
+function frameOrigin(frame) {
+  try {
+    return /^https?:\/\//.test(frame.origin) ? frame.origin : '';
+  } catch (e) {   // the frame went
+    return '';
+  }
+}
+// The shown page's site (getURL() can be an address still being loaded).
+const topOrigin = (wc) => (wc && !wc.isDestroyed() ? frameOrigin(wc.mainFrame) : '');
+
 // The short form the bar shows: host without "www.".
 function displayHost(url) {
   try {
@@ -149,4 +161,4 @@ function dropLauncherLock() {
   return out;
 }
 
-module.exports = { plain, logSites, log, uptime, env, envb, cfg, fixup, displayHost, WEB, dropLauncherLock };
+module.exports = { frameOrigin, topOrigin, plain, logSites, log, uptime, env, envb, cfg, fixup, displayHost, WEB, dropLauncherLock };

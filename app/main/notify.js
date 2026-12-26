@@ -15,7 +15,7 @@
 
 const { ipcMain } = require('electron');
 const { Notifications } = require('electron-sailfish');
-const { log, displayHost } = require('./util');
+const { log, displayHost, frameOrigin, topOrigin } = require('./util');
 
 const MAX_LIVE = 50;
 
@@ -47,11 +47,10 @@ class Notify {
     const wc = e.sender;
     const tab = this.tabOf(wc);
     const frame = e.senderFrame;
-    let origin = '';
-    try {
-      origin = new URL(frame ? frame.url : wc.getURL()).origin;
-    } catch (err) { /* none */ }
-    if (!tab || !/^https?:/.test(origin) || this.perms.answer(origin, 'notifications', !!tab.priv) !== true)
+    // the page's own site only: not a sandboxed frame, nor another site's
+    // (Chromium has none from those either)
+    const origin = frameOrigin(frame);
+    if (!tab || !origin || origin !== topOrigin(wc) || this.perms.answer(origin, 'notifications', !!tab.priv) !== true)
       return { ok: 0 };
     const tag = String(o.tag || '').slice(0, 200);
     let replaces = 0;

@@ -33,7 +33,7 @@
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { log, plain, logSites, uptime, cfg, fixup, displayHost, WEB, dropLauncherLock } = require('./util');
+const { log, plain, logSites, uptime, cfg, fixup, displayHost, frameOrigin, topOrigin, WEB, dropLauncherLock } = require('./util');
 const identity = require('./identity');
 const crypto = require('crypto');
 let tldts = null;
@@ -46,7 +46,7 @@ const { Helper, Theme, setLog } = require('electron-sailfish');   // the runtime
 setLog(log);   // the runtime's lines in Myoni's log
 const { Store } = require('./store');
 const { Privacy } = require('./privacy');
-const { Perms } = require('./perms');
+const { Perms, refuseAll } = require('./perms');
 const { Downloads } = require('./downloads');
 
 const { Consent } = require('./consent');
@@ -80,6 +80,7 @@ app.setName('myoni');
 app.on('session-created', (s) => {
   s.setSpellCheckerEnabled(false);
   s.setSpellCheckerLanguages([]);
+  refuseAll(s);   // (setupSession gives the pages' their own)
 });
 // A web app from the App Grid (myoni-app.sh, main/webapps.js): its own
 // profile, its page only, one copy running.
@@ -400,6 +401,15 @@ const perms = new Perms({
   store, tabOf, active: () => (tabs ? tabs.active : null),
   ask: (q) => uiSend('prompt', q),
   cancel: (id) => uiSend('prompt-gone', id),
+  changed: (l) => {
+    geo.recheck();
+    for (const t of l)
+      if (!t.wc.isDestroyed()) {
+        log(`tab ${t.id} loads again: its camera or microphone was taken back`);
+        t.leaveOK = Date.now();   // (no "leave page?" of its own keeps it)
+        t.wc.reload();
+      }
+  },
 });
 // Downloads a page starts by itself (no tap in its tab in the last 5 s): the
 // first of each page goes through, the rest are refused, with a toast once
@@ -1131,11 +1141,8 @@ function ownSiteFrame(e) {
   const f = e.senderFrame;
   if (!f || f === e.sender.mainFrame)
     return !!f;
-  try {
-    return new URL(f.url).origin === new URL(e.sender.getURL()).origin;
-  } catch (err) {
-    return false;
-  }
+  const o = frameOrigin(f);
+  return !!o && o === topOrigin(e.sender);
 }
 
 // ---- alert(), confirm() and prompt() (preload/page.js): the toolbar's
@@ -1561,6 +1568,14 @@ function setupIpc() {
       e.returnValue = DIALOG_QUIET;
       return;
     }
+    // A sandboxed frame speaks for no site: its dialog would carry the name
+    // of the one that shows it.
+    const from = e.senderFrame;
+    if (!from || (from !== e.sender.mainFrame && !frameOrigin(from))) {
+      log('dialog from a sandboxed frame: not shown');
+      e.returnValue = DIALOG_QUIET;
+      return;
+    }
     const ds = t.dialogs || (t.dialogs = { times: [], blocked: false, count: 0 });
     const now = Date.now();
     ds.times = ds.times.filter((x) => now - x < 10000);
@@ -1575,7 +1590,7 @@ function setupIpc() {
     }
     ds.count += 1;
     let host = '';
-    try { host = displayHost(e.senderFrame && e.senderFrame.url ? e.senderFrame.url : e.sender.getURL()); } catch (err) { /* none */ }
+    try { host = displayHost(frameOrigin(from) || from.url); } catch (err) { /* none */ }
     dialogs.push({ id: `d${nextDialog++}`, tab: t, e, type: d.type, host, message: String(d.message || '').slice(0, 5000),
                    def: String(d.def || '').slice(0, 5000), stop: ds.count > 1, shown: false });
     log(`dialog (${d.type}) from ${host || 'a page'}`);
@@ -2346,6 +2361,7 @@ function createWindow() {
     lipstick.pageChanged();
     kbd.forget(t.wc, 'tab closed');
     perms.dropTab(t, 'tab closed');
+    perms.left(t);
     dropDialogs(t);
     passwords.closed(t);
     win.contentView.removeChildView(t.view);
@@ -2355,6 +2371,7 @@ function createWindow() {
     pageNav(t);
     pushState();
   });
+  tabs.on('committed', (t) => perms.left(t));
   tabs.on('navigating', (t, url) => {
     // the site's last layout (pageLook), else floating; the bar unfolds
     const dock = dockHosts.get(displayHost(url || '')) || false;

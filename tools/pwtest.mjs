@@ -363,7 +363,7 @@ try {
 
   }
   // not written anywhere
-  await bar(`api.send('menu', { a: 'quit' }); true`);
+  await bar(`setTimeout(() => api.send('menu', { a: 'quit' }), 100); true`);
   await wait(() => run.child.exitCode !== null || run.child.signalCode !== null, 6000);
   const hits = [];
   const secrets = [PW, MASTER, 'from-firefox', 'typed-while-locked', 'eero-secret', 'private-secret', 'two-step-secret', 'parts-secret', 'named-secret', made || PW].flatMap((s) => [Buffer.from(s), Buffer.from(s, 'utf16le')]);

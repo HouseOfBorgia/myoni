@@ -61,7 +61,7 @@ async function start() {
 }
 async function stop(signal) {
   if (signal) run.child.kill(signal);
-  else await bar(`api.send('menu', { a: 'quit' }); true`);
+  else await bar(`setTimeout(() => api.send('menu', { a: 'quit' }), 100); true`);
   await wait(() => run.child.exitCode !== null || run.child.signalCode !== null, 8000);
   logs += run.log();
   await sleep(500);

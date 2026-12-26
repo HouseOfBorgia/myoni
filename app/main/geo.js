@@ -12,7 +12,7 @@
 'use strict';
 
 const { ipcMain } = require('electron');
-const { log, displayHost } = require('./util');
+const { log, displayHost, frameOrigin, topOrigin } = require('./util');
 
 const LINGER_MS = 15000;
 const MAX_WAIT_MS = 60000;
@@ -24,8 +24,8 @@ class Geo {
     this.perms = opts.perms;
     this.tabOf = opts.tabOf;
     this.last = null;          // the latest position
-    this.waiters = new Set();  // { high, resolve }
-    this.watches = new Map();  // "<wc id>:<frame>:<id>" -> { wc, frame, id, high }
+    this.waiters = new Set();  // { high, resolve, origin, priv }
+    this.watches = new Map();  // "<wc id>:<frame>:<id>" -> { wc, frame, id, high, origin, priv }
     this.running = null;       // null, 'low', 'high'
     this.stopTimer = null;
     this.error = '';
@@ -43,17 +43,15 @@ class Geo {
   allowed(e) {
     const wc = e.sender;
     const tab = this.tabOf(wc);
-    const frame = e.senderFrame;
-    const url = frame ? frame.url : wc.getURL();
-    if (!tab || !/^https?:/i.test(url))
+    // (its origin, not its address: a sandboxed frame has none; frames of
+    // other sites: not by default, Chromium's permissions policy)
+    const url = frameOrigin(e.senderFrame);
+    if (!tab || !url || url !== topOrigin(wc))
       return Promise.resolve(false);
     // Chromium allows location only for secure pages (and localhost)
     try {
       const u = new URL(url);
       if (u.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname))
-        return Promise.resolve(false);
-      // frames of other sites: not by default (Chromium's permissions policy)
-      if (frame && frame !== wc.mainFrame && u.origin !== new URL(wc.getURL()).origin)
         return Promise.resolve(false);
     } catch (err) {
       return Promise.resolve(false);
@@ -63,6 +61,7 @@ class Geo {
 
   // getCurrentPosition: {pos} or {code, msg} (1 denied, 2 unavailable, 3 timeout)
   async get(e, o) {
+    const origin = frameOrigin(e.senderFrame), priv = !!(this.tabOf(e.sender) || {}).priv;
     if (!(await this.allowed(e)))
       return { code: 1, msg: 'User denied Geolocation' };
     const maxAge = Math.max(0, Number(o.maximumAge) || 0);
@@ -73,7 +72,7 @@ class Geo {
     if (timeout === 0)
       return { code: 3, msg: 'Timeout expired' };
     return new Promise((resolve) => {
-      const w = { high: !!o.enableHighAccuracy, resolve: null };
+      const w = { high: !!o.enableHighAccuracy, resolve: null, origin, priv };
       const timer = setTimeout(() => done({ code: 3, msg: 'Timeout expired' }), timeout);
       const done = (r) => {
         clearTimeout(timer);
@@ -88,6 +87,7 @@ class Geo {
   }
 
   async watch(e, id, o) {
+    const origin = frameOrigin(e.senderFrame), priv = !!(this.tabOf(e.sender) || {}).priv;
     if (!(await this.allowed(e)))
       return { code: 1, msg: 'User denied Geolocation' };
     const wc = e.sender;
@@ -95,7 +95,7 @@ class Geo {
     if (!frame)
       return { code: 2, msg: 'Position unavailable' };
     const key = `${wc.id}:${frame.processId}:${frame.routingId}:${id}`;
-    this.watches.set(key, { wc, frame, id, high: !!o.enableHighAccuracy });
+    this.watches.set(key, { wc, frame, id, high: !!o.enableHighAccuracy, origin, priv });
     if (!wc.geoHooked) {
       wc.geoHooked = true;
       wc.once('destroyed', () => this.dropWc(wc));
@@ -125,6 +125,19 @@ class Geo {
   dropWc(wc) {
     for (const [k, w] of this.watches)
       if (w.wc === wc)
+        this.watches.delete(k);
+    this.update();
+  }
+
+  // Answers were taken back (main/perms.js): who waits or watches by one of
+  // them gets no more positions.
+  recheck() {
+    const ok = (w) => this.perms.answer(w.origin, 'location', w.priv) === true;
+    for (const w of [...this.waiters])
+      if (!ok(w))
+        w.resolve({ code: 1, msg: 'User denied Geolocation' });
+    for (const [k, w] of this.watches)
+      if (!ok(w))
         this.watches.delete(k);
     this.update();
   }

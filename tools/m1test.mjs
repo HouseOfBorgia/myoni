@@ -1610,7 +1610,7 @@ try {
     .then((s) => s === 'interrupted' && s), 8000);
 
   // ---- quit (the menu's item is gone, M4.9; Myoni still quits cleanly): saved and gone
-  await bar(`api.send('menu', { a: 'quit' }); true`);
+  await bar(`setTimeout(() => api.send('menu', { a: 'quit' }), 100); true`);
   await waitFor(async () => run.child.exitCode !== null || run.child.signalCode !== null, 5000);
   check('quit', /exit now \(saved\)/.test(run.log()));
   barC.close();

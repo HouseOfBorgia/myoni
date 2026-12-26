@@ -44,7 +44,8 @@ class Choices {
     const id = ++this.seq;
     let host = '';
     try {
-      host = new URL((e.senderFrame && e.senderFrame.url) || e.sender.getURL()).hostname;
+      // (a sandboxed frame's: no site's name)
+      host = new URL(e.senderFrame ? e.senderFrame.origin : e.sender.getURL()).hostname;
     } catch (err) { /* about:blank and such */ }
     const selected = Number.isInteger(o.selected) ? o.selected : -1;
     return new Promise((resolve) => {

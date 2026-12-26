@@ -126,7 +126,7 @@ async function run() {
     await barC.ready;
   }
   async function stop() {
-    await bar(`api.send('menu', { a: 'quit' }); true`);
+    await bar(`setTimeout(() => api.send('menu', { a: 'quit' }), 100); true`);
     for (let i = 0; i < 80 && app.child.exitCode === null && app.child.signalCode === null; i++) await sleep(100);
     app.child.kill('SIGKILL');
   }

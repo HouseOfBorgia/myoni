@@ -781,11 +781,14 @@ function showPrompt() {
   t.textContent = '';
   const what = String(q.what || '');
   t.append(document.createTextNode('Allow '), el('b', '', q.host),
-           document.createTextNode(` ${what.startsWith('to ') ? what : 'to use ' + what}?`));
+           document.createTextNode(` ${what.startsWith('to ') ? what : 'to use ' + what}${q.on ? ' on ' : ''}`),
+           el('b', '', q.on || ''), document.createTextNode('?'));
   const extra = $('promptextra');
   extra.textContent = '';
   if (q.priv)
     extra.append(el('div', 'dialognote', 'When in private browsing mode permissions choices are not stored'));
+  else if (q.on)
+    extra.append(el('div', 'dialognote', 'A page inside this one is asking. The answer holds until Myoni closes'));
   else
     extra.append(textSwitch('Remember for this site', '', true, (v) => { promptRemember = v; }));
   setMode('prompt');

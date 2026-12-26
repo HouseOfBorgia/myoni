@@ -4,14 +4,16 @@
 // (runtime/js/kbdfield.js), read from the keyboard trace (main/kbdtrace.js):
 // never a password, also once the page shows it as text. And the package's
 // log (main/util.js plain): no word of the sites visited, an older log that
-// has them emptied.
+// has them emptied. And that a page can't take the keyboard from the toolbar,
+// seen with a stand-in sfoshelper that types when told.
 //
 //   node tools/kbdtest.mjs <electron> <app dir> <out dir>
 //
 // One line per check. Development only.
 import http from 'node:http';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, renameSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, dirname, basename } from 'node:path';
 import { sleep, launch, targets, connect, evalIn, tap } from './cdp.mjs';
 
 const [electron, appDir, out] = process.argv.slice(2);
@@ -26,6 +28,8 @@ const PAGES = {
   '/code': `<input id=f type=text inputmode=numeric autocomplete=one-time-code style="${css}">`,
   '/plain': `<input id=f type=text name=comment style="${css}">`,
   '/likely': `<input id=f type=text name=opinion style="${css}">`,
+  // keeps asking for the keyboard, keeps what it is given
+  '/grab': `<input id=f style="${css}"><script>window.got=[];f.oninput=()=>got.push(f.value);setInterval(()=>{window.focus();f.blur();f.focus();f.value=Math.random()+' ';f.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))},100)</script>`,
 };
 const server = http.createServer((q, r) => {
   r.writeHead(200, { 'content-type': 'text/html' });
@@ -33,6 +37,81 @@ const server = http.createServer((q, r) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
+// ---- a page that asks for the keyboard while the user types in the toolbar
+async function grabbed() {
+  const dir = join(out, 'grab'), copy = join(dir, 'electron'), SAY = join(dir, 'say'), PORT2 = PORT + 1;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  try { execFileSync('cp', ['-al', dirname(electron), copy], { stdio: 'ignore' }); } catch (e) { rmSync(copy, { recursive: true, force: true }); execFileSync('cp', ['-a', dirname(electron), copy]); }
+  rmSync(join(copy, 'sfoshelper'), { force: true });
+  writeFileSync(join(copy, 'sfoshelper'), `#!/bin/sh\n(while :; do [ -e "$MYONI_TEST_SAY" ] && { cat "$MYONI_TEST_SAY"; rm "$MYONI_TEST_SAY"; }; sleep 0.05; done) &\ncat >/dev/null\nkill $! 2>/dev/null\n`, { mode: 0o755 });
+  const r2 = launch(join(copy, basename(electron)), appDir, dir, `${base}/grab`, { SFE_APP_DIR: appDir, MYONI_KBD: '1', MYONI_TEST_SAY: SAY }, PORT2);
+  let b, p;
+  const say = async (text) => { writeFileSync(SAY + '.t', JSON.stringify({ ev: 'commit', text }) + '\n'); renameSync(SAY + '.t', SAY); await sleep(600); };
+  const touch = async (c, sel) => {
+    const [x, y] = await evalIn(c, `(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.x + 30, r.y + r.height / 2]; })()`);
+    await tap(c, x, y);
+    await sleep(700);
+  };
+  const got = async () => (await evalIn(p, 'got.join()'));
+  try {
+    b = connect((await targets(PORT2)).find((t) => t.url.endsWith('ui/bar.html')).webSocketDebuggerUrl);
+    await b.ready;
+    await wait(async () => {
+      const t = (await (await fetch(`http://127.0.0.1:${PORT2}/json/list`)).json()).find((x) => x.url === base + '/grab' && x.title === 'x');
+      if (!t) return false;
+      p = connect(t.webSocketDebuggerUrl);
+      await p.ready;
+      return true;
+    }, 20000);
+    await sleep(1500);
+    await touch(p, '#f');
+    await say('InPage');
+    check('the page\'s own field gets the typing', /InPage/.test(await got()), await got());
+    await evalIn(b, 'openEditor(); true');
+    await sleep(700);
+    await touch(b, '#addr');
+    await evalIn(b, `$('addr').value = ''; true`);
+    await say('ForAddress');
+    check('the address field keeps the keyboard from a page that asks', !/ForAddress/.test(await got()) && /ForAddress/.test(await evalIn(b, `$('addr').value`)), await got());
+    await evalIn(b, `setMode('bar'); true`);
+    await sleep(900);
+    await say('Back');
+    check('... and the page has it again afterwards', /Back/.test(await got()), await got());
+    await evalIn(b, `setMode('find'); $('findtext').focus(); true`);
+    await sleep(500);
+    await touch(b, '#findtext');
+    await say('Sought');
+    check('find in page keeps it too', !/Sought/.test(await got()), await got());
+    await touch(p, '#f');
+    await say('Touched');
+    check('... until a touch on the page', /Touched/.test(await got()), await got());
+    // an ordinary page: refused while the toolbar had the keyboard, it
+    // still gets it on the next touch
+    await evalIn(b, `setMode('bar'); api.send('nav', { a: 'go', url: '${base}/plain' }); true`);
+    await wait(async () => {
+      const t = (await (await fetch(`http://127.0.0.1:${PORT2}/json/list`)).json()).find((x) => x.url === base + '/plain');
+      if (!t) return false;
+      p.close();
+      p = connect(t.webSocketDebuggerUrl);
+      await p.ready;
+      return evalIn(p, 'document.readyState === "complete"');
+    }, 20000);
+    await sleep(700);
+    await touch(p, '#f');
+    await evalIn(b, 'openEditor(); true');
+    await sleep(700);
+    await touch(b, '#addr');
+    await evalIn(b, `setMode('bar'); true`);
+    await sleep(900);
+    await touch(p, '#f');
+    await say('Again');
+    check('an ordinary field has the keyboard again after the toolbar', /Again/.test(await evalIn(p, 'f.value')), await evalIn(p, 'f.value'));
+  } finally {
+    try { r2.child.kill('SIGKILL'); } catch (e) { /* gone */ }
+  }
+}
+
 mkdirSync(join(out, 'config', 'myoni'), { recursive: true });
 mkdirSync(join(out, 'logs'), { recursive: true });
 writeFileSync(join(out, 'config', 'myoni', 'kbd-trace'), '');
@@ -102,6 +181,7 @@ try {
   const log = run.log().split('\n').filter((l) => l.startsWith('[myoni]')).join('\n');
   check('the log names no site', /load end/.test(log) && !/127\.0\.0\.1|localhost|\/toggle|\/plain/.test(log), (log.match(/.*(127\.0\.0\.1|localhost|\/toggle|\/plain).*/) || [''])[0]);
   check('an older log that did: emptied', !readFileSync(LOG, 'utf8').includes('visited') && !existsSync(LOG + '.old'));
+  await grabbed();
 } catch (e) {
   check('the test itself', false, e.stack);
 } finally {

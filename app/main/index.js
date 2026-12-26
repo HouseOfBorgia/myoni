@@ -533,6 +533,8 @@ function renderCover(spec) {
 }
 const L = {
   full: false,       // the bar covers the window (editor, menu, tab grid)
+  barFocus: false,   // the bar has the keyboard focus (a field or a panel)
+  barFocusAt: 0,     // since when
   ctx: null,         // the link menu's link and image (page:context), until a choice
   fullscreen: false, // a page is in HTML fullscreen (video)
   placed: '',        // the bar's place last sent to it (placeBar)
@@ -1474,6 +1476,14 @@ function setupIpc() {
       return;
     }
     const frame = e.senderFrame;
+    // The toolbar has the keyboard: a page doesn't get it by asking. Its
+    // focus() keeps its frame "focused" in Chromium, and it took what was
+    // typed into the address and master password fields (audit,
+    // 2026-12-26). Finding in the page, the page is in sight: a touch on it
+    // since then may take the keyboard.
+    const barHas = () => L.barFocus && (L.full || !(t.lastInput > L.barFocusAt));
+    if (d.on && barHas())
+      return;
     const take = () => kbd.focus({
       wc,
       apply: (...a) => { try { frame.send('kbd:apply', ...a); } catch (err) { /* frame gone */ } },
@@ -1493,7 +1503,7 @@ function setupIpc() {
     if (!d.on || !frame || hasFocus(wc, frame))
       return take();
     setTimeout(() => {
-      if (wc.isDestroyed() || tabs.active !== t)
+      if (wc.isDestroyed() || tabs.active !== t || barHas())
         return;
       if (hasFocus(wc, frame))
         take();
@@ -1788,6 +1798,7 @@ function setupIpc() {
     L.barFocus = focus;
     setFold(false);
     if (focus) {
+      L.barFocusAt = Date.now();
       bar.webContents.focus();
     } else {
       // The bar's fields are gone: its keyboard goes now, not when the
@@ -1795,6 +1806,14 @@ function setupIpc() {
       if (kbd.target && kbd.target.wc === bar.webContents) {
         bar.webContents.send('ui:kbd-closed');
         kbd.forget(bar.webContents, 'bar closed');
+        // The page's frames drop what they last told the keyboard: a
+        // field that had it gets it again on a touch (it stayed silent).
+        const t = tabs.active;
+        if (t)
+          for (const wc of [t.wc, pdf.isOpen(t) && pdf.view && pdf.view.webContents])
+            if (wc)
+              for (const f of wc.mainFrame.framesInSubtree)
+                try { f.send('kbd:closed'); } catch (err) { /* frame gone */ }
       }
       if (tabs.active)
         tabs.active.wc.focus();

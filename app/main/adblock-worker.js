@@ -56,7 +56,6 @@ const LISTS = [
 const IDS = LISTS.map((l) => l.id);
 // the scripts and stand-in files the filters name, in the form this version
 // of Ghostery's engine reads: fetched at build time, shipped beside the lists
-const RESOURCES = 'https://raw.githubusercontent.com/ghostery/adblocker/master/packages/adblocker/assets/ublock-origin/resources.json';
 // Filters left out of the lists as fetched, each for what it broke (exact
 // lines; the rest of the list stays):
 const DROP = new Set([
@@ -226,8 +225,12 @@ function merge(from, out) {
 // At build time: the resources too, and every list must be there.
 async function ship(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const res = await get(RESOURCES);
-  JSON.parse(res);
+  // (they run inside pages: only the file tools/deps.json pins)
+  const pin = require('../../tools/deps.json')['adblock-resources'];
+  const res = await get(pin.url.replace('{commit}', pin.commit));
+  const sha = require('crypto').createHash('sha256').update(res).digest('hex');
+  if (sha !== pin.sha256)
+    throw new Error(`resources.json: sha256 ${sha}, tools/deps.json says ${pin.sha256}`);
   write(path.join(dir, 'resources.json'), res);
   const r = await build(dir, path.join(dir, 'resources.json'));
   if (r.failed.length)

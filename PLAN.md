@@ -1460,6 +1460,14 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    slept. Fixed. Lookalike addresses and other hosts of a site: as meant. Known limit: a page
    can draw a false Myoni panel, also over the whole screen in fullscreen; the master password
    alone opens nothing without the phone's file.
+   Build and release: v0.4.1's packages carry this workflow's attestation for the tag, their
+   JavaScript is the tag's and the generated preloads regenerate alike, and Electron is the
+   official one but 4 fuse bytes. The signing key is only in the "release" environment, behind
+   the operator's approval. Fixed: the blocker's page scripts were fetched unpinned from
+   Ghostery's master (pinned in tools/deps.json now: bump it before a release); repo.sh left
+   the imported key in a keyring. CodeQL's 29 alerts read: none a real hole. Known limits:
+   the lists at build time are the day's; the SDK's packages come unsigned over https. main
+   and the tags are not protected on GitHub (asked).
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.

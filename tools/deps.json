@@ -8,6 +8,12 @@
       "linux-x64": "fac4e412c83c71d4fe78c098aba46486db84e76e7511bce28dfe914ee2c737a3"
     }
   },
+  "adblock-resources": {
+    "_": "The scripts and stand-in files the blocker puts into pages (Ghostery's copy of uBlock Origin's): code that runs on every site, so pinned. To update before a release: the newest commit of that file, and its sha256.",
+    "url": "https://raw.githubusercontent.com/ghostery/adblocker/{commit}/packages/adblocker/assets/ublock-origin/resources.json",
+    "commit": "7f5784d0a1dc177171ee3d6d39a7e4ac7a7eecec",
+    "sha256": "5ce0ce483f0e5514308ccb0240960a9dd7bfeab417debeef96960dce2c95f690"
+  },
   "at-spi2-core": {
     "version": "2.60.8",
     "url": "https://download.gnome.org/sources/at-spi2-core/2.60/at-spi2-core-2.60.8.tar.xz",

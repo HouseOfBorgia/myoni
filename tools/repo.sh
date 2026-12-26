@@ -53,7 +53,8 @@ keyring() {
   G=$(mktemp -d "${TMPDIR:-/tmp}/myoni-gpg.XXXXXX")
   chmod 700 "$G"
   export GNUPGHOME="$G"
-  trap 'gpgconf --kill gpg-agent 2>/dev/null || true' EXIT
+  # the keyring holds the private key: gone when the script ends
+  trap 'gpgconf --kill gpg-agent 2>/dev/null || true; find "$G" -depth -delete 2>/dev/null || true' EXIT
   # (the public key first, as GnuPG 2.0 has no --import-options show-only)
   local want
   gpg --batch --quiet --import "$PUB" 2>/dev/null || die "gpg could not import $PUB"

@@ -477,6 +477,11 @@ body.editing .editor { display: flex; }
 .suggest .txt { min-width: 0; flex: 1; }
 .suggest .title, .suggest .sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest .sub { color: var(--secondary); font-size: var(--fs-xs); }
+/* a host (hostEnd in bar.js): cut at its start */
+.hostend { direction: rtl; text-align: -webkit-match-parent; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.urlline.sub, .urlline.rowsub { display: flex; }
+.urlline > .hostend { flex: 0 1 auto; min-width: 0; }
+.urlline > .path { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .suggest .kind { display: none; }
 .suggest li:active { background: color-mix(in srgb, var(--hlbg) 30%, transparent); color: var(--hl); }
 .suggest li:active .sub, .suggest li:active .ic { color: var(--hl2); }
@@ -1059,9 +1064,10 @@ body.ctxopen .bar, body.ctxopen .backdrop { display: none; }
   overflow: hidden;
 }
 .ctxtitle { font-size: var(--fs-l); }
-.ctxsub { font-size: var(--fs-m); margin-top: var(--pad-m); }
+.ctxsub { font-size: var(--fs-m); margin-top: var(--pad-m); overflow-wrap: anywhere; }
 .ctxsub.alone { font-size: var(--fs-xl); margin-top: 0; }
 .ctxtitle:empty, .ctxsub:empty { display: none; }
+.anywhere { overflow-wrap: anywhere; }
 .ctxgap { flex: 1 0 calc(var(--item-s) - 2 * var(--pad-m)); }
 .ctxmenu { flex: none; }
 .ctxmenu button {
@@ -1097,6 +1103,7 @@ body.ctxopen .bar, body.ctxopen .backdrop { display: none; }
   padding: var(--pad-m) var(--margin) 0;
   font: var(--fs-xl)/1.2 "Sail Sans Pro ExtraLight", "Sail Sans Pro Light", sans-serif;
   color: var(--hl);
+  overflow-wrap: anywhere;
 }
 .dialogtitle:empty { display: none; }
 .dialogtext {

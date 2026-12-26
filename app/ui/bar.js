@@ -266,7 +266,7 @@ function render() {
   $('count').textContent = String(a.priv ? st.privTabs : st.tabs);
   if (!toastTimer) {
     const host = a.crashed ? 'Page crashed: tap to reload' : a.host;
-    $('host').textContent = host || 'Search or enter address';
+    hostEnd($('host'), host || 'Search or enter address');
     $('site').classList.toggle('empty', !host);
     const lock = !a.host ? '' : a.secure ? svg('lock') : svg('warn');
     $('lock').innerHTML = lock;
@@ -282,6 +282,31 @@ function render() {
     foldGeom();
 }
 let tabsSeen = null;
+// A host is read from its end (the site it is): a long one is cut at its
+// start, never there (accounts.google.com.<look-alike>.test).
+function hostEnd(node, host) {
+  const b = document.createElement('bdi');
+  b.dir = 'ltr';
+  b.textContent = host;
+  node.classList.add('hostend');
+  node.replaceChildren(b);
+  return node;
+}
+// An address on one line: the host as above, then as much of the rest as fits.
+function urlLine(node, url) {
+  let u = null;
+  try { u = new URL(url); } catch (e) { /* not an address */ }
+  if (!u || !/^https?:$/.test(u.protocol)) {
+    node.textContent = url;
+    return node;
+  }
+  const rest = document.createElement('span');
+  rest.className = 'path';
+  rest.textContent = (u.pathname + u.search + u.hash).replace(/\/$/, '');
+  node.classList.add('urlline');
+  node.replaceChildren(hostEnd(document.createElement('span'), u.host.replace(/^www\./, '')), rest);
+  return node;
+}
 function spinTabs(dir) {
   const ic = $('tabsbtn').firstElementChild;
   if (ic && ic.animate)
@@ -682,7 +707,7 @@ function suggest() {
     if (it.sub && it.sub !== it.text) {
       const u = document.createElement('span');
       u.className = 'sub';
-      u.textContent = it.sub.replace(/^https?:\/\/(www\.)?/, '');
+      urlLine(u, it.sub);
       txt.append(u);
     }
     li.append(txt);
@@ -1129,7 +1154,7 @@ function tileFor(t) {
   if (hostOf(t.url)) {
     const site = document.createElement('div');
     site.className = 'csite';
-    site.textContent = hostOf(t.url);
+    hostEnd(site, hostOf(t.url));
     text.append(site);
   }
   card.append(text);

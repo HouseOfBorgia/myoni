@@ -176,7 +176,19 @@
       y += Math.round(small * 0.25);
       g.font = `${small}px ${FONT}`;
       g.fillStyle = q.kind === 'media' ? secondary : hl;
-      for (const l of wrap(g, q.sub, w - 2 * pad, q.kind === 'media' ? 2 : 1)) {
+      let lines;
+      if (q.kind !== 'media' && !/\s/.test(q.sub)) {
+        // a host: cut at its start, its end says which site
+        let s = q.sub.slice(-200), cut = s !== q.sub;
+        while (s.length > 1 && g.measureText((cut ? '…' : '') + s).width > w - 2 * pad) {
+          s = s.slice(1);
+          cut = true;
+        }
+        lines = [(cut ? '…' : '') + s];
+      } else {
+        lines = wrap(g, q.sub, w - 2 * pad, q.kind === 'media' ? 2 : 1);
+      }
+      for (const l of lines) {
         if (y + small > h - free - nowH)
           break;
         g.fillText(l, pad, y);

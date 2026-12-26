@@ -112,12 +112,12 @@ function onHold(node, fn) {
 // ListItem: title, a dim second line; a tap calls onTap; press and hold opens
 // the menu (items, or a function giving them). A row with a menu and no tap
 // action opens the menu on a tap too.
-function row({ title, sub, onTap, menu }) {
+function row({ title, sub, onTap, menu, host, url, hostSub }) {
   const r = el('div', 'row');
   const txt = el('div', 'rowtext');
-  txt.append(el('div', 'rowtitle', title || ''));
+  txt.append(host ? hostEnd(el('div', 'rowtitle'), title || '') : el('div', 'rowtitle', title || ''));
   if (sub)
-    txt.append(el('div', 'rowsub', sub));
+    txt.append(url ? urlLine(el('div', 'rowsub'), url) : hostSub ? hostEnd(el('div', 'rowsub'), sub) : el('div', 'rowsub', sub));
   r.append(txt);
   const items = typeof menu === 'function' ? menu : (menu && menu.length ? () => menu : null);
   if (onTap || items) {
@@ -256,7 +256,7 @@ function fillPanel() {
       if (!list.length)
         body.append(el('div', 'empty', 'No bookmarks yet. Menu > Bookmark adds the page you are on.'));
       for (const b of list) {
-        const r = row({ title: b.title || shortUrl(b.url), sub: shortUrl(b.url), onTap: () => openUrl(b.url),
+        const r = row({ title: b.title || shortUrl(b.url), sub: shortUrl(b.url), url: b.url, onTap: () => openUrl(b.url),
           menu: () => [{ text: 'Delete', go: () => remorseItem(r, 'Deleting', () => {
             api.send('do', { a: 'unbookmark', url: b.url });
             setTimeout(fillPanel, 100);
@@ -278,7 +278,7 @@ function fillPanel() {
           body.append(section(d === new Date().toDateString() ? 'Today'
             : new Date(h.last).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })));
         }
-        const r = row({ title: h.title || shortUrl(h.url), sub: shortUrl(h.url), onTap: () => openUrl(h.url),
+        const r = row({ title: h.title || shortUrl(h.url), sub: shortUrl(h.url), url: h.url, onTap: () => openUrl(h.url),
           menu: () => [{ text: 'Delete', go: () => remorseItem(r, 'Deleting', () => {
             api.send('do', { a: 'forget', url: h.url });
             setTimeout(fillPanel, 100);
@@ -400,7 +400,7 @@ function fillPanel() {
         body.append(el('div', 'empty small', 'Sites ask before using your camera, microphone, location or notifications. Your answers show up here.'));
       const PN = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications', autoplay: 'Videos start on their own' };
       for (const p of perms) {
-        const r = row({ title: p.host, sub: `${PN[p.perm] || p.perm}: ${p.allow ? 'allowed' : 'blocked'}`,
+        const r = row({ title: p.host, host: true, sub: `${PN[p.perm] || p.perm}: ${p.allow ? 'allowed' : 'blocked'}`,
           menu: () => [{ text: 'Forget (ask again)', go: () => remorseItem(r, 'Forgetting', () => {
             api.send('do', { a: 'permReset', origin: p.origin, perm: p.perm });
             setTimeout(fillPanel, 100);
@@ -572,12 +572,12 @@ function fillFiles(body) {
     if (q.multiple) {
       const n = q.chosen.size;
       const up = row({ title: n ? `Upload ${n} file${n > 1 ? 's' : ''}` : 'Tap files to choose them',
-        sub: q.host ? `for ${q.host}` : '', onTap: n ? () => pickDone([...q.chosen.keys()]) : null });
+        sub: q.host ? `for ${q.host}` : '', hostSub: true, onTap: n ? () => pickDone([...q.chosen.keys()]) : null });
       up.classList.add(n ? 'accent' : 'hint');
       body.append(up);
     }
     else if (q.host)
-      body.append(el('div', 'empty small', `For ${q.host}`));
+      body.append(el('div', 'empty small anywhere', `For ${q.host}`));
     const fileRow = (f) => {
       const on = q.chosen.has(f.path);
       const r2 = row({ title: f.name, sub: `${size(f.size) || '0 kB'} · ${when(f.mtime)}`,
@@ -758,10 +758,17 @@ function showDialog(q) {
     dialogField.focus();
 }
 
+// The question on screen and since when: its OK or Allow waits a moment, so
+// a tap meant for the one before (or for the page) doesn't give it.
+let asked = null, askedAt = 0;
 function showPrompt() {
   const q = prompts[0];
   if (!q || (mode !== 'bar' && mode !== 'prompt'))
     return;
+  if (q.id !== asked) {
+    asked = q.id;
+    askedAt = performance.now();
+  }
   if (q.kind === 'dialog')
     return showDialog(q);
   $('prompttext').classList.remove('pagemsg');
@@ -794,13 +801,19 @@ function answer(allow) {
   showPrompt();
 }
 
-$('promptyes').addEventListener('click', () => answer(true));
+$('promptyes').addEventListener('click', (e) => {
+  if (!e.isTrusted || performance.now() - askedAt > 500)
+    answer(true);
+});
 $('promptno').addEventListener('click', () => answer(false));
 api.on('prompt', (q) => {
   if (!q || prompts.some((x) => x.id === q.id))
     return;
   prompts.push(q);
-  showPrompt();
+  // (one queued behind: the one on screen isn't drawn anew, which switched
+  // "Remember for this site" back on)
+  if (prompts.length === 1 || mode !== 'prompt')
+    showPrompt();
 });
 api.on('prompt-gone', (id) => {
   const i = prompts.findIndex((x) => x.id === id);

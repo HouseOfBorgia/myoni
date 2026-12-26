@@ -1546,7 +1546,8 @@ function setupIpc() {
     setFold(false);
     log(`link menu: ${link ? scheme + ' link' : ''}${link && image ? ' with ' : ''}${image ? 'an image' : ''}`);
     uiSend('context', {
-      link: link.slice(0, 2000), text: L.ctx.text, scheme,
+      // without a user name before the host: it read as the site
+      link: link.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1').slice(0, 2000), text: L.ctx.text, scheme,
       // a data: picture is no address to show
       image: image.startsWith('data:') ? 'data:' : image.slice(0, 2000), alt: L.ctx.alt,
       web: /^https?$/.test(scheme) || scheme === 'file',

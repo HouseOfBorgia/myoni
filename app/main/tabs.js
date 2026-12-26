@@ -187,7 +187,17 @@ class Tab {
       }
     });
     wc.on('did-start-loading', () => { this.loading = true; changed(); });
-    wc.on('did-stop-loading', () => { this.loading = false; changed(); });
+    // A load that ended with no new page (a download, an answer with nothing
+    // in it): the old one is still shown, so is its address.
+    wc.on('did-stop-loading', () => {
+      this.loading = false;
+      const shown = wc.getURL();
+      if (shown && shown !== this.url && !wc.isLoading()) {
+        this.url = shown;
+        this.mgr.save();
+      }
+      changed();
+    });
     wc.on('did-navigate', (e, url, code) => {
       this.url = url;
       this.status = code;

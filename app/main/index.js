@@ -34,6 +34,7 @@ const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, scr
 const path = require('path');
 const fs = require('fs');
 const { log, plain, logSites, uptime, cfg, fixup, displayHost, frameOrigin, topOrigin, WEB, dropLauncherLock } = require('./util');
+require('./guard');   // (before the modules that listen)
 const identity = require('./identity');
 const crypto = require('crypto');
 let tldts = null;
@@ -1698,6 +1699,11 @@ function setupIpc() {
     if (t)
       t.typed = true;
   });
+  ipcMain.on('page:tapped', (e) => {
+    const t = tabOf(e.sender);
+    if (t && e.senderFrame && e.senderFrame !== e.sender.mainFrame)
+      t.frameInput = Date.now();
+  });
   // ---- login forms (preload shared/logins.js)
   ipcMain.on('pw:form', (e, d) => passwords.form(e, d));
   ipcMain.on('pw:typed', (e, d) => passwords.submitted(e, d));
@@ -1930,12 +1936,12 @@ function setupIpc() {
           case 'outside': tabs.emitOutside(c.t, c.link); break;
           // a page's link opens, shares and saves only as a web address
           // (javascript:, file:, data: and the like stay where they were)
-          case 'newtab': if (isWeb(c.link)) tabs.create({ url: c.link, priv: c.t.priv, opener: c.t }); break;
+          case 'newtab': if (isWeb(c.link)) tabs.create({ url: c.link, priv: c.t.priv, opener: c.t, from: c.t.url }); break;
           case 'share': if (isWeb(c.link)) kbd.send({ op: 'share', url: c.link, title: c.text }); break;
           case 'copy': if (c.link) copy(c.link); break;
           case 'copytext': if (c.text) copy(c.text); break;
           case 'savelink': if (isWeb(c.link)) { c.t.lastInput = Date.now(); c.t.wc.downloadURL(c.link); } break;
-          case 'openimg': if (c.image) tabs.create({ url: c.image, priv: c.t.priv, opener: c.t }); break;
+          case 'openimg': if (c.image) tabs.create({ url: c.image, priv: c.t.priv, opener: c.t, from: c.t.url }); break;
           case 'saveimg': if (c.image) { c.t.lastInput = Date.now(); c.t.wc.downloadURL(c.image); } break;
           case 'shareimg': if (/^https?:/i.test(c.image)) kbd.send({ op: 'share', url: c.image, title: c.alt || c.t.title || '' }); break;
           case 'copyimg': if (c.image && !c.image.startsWith('data:')) copy(c.image); break;
@@ -2371,7 +2377,14 @@ function createWindow() {
     pageNav(t);
     pushState();
   });
-  tabs.on('committed', (t) => perms.left(t));
+  tabs.on('committed', (t) => { perms.left(t); t.popupSaid = false; });
+  // (once a page: it may be one the user waits for, such as a sign-in)
+  tabs.on('popup-refused', (t) => {
+    if (t !== tabs.active || t.popupSaid)
+      return;
+    t.popupSaid = true;
+    toast(`${displayHost(t.wc.getURL()) || 'This page'} tried to open a tab without a tap`);
+  });
   tabs.on('navigating', (t, url) => {
     // the site's last layout (pageLook), else floating; the bar unfolds
     const dock = dockHosts.get(displayHost(url || '')) || false;

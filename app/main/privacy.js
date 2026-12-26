@@ -138,7 +138,7 @@ class Privacy {
       this.cleaned = true;
       // engines of older versions' lists: one of 7 MB (M2..M4.8), then one
       // per kind (up to 0.4.x)
-      for (const old of ['adblock-2.bin', 'adblock-3', 'adblock-4', 'adblock-5', 'adblock-6'])
+      for (const old of ['adblock-2.bin', 'adblock-3', 'adblock-4', 'adblock-5', 'adblock-6', 'adblock-7'])
         fs.rm(path.join(app.getPath('userData'), old), { recursive: true, force: true }, () => {});
     }
     const ids = this.listsOn();
@@ -361,7 +361,7 @@ class Privacy {
       callerContext: { frameId: e.frameId, processId: e.processId, lifecycle: msg && msg.lifecycle },
     });
     if (active !== false && styles.length > 0)
-      e.sender.insertCSS(styles, { cssOrigin: 'user' });
+      e.sender.insertCSS(styles, { cssOrigin: 'user' }).catch(() => { /* the page went */ });
   }
 
   // The scriptlets for a frame's address (the page preload, synchronously).

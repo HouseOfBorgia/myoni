@@ -15,7 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { FiltersEngine } = require('@ghostery/adblocker');
+const { CosmeticFilter, FiltersEngine } = require('@ghostery/adblocker');
 
 // Every list Myoni knows, each fetched from its own project (until 0.4.x
 // from Ghostery's copies on GitHub, which were four months old in December
@@ -110,8 +110,31 @@ function condition(text) {
   }
 }
 
+// uBlock's resources mark the scriptlets that can do most in a page (set
+// cookies, write HTML, change what the page sends) as needing trust: uBlock
+// Origin runs them for its own lists only. Ghostery's engine keeps the mark
+// and doesn't look at it, so other lists' filters that name one are left out.
+const TRUSTED = new Set(LISTS.filter((l) => l.id.startsWith('ubo-')).map((l) => l.id));
+const bare = (name) => name.replace(/^['"`]|['"`]$/g, '').replace(/\.js$/, '');
+function needsTrust(resources) {
+  const names = new Set();
+  for (const s of JSON.parse(resources).scriptlets || [])
+    if (s.requiresTrust)
+      for (const n of [s.name, ...(s.aliases || [])])
+        names.add(bare(n));
+  return names;
+}
+function usesAny(line, names) {
+  if (!line.includes('+js('))
+    return false;
+  const f = CosmeticFilter.parse(line);
+  const s = f && f.isScriptInject() && !f.isUnhide() ? f.parseScript() : null;
+  return !!s && names.has(bare(s.name));
+}
+
 // A list's lines as they apply here: "!#if" blocks decided, DROP and ADD done.
-function prepare(id, text) {
+// (trusted: the names of the scriptlets that need trust, needsTrust below)
+function prepare(id, text, trusted = new Set()) {
   const out = [];
   const ifs = [];   // { on: this branch applies, up: the blocks around it do }
   for (const raw of text.split('\n')) {
@@ -126,7 +149,7 @@ function prepare(id, text) {
         top.on = top.known && !top.on;
     } else if (l === '!#endif') {
       ifs.pop();
-    } else if (live && !DROP.has(l)) {
+    } else if (live && !DROP.has(l) && !(trusted.size && !TRUSTED.has(id) && usesAny(l, trusted))) {
       out.push(l);
     }
   }
@@ -164,7 +187,7 @@ async function get(url, fetchWith = fetch) {
   }
 }
 // names this choice of lists in the cached engines' directory
-const LIST_SET = 7;
+const LIST_SET = 8;
 
 const listFile = (dir, id) => path.join(dir, `list-${id}.bin`);
 // (the ids' places in LISTS, as bits: short, and in no order)
@@ -182,6 +205,7 @@ async function build(dir, resFile, ids = IDS, texts = null) {
   const t0 = Date.now();
   fs.mkdirSync(dir, { recursive: true });
   const res = fs.readFileSync(resFile, 'utf8');
+  const trusted = needsTrust(res);
   const r = { ok: true, ms: 0, filters: 0, bytes: 0, done: [], failed: [] };
   for (const l of LISTS.filter((x) => ids.includes(x.id))) {
     try {
@@ -190,7 +214,7 @@ async function build(dir, resFile, ids = IDS, texts = null) {
       const text = texts ? texts[l.id] : await get(l.url);
       if (!looksLikeList(text))
         throw new Error('not a filter list');
-      const e = FiltersEngine.parse(prepare(l.id, text), { loadCosmeticFilters: true, loadNetworkFilters: true });
+      const e = FiltersEngine.parse(prepare(l.id, text, trusted), { loadCosmeticFilters: true, loadNetworkFilters: true });
       const f = e.getFilters();
       const n = f.networkFilters.length + f.cosmeticFilters.length;
       if (n < 5)
@@ -243,7 +267,7 @@ try {
   wt = require('worker_threads');
 } catch (e) { /* plain script */ }
 
-module.exports = { LIST_SET, LISTS, IDS, DROP, ADD, listFile, comboFile, condition, prepare, looksLikeList, get };
+module.exports = { LIST_SET, LISTS, IDS, DROP, ADD, listFile, comboFile, condition, prepare, needsTrust, looksLikeList, get };
 
 if (wt && !wt.isMainThread) {
   const d = wt.workerData || {};

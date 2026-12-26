@@ -43,6 +43,37 @@ const rnd = (m) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Mat
   check('a list\'s scriptlet arguments are text, never script', !wrong.length, wrong.join('; '));
 }
 
+// scriptlets that need trust: from uBlock's own lists only
+{
+  const require = createRequire(join(appDir, 'main', 'x.js'));
+  const w = require('./adblock-worker.js');
+  const res = readFileSync(join(appDir, 'adblock', 'resources.json'), 'utf8');
+  const lines = ['a.com##+js(trusted-set-cookie, a, b)', 'a.com##+js(trusted-create-html.js, body, x)', 'a.com##+js(rpnt, a, b, c)', "a.com##+js('trusted-set', a, b)", 'a.com,b.com##+js( trusted-click-element , x)'];
+  const fine = ['a.com##+js(set, a, true)', 'a.com###trusted-set-cookie', '||trusted-set-cookie.com^', 'a.com#@#+js(trusted-set-cookie, a, b)'];
+  const names = w.needsTrust ? w.needsTrust(res) : new Set();
+  const left = (id) => w.prepare(id, [...lines, ...fine].join('\n'), names).split('\n').filter((l) => lines.includes(l) || fine.includes(l));
+  const other = left('easylist'), own = left('ubo-filters');
+  check('scriptlets that need trust: from uBlock\'s own lists only', names.size > 20 && other.join() === fine.join() && own.length === lines.length + fine.length,
+    `${names.size} names; EasyList keeps ${other.join(' | ')}`);
+}
+
+// a field's report to the keyboard holds whatever the page wrote
+{
+  const require = createRequire(join(appDir, '..', 'runtime', 'js', 'x.js'));
+  const { Helper } = require('./helper.js');
+  const lines = [], sent = [];
+  require('./log.js').setLog((s) => lines.push(s));
+  const h = new Helper({ kbd: true });
+  h.send = (o) => sent.push(o);
+  const odd = { toString: 1, valueOf: 1 };
+  let threw = '';
+  for (const d of [{ kind: odd, im: odd, text: 'abc', cur: odd, anc: odd }, { kind: 'text', im: 'x\n[myoni] forged '.repeat(9999), text: 'abc', cur: 1e99, anc: NaN }, { kind: 'datetime-local', im: 'Numeric', text: 'abc', cur: 2, anc: 1 }])
+    try { h.focus({ wc: {} }, { on: 1, ...d }, 'the page'); } catch (e) { threw = e.message; }
+  const last = sent[sent.length - 1] || {};
+  check('a field\'s report with odd values: no error, no forged log line', !threw && !lines.some((l) => /forged/.test(l) || l.length > 200) && last.kind === 'datetime-local' && last.im === 'numeric' && last.cur === 2 && last.anc === 1,
+    threw || `${lines.length} lines, longest ${Math.max(...lines.map((l) => l.length))}; ${JSON.stringify(last)}`);
+}
+
 // a grey PNG of w x h: a few hundred kB however large it says it is
 const crcT = Array.from({ length: 256 }, (_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -53,6 +84,30 @@ function png(w, h) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
 }
 const BOMB = png(15000, 15000);
+
+// a picture's size from its header, as a decoder would read it
+{
+  const require = createRequire(join(appDir, 'main', 'x.js'));
+  let sizeOf = null;
+  try { ({ sizeOf } = require('./imgsize.js')); } catch (e) { /* fails below */ }
+  const seg = (m, d) => Buffer.concat([Buffer.from([0xff, m, (d.length + 2) >> 8, (d.length + 2) & 255]), d]);
+  const sof = (w, h) => seg(0xc0, Buffer.from([8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0]));
+  const soi = Buffer.from([0xff, 0xd8]), sos = seg(0xda, Buffer.from([1, 1, 0, 0, 63, 0])), rest = Buffer.alloc(20);
+  const jpg = (...p) => Buffer.concat([soi, ...p, sos, rest]);
+  // the small size sits in a comment that only a walk gone wrong reads
+  const decoy = Buffer.concat([Buffer.alloc(0xffc0 - 4 - sof(1, 1).length), sof(16, 16), sos, rest]);
+  const webp = Buffer.alloc(40); webp.write('RIFF', 0); webp.write('WEBPVP8X', 8); webp.writeUIntLE(15999, 24, 3); webp.writeUIntLE(99, 27, 3);
+  const says = (b) => { const s = sizeOf && sizeOf(b); return s ? `${s.width}x${s.height}` : 'none'; };
+  const got = {
+    plain: says(jpg(seg(0xe0, Buffer.alloc(14)), sof(300, 200))), filled: says(jpg(Buffer.from([0xff, 0xff]), sof(300, 200))),
+    noLength: says(jpg(Buffer.from([0xff, 0x01]), sof(60000, 60000), seg(0xfe, decoy))), junk: says(jpg(sof(16, 16), Buffer.from('xx'), sof(60000, 60000))),
+    restart: says(jpg(Buffer.from([0xff, 0xd0]), sof(16, 16))), two: says(jpg(sof(16, 16), sof(60000, 60000))), cut: says(Buffer.concat([soi, sof(16, 16)])),
+    png: says(png(20, 30)), webp: says(webp), svg: says(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'.padEnd(60))),
+  };
+  const want = { plain: '300x200', filled: '300x200', noLength: 'none', junk: 'none', restart: 'none', two: 'none', cut: 'none', png: '20x30', webp: '16000x100', svg: 'none' };
+  check('a picture\'s size is the one a decoder finds, or none', JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+}
+
 function pdf() {
   const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R>>', '<</Length 24>>stream\n10 10 100 100 re f\nendstream'];
   let body = '%PDF-1.4\n', xref = [];

@@ -345,6 +345,10 @@ try {
       [{ url: 'file:///etc/passwd', title: '<img src=x>', text: big }], [{ key: 'searchEngine', value: 'evil' }],
       [{ a: 'trClear' }], [{ a: 'set', key: 'adblock', value: false }], ['javascript:alert(1)', 'x'], [1, { a: 1 }, [2]],
       [[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]], [new Uint8Array(16)], [{ op: 'x', id: -1, texts: [big, big] }]];
+    // (structured clone keeps such an object: no text or number can be made of it)
+    const odd = { toString: 1, valueOf: 1 };
+    junk.push([odd], [odd, odd], [Object.fromEntries(['a', 'on', 'kind', 'im', 'cur', 'anc', 'text', 'message', 'def', 'type', 'player', 'under', 'before', 'after', 'link', 'image', 'url', 'id', 'key', 'value', 'title', 'go'].map((k) => [k, odd]))],
+      [{ on: 1, kind: odd, im: odd }], [{ vp: [odd, odd] }], [{ type: 'alert', message: odd }], [{ type: 'prompt', message: 'x', def: odd }]);
     const errors = new Map();
     const note = (ch, who, e) => { const k = ch + ' (' + who + '): ' + String(e && e.message || e).slice(0, 90); errors.set(k, (errors.get(k) || 0) + 1); };
     const ev = (w, f) => ({ sender: w, senderFrame: f, frameId: f.routingId, processId: f.processId, returnValue: undefined, ports: [], reply() {}, preventDefault() {} });
@@ -463,6 +467,13 @@ try {
     check('the PDF view, without a touch: no file written or downloaded', dl() === d0, `before [${d0}] after [${dl()}]`);
     check('... and nothing else: no other address, no toolbar answers', (await state()) === s0 && c2.settings === null && c2.pw === null, `${JSON.stringify(c2)} ${await state()}`);
   }
+
+  // the cover's picture (ui/cover.js) with a title as long as a page likes
+  const t9 = Date.now();
+  await main(`(() => { ${helpers} all.find((w) => w.getURL().endsWith('ui/bar.html')).send('ui:cover', { id: -1, kind: 'page', w: 300, h: 480, title: 'W'.repeat(300000), sub: 'x', now: { title: 'W'.repeat(300000), sub: '' } }); return 1; })()`);
+  await sleep(400);   // (it draws once its fonts are there)
+  const free = await Promise.race([bar('1 + 1'), sleep(8000)]);
+  check('a cover title of 300,000 letters doesn\'t hold up the toolbar', free === 2 && Date.now() - t9 < 2000, `${Date.now() - t9} ms`);
 
   // a flood of messages that are logged
   await go('/idle');

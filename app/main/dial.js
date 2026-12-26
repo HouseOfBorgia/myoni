@@ -12,6 +12,7 @@
 const { nativeImage, session } = require('electron');
 const { log } = require('./util');
 const { fetchSafe } = require('./safefetch');
+const { sizeOf } = require('./imgsize');
 
 const MAX = 16;            // tiles in all
 const MAX_BOOKMARKS = 8;   // bookmarks among them
@@ -22,29 +23,7 @@ const ICON_BYTES = 256 * 1024;
 const originOf = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.origin : ''; } catch (e) { return ''; } };
 const siteOf = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return ''; } };
 
-// An icon's size in pixels, from its header, or null. The main process decodes
-// it (nativeImage: PNG and JPEG), and a small file can say it is huge: a page
-// made it take 800 MB with 200 kB (tools/filetest.mjs).
-const ICON_SIDE = 1024;
-function sizeOf(b) {
-  if (b.length >= 24 && b.readUInt32BE(0) === 0x89504e47 && b.toString('latin1', 12, 16) === 'IHDR')
-    return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
-  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
-    let size = null;
-    for (let i = 2; i + 4 <= b.length && b[i] === 0xff;) {
-      const m = b[i + 1];
-      if (m === 0xff) { i += 1; continue; }
-      if (m === 0xda) break;                        // the picture's data
-      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
-        if (size || i + 9 > b.length) return null;  // two sizes: not one to trust
-        size = { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
-      }
-      i += m >= 0xd0 && m <= 0xd9 ? 2 : 2 + b.readUInt16BE(i + 2);
-    }
-    return size;
-  }
-  return null;
-}
+const ICON_SIDE = 1024;    // an icon that says it is larger isn't decoded
 
 class Dial {
   constructor(store) {
@@ -156,4 +135,4 @@ class Dial {
   }
 }
 
-module.exports = { Dial, sizeOf };
+module.exports = { Dial };

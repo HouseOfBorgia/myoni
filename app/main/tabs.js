@@ -16,11 +16,24 @@ const { WebContentsView, session } = require('electron');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
-const { log, cfg, WEB } = require('./util');
+const { log, cfg, WEB, topOrigin } = require('./util');
+let tldts = null;
+try { tldts = require('tldts-experimental'); } catch (e) { /* sites by host name then */ }
 const identity = require('./identity');
 
 const PRELOAD = path.join(__dirname, '..', 'preload', 'page.js');
 const PINCH_MAX = 5;   // pinch zoom up to 5x (as preload/page.src.js)
+
+// One site to cookies: the same scheme and registered domain.
+function sameSite(a, b) {
+  try {
+    const x = new URL(a), y = new URL(b);
+    const site = (h) => (tldts && tldts.getDomain(h, { allowPrivateDomains: true })) || h;
+    return x.protocol === y.protocol && site(x.hostname) === site(y.hostname);
+  } catch (e) {
+    return false;
+  }
+}
 
 let nextId = 1;
 
@@ -122,23 +135,35 @@ class Tab {
     // The user's last tap or key in this tab, from the browser side (a page
     // can't fake it): links for other apps need one, as Chromium's
     // transient activation (5 s).
-    this.lastInput = 0;
+    // (frameInput: a tap in a frame of another site doesn't show here; its
+    // preload says it, page:tapped: believed for opening a tab only)
+    this.lastInput = this.frameInput = 0;
     wc.on('input-event', (e, i) => {
       if (/^(mouseDown|mouseUp|touchStart|touchEnd|gestureTap|keyDown|rawKeyDown|char)$/.test(i.type))
         this.lastInput = Date.now();
     });
     wc.setWindowOpenHandler((d) => {
-      // window.open and target=_blank: a new tab, at most one per second per
-      // tab (Electron has no popup blocker of its own).
+      // window.open and target=_blank: a new tab for a tap or key (Electron
+      // has no popup blocker of its own): one each, within 5 s of it, as
+      // Chromium's, and at most one per second per tab.
       const now = Date.now();
+      const last = Math.max(this.lastInput, this.frameInput);
+      const meant = now - last < 5000 && last > (this.openedFor || 0);
       if (this.mgr.emitOutside(this, d.url, true)) {
         /* another app's link (mailto:, tel:, ...) */
-      } else if (WEB.test(d.url) && now - (this.lastOpen || 0) > 1000) {
-        this.lastOpen = now;
+      } else if (!/^(https?|blob|about):/i.test(d.url)) {
+        log(`popup refused, not a web page: ${String(d.url).split(':')[0].slice(0, 20)}:`);
+      } else if (meant && now - (this.lastOpen || 0) > 1000) {
+        this.lastOpen = this.openedFor = now;
         const bg = d.disposition === 'background-tab';
-        setImmediate(() => this.mgr.create({ url: d.url, priv: this.priv, background: bg, opener: this }));
+        // the frame that asked, if it said (else the page: its links with
+        // rel=noreferrer to its own site need that site's cookies)
+        const from = (d.referrer && d.referrer.url) || topOrigin(wc);
+        setImmediate(() => this.mgr.create({ url: d.url, priv: this.priv, background: bg, opener: this, from }));
       } else {
-        log(`popup refused: ${String(d.url).slice(0, 100)}`);
+        log(`popup refused${meant ? '' : ', no tap'}: ${String(d.url).slice(0, 100)}`);
+        if (!meant)
+          this.mgr.emit('popup-refused', this);
       }
       return { action: 'deny' };
     });
@@ -173,7 +198,7 @@ class Tab {
     // own, as Chromium's activation (a download link never shows a page, so
     // its tap still counts when the download starts).
     wc.on('did-navigate', () => {
-      this.lastInput = 0;
+      this.lastInput = this.frameInput = 0;
       this.autoDownloads = 0;
       this.typed = false;
       this.playing = false;
@@ -192,13 +217,16 @@ class Tab {
     wc.on('did-stop-loading', () => {
       this.loading = false;
       const shown = wc.getURL();
-      if (shown && shown !== this.url && !wc.isLoading()) {
+      if (shown && shown !== this.url && !wc.isLoading() && !this.fromPage) {
         this.url = shown;
         this.mgr.save();
       }
       changed();
     });
     wc.on('did-navigate', (e, url, code) => {
+      if (this.fromPage && url === 'about:blank')
+        return;   // on its way (loadFrom)
+      this.fromPage = false;
       this.url = url;
       this.status = code;
       this.crashed = false;
@@ -281,7 +309,27 @@ class Tab {
     });
   }
 
+  // A new tab's address that a page of another site gave (from: its address).
+  // loadURL() is the user's own typing to Chromium: the site would get its
+  // SameSite=Strict cookies and "Sec-Fetch-Site: none", so any site could
+  // send the user to an address that acts for them. A step from a blank page
+  // is a link from another site.
+  loadFrom(url, from) {
+    if (!/^https?:/i.test(url) || sameSite(url, from))
+      return this.load(url);
+    this.load('about:blank');
+    this.fromPage = true;
+    this.url = url;
+    this.lastNav = { fn: () => this.loadFrom(url, from), at: Date.now() };
+    const go = () => {
+      if (this.fromPage && this.url === url && !this.wc.isDestroyed())
+        this.wc.executeJavaScript(`location.replace(${JSON.stringify(url)})`).catch(() => { /* left */ });
+    };
+    this.wc.once('dom-ready', go);
+  }
+
   load(url) {
+    this.fromPage = false;
     this.lastNav = { fn: () => this.load(url), at: Date.now() };
     this.url = url;
     this.crashed = false;
@@ -426,7 +474,8 @@ class TabManager extends EventEmitter {
 
   // lazy: keep the address, load it only when the tab is first shown
   // (restored background tabs).
-  create({ url, priv, background, opener, lazy, pinned } = {}) {
+  // from: the page's address when a page chose this one, not the user
+  create({ url, priv, background, opener, lazy, pinned, from } = {}) {
     const t = new Tab(this, { url, priv });
     // Back on a tab a link opened, before its first page, closes it and
     // returns to the page that opened it (as on Android).
@@ -442,6 +491,8 @@ class TabManager extends EventEmitter {
       t.hiddenAt = Date.now();
     if (lazy && url)
       t.pending = url;
+    else if (from !== undefined)
+      t.loadFrom(url, from);
     else
       t.load(url || 'about:blank');
     if (!background || !this.active)

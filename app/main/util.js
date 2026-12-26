@@ -27,6 +27,8 @@ function log(s) {
     if (++count > MOST)
       return;
   }
+  // (one line, of a line's length: some of it can be a page's words)
+  s = String(s).slice(0, 2000).replace(/[\x00-\x1f\x7f\u2028\u2029]+/g, ' ');
   process.stderr.write(`[myoni] t=${uptime()} ${sites ? s : plain(s)}\n`);
 }
 function logSites(on) {

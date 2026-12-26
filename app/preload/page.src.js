@@ -111,6 +111,15 @@ try {
   }, true);
 }
 
+// A tap or key in a frame, for the tabs it may open (main/tabs.js): the main
+// process sees only the top page's own. The page's own events don't count.
+if (!isTop)
+  for (const type of ['touchend', 'mousedown', 'keydown'])
+    addEventListener(type, (e) => {
+      if (e.isTrusted)
+        ipcRenderer.send('page:tapped');
+    }, { capture: true, passive: true });
+
 try {
   const fp = ipcRenderer.sendSync('page:fp');
   if (fp && (fp.android || fp.noise)) {

@@ -160,7 +160,7 @@ async function run() {
     await bar(`api.send('do', { a: 'set', key: 'dns', value: 'quad9' }); true`);
     await sleep(500);
     await stop();
-    rmSync(join(home, 'config', 'myoni', 'adblock-7'), { recursive: true, force: true });
+    rmSync(join(home, 'config', 'myoni', 'adblock-8'), { recursive: true, force: true });
     seen = [];
     await start();
     await sleep(95000);

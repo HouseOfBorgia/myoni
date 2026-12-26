@@ -36,6 +36,10 @@ const KEYS = {
   0x01000013: 'Up', 0x01000014: 'Right', 0x01000015: 'Down',
 };
 
+// a field's type or inputmode ("text", "datetime-local"), a place in its text
+const word = (v) => (typeof v === 'string' && /^[a-z-]{1,20}$/i.test(v) ? v.toLowerCase() : '');
+const num = (v) => (Number.isFinite(v) ? v | 0 : 0);
+
 class Helper {
   constructor(opts = {}) {
     this.kbd = opts.kbd !== false;
@@ -112,11 +116,12 @@ class Helper {
   }
 
   // A field's report. d: {on:1, kind, im, fc?, rs?, ac?, text?, cur?, anc?} | {on:0}.
+  // A page's words, whatever their type: each is checked here.
   focus(target, d, what) {
     if (!this.kbd)
       return;
     if (d.on) {
-      const f = { op: 'focus', kind: String(d.kind || ''), im: String(d.im || ''), fc: d.fc ? 1 : 0 };
+      const f = { op: 'focus', kind: word(d.kind), im: word(d.im), fc: d.fc ? 1 : 0 };
       // the word being typed is over (a tap moved the cursor): the keyboard
       // drops it and takes the text afresh
       if (d.rs)
@@ -130,8 +135,8 @@ class Helper {
       if (typeof d.text === 'string') {
         // the keyboard's surrounding text: at most TEXT_MAX of it, around
         // the cursor (sfoshelper holds it for prediction)
-        const cur = Math.min(Math.max(d.cur | 0, 0), d.text.length);
-        const anc = Math.min(Math.max(d.anc | 0, 0), d.text.length);
+        const cur = Math.min(Math.max(num(d.cur), 0), d.text.length);
+        const anc = Math.min(Math.max(num(d.anc), 0), d.text.length);
         const from = d.text.length <= TEXT_MAX ? 0 : Math.max(0, Math.min(Math.min(cur, anc) - TEXT_MAX / 2, d.text.length - TEXT_MAX));
         f.text = d.text.slice(from, from + TEXT_MAX);
         f.cur = Math.min(cur - from, f.text.length);

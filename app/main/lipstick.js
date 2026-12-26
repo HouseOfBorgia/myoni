@@ -21,11 +21,23 @@
 const { Cover } = require('electron-sailfish');
 const { log, displayHost } = require('./util');
 const { fetchSafe } = require('./safefetch');
+const { sizeOf } = require('./imgsize');
 
 const ART_MAX = 4 * 1024 * 1024;
+const ART_SIDE = 3200;   // px: podcasts' pictures go up to 3000
+const TEXT_MAX = 300;    // of a title: more than the cover shows
 // Schemes handed to other apps. Others stay refused (javascript:, file:,
 // chrome:, intent:, ... and anything unknown).
 const OUTSIDE = /^(mailto|tel|sms|smsto|mms|geo|maps|sip|callto|xmpp|matrix|magnet|webcal|market|spotify|tg|whatsapp|signal|sgnl|zoommtg|msteams):/i;
+
+// A page's artwork for the bar to draw, or null: one that reads as a PNG,
+// JPEG or WebP and isn't huge once decoded.
+function picture(b) {
+  const said = sizeOf(b);
+  if (!said || said.width > ART_SIDE || said.height > ART_SIDE)
+    return null;
+  return `data:${said.type};base64,${b.toString('base64')}`;
+}
 
 class Lipstick {
   // opts: helper (send(obj)), tabs, render(spec) -> Promise<dataURL png>,
@@ -135,7 +147,17 @@ class Lipstick {
     return this.render(await this.spec(w, h));
   }
 
+  // (the texts are the page's, or a file's name: cut here, not sent whole)
   async spec(w, h) {
+    const s = await this.said(w, h);
+    const cut = (o) => { for (const k of ['title', 'sub']) o[k] = String(o[k] || '').slice(0, TEXT_MAX); };
+    cut(s);
+    if (s.now)
+      cut(s.now);
+    return s;
+  }
+
+  async said(w, h) {
     const s = { w, h, buttons: !!(this.cover.service && this.mediaTab) };
     const m = this.mediaTab && !this.mediaTab.wc.isDestroyed() ? this.mediaTab : null;
     const t = this.tabs.active;
@@ -218,8 +240,10 @@ class Lipstick {
   }
 
   async artwork(t, src) {
-    if (src.startsWith('data:image/'))
-      return src.length < ART_MAX ? src : null;
+    if (src.startsWith('data:image/')) {
+      const m = src.length < ART_MAX && /^data:image\/[a-z+.-]+;base64,(.*)$/is.exec(src);
+      return m ? picture(Buffer.from(m[1], 'base64')) : null;
+    }
     if (this.artCache && this.artCache.src === src)
       return this.artCache.data;
     try {
@@ -227,8 +251,7 @@ class Lipstick {
       const r = await fetchSafe(t.wc.session, src, { max: ART_MAX, timeout: 3000 });
       if (!r || !/^image\//.test(r.type))
         return null;
-      const type = r.type, b = r.buf;
-      const data = `data:${type};base64,${b.toString('base64')}`;
+      const data = picture(r.buf);
       this.artCache = { src, data };
       return data;
     } catch (e) {

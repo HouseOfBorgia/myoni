@@ -686,10 +686,10 @@ try {
   // one off, by its switch: the others merged (in a worker) and loaded; on again: all
   const flipList = (name) => bar(`[...document.querySelectorAll('#panelbody .tswitch')].find((x) => x.getAttribute('aria-label') === '${name}').click(); true`);
   await flipList('EasyPrivacy');
-  const kindOff = await waitFor(async () => /ad blocker: 11 lists from adblock-7\//.test(run.log()), 8000);
+  const kindOff = await waitFor(async () => /ad blocker: 11 lists from adblock-\d+\//.test(run.log()), 8000);
   const saved = await bar(`api.invoke('get', { what: 'settings' }).then((s) => s.lists.filter((l) => !l.on).map((l) => l.id).join())`);
   await flipList('EasyPrivacy');
-  const kindOn = await waitFor(async () => /11 lists from adblock-7\/[^]*ad blocker: 12 lists from adblock-7\//.test(run.log()), 8000);
+  const kindOn = await waitFor(async () => /11 lists from adblock-\d+\/[^]*ad blocker: 12 lists from adblock-\d+\//.test(run.log()), 8000);
   check('one filter list off and on again, by itself', kindOff && kindOn && saved === 'easyprivacy', `off ${kindOff} on ${kindOn} saved ${saved}`);
   await bar(`api.send('do', { a: 'set', key: 'adblockOff', value: 'easylist' }); api.send('do', { a: 'list', id: '../x', on: false }); true`);
   await sleep(300);

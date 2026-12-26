@@ -80,6 +80,8 @@ jobs:
             node tools/spooftest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/spoof"
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/permtest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/perm"
+          xvfb-run -a -s '-screen 0 1280x1024x24' \
+            node tools/tabtest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/tabs"
       - name: The checks' pictures and Myoni's log, when one failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

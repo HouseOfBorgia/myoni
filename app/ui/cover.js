@@ -24,8 +24,10 @@
   }
 
   // Lines of text that fit the width, at most max; the last ends in "…".
+  // (300 characters are more than fit; each cut below measures the rest again)
   function wrap(g, text, width, max) {
-    const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ');
+    text = String(text || '').slice(0, 300);
+    const words = text.replace(/\s+/g, ' ').trim().split(' ');
     const lines = [];
     let cur = '';
     for (let i = 0; i < words.length; i++) {
@@ -59,7 +61,7 @@
     if (lines.length < max && cur)
       lines.push(cur);
     const used = lines.join(' ').length;
-    if (lines.length && used < String(text || '').replace(/\s+/g, ' ').trim().length) {
+    if (lines.length && used < text.replace(/\s+/g, ' ').trim().length) {
       let last = lines[lines.length - 1];
       while (last && g.measureText(last + '…').width > width)
         last = last.slice(0, -1);

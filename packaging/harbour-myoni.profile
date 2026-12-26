@@ -19,15 +19,13 @@ private-bin sh,busybox,dirname,sed,head,sha256sum,cut,mkdir,wc,mv,date,id,dconf
 noblacklist ${PATH}/busybox
 
 # Myoni's own files, where they were before the sandbox: the profile, the
-# logs, Chromium's certificate store
+# logs
 mkdir ${HOME}/.config/myoni
 whitelist ${HOME}/.config/myoni
 mkdir ${HOME}/.cache/myoni
 whitelist ${HOME}/.cache/myoni
 mkdir ${HOME}/.cache/harbour-myoni
 whitelist ${HOME}/.cache/harbour-myoni
-mkdir ${HOME}/.pki
-whitelist ${HOME}/.pki
 
 # No write access to ~/.local/share/applications (read-only from Base): an
 # entry written there could start a program outside the sandbox. Web apps

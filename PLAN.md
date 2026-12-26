@@ -1467,7 +1467,14 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    Ghostery's master (pinned in tools/deps.json now: bump it before a release); repo.sh left
    the imported key in a keyring. CodeQL's 29 alerts read: none a real hole. Known limits:
    the lists at build time are the day's; the SDK's packages come unsigned over https. main
-   and the tags are not protected on GitHub (asked).
+   and the tags are not protected on GitHub (done 2026-12-26: rulesets against force-push and
+   deletion on main and moving or deleting v* tags; private vulnerability reporting and
+   Dependabot alerts on).
+   Sandbox on the phone (tools/sandboxprobe.sh, 2026-12-26): writes reach only Myoni's own
+   folders and what UserDirs, RemovableMedia and Audio grant; the App Grid folder is
+   read-only; no way out on the session bus (no systemd, sailjaild or lipstick calls). Set by
+   Sailfish for every app: dconf writable (Base), ofono and connman reachable (Internet),
+   other apps' cover actions callable, the phone's among them (Base: owns coveraction.*).
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.

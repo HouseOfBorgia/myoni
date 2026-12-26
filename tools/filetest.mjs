@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 // filetest.mjs -- on the PC: broken and crafted files from outside. A site
 // icon that says it is huge, PDFs with random damage in Myoni's viewer, and
-// filter lists of garbage. Myoni's main process must keep its size and stay.
+// filter lists of garbage, or with arguments made to run script. Myoni's main process must keep its size and stay.
 // (CSV files: tools/vaultfuzz.mjs; download names: tools/hostile.mjs.)
 //
 //   node tools/filetest.mjs <electron> <app dir> <out dir>
@@ -21,6 +21,27 @@ let n = 0, bad = 0;
 const check = (name, ok, detail = '') => { n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? (detail ? ': ' + detail : '') : ': ' + detail}`); };
 let seed = 99;
 const rnd = (m) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * m); };
+
+// a filter list's arguments reach its scriptlet as they are written, and
+// run nothing themselves (main/scriptlet.js; the library's own wrapper)
+{
+  const require = createRequire(join(appDir, 'main', 'x.js'));
+  const { CosmeticFilter, Resources } = require('@ghostery/adblocker');
+  try { require('./scriptlet.js'); } catch (e) { /* the checks below fail */ }
+  const res = Resources.parse(JSON.stringify({ scriptlets: [{ name: 't.js', aliases: [], body: 'function t(a) { globalThis.GOT = a; }', dependencies: [] }], redirects: [] }), { checksum: '1' });
+  const wrong = [];
+  for (const arg of ['plain', '^a\\.b(c)?$', 'a`b', '`,globalThis.PWN=1,`', '`,PWN=1,`', "$'", '$`x', '$$ $&', '${PWN=1}']) {
+    const quote = arg.includes("'") ? '"' : "'";
+    const f = CosmeticFilter.parse(`example.com##+js(t, ${quote}${arg}${quote})`);
+    delete globalThis.GOT;
+    delete globalThis.PWN;
+    let why = '';
+    try { new Function(f.getScript((name) => res.getScriptlet(name)))(); } catch (e) { why = e.name; }
+    if (why || globalThis.PWN !== undefined || globalThis.GOT !== arg)
+      wrong.push(`${arg} -> ${why || JSON.stringify(globalThis.GOT)}${globalThis.PWN ? ', ran' : ''}`);
+  }
+  check('a list\'s scriptlet arguments are text, never script', !wrong.length, wrong.join('; '));
+}
 
 // a grey PNG of w x h: a few hundred kB however large it says it is
 const crcT = Array.from({ length: 256 }, (_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });

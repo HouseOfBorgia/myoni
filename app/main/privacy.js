@@ -37,6 +37,7 @@ const { isPdfResponse } = require('./pdf');
 let ghostery = null;
 try {
   ghostery = require('@ghostery/adblocker-electron');
+  require('./scriptlet.js');  // a list's arguments stay text
 } catch (e) {
   log(`ad blocker not available: ${e.message}`);
 }

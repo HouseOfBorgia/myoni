@@ -22,6 +22,7 @@ const { Cover } = require('electron-sailfish');
 const { log, displayHost } = require('./util');
 const { fetchSafe } = require('./safefetch');
 const { sizeOf } = require('./imgsize');
+const artwork = require('./artwork');
 
 const ART_MAX = 4 * 1024 * 1024;
 const ART_SIDE = 3200;   // px: podcasts' pictures go up to 3000
@@ -215,26 +216,12 @@ class Lipstick {
     return Promise.race([p, new Promise((r) => setTimeout(() => r(null), 1500))]);
   }
 
-  // navigator.mediaSession's metadata, from the page's world.
+  // What the page says it plays, from its world (main/artwork.js).
   metadata(t) {
-    const code = `(() => { const m = navigator.mediaSession && navigator.mediaSession.metadata;
-      if (!m) return null;
-      const art = Array.from(m.artwork || []).map((a) => ({ src: String(a.src || ''), sizes: String(a.sizes || '') }));
-      return { title: String(m.title || ''), artist: String(m.artist || ''), art }; })()`;
-    const p = t.wc.executeJavaScript(code, false).then((r) => {
+    const p = t.wc.executeJavaScript(artwork.PAGE, false).then((r) => {
       if (!r || typeof r !== 'object')
         return null;
-      // the largest picture up to 512 px, else the first
-      let best = null;
-      let bestSize = -1;
-      for (const a of Array.isArray(r.art) ? r.art : []) {
-        const n = parseInt(String(a.sizes).split(/[x\s]/i)[0], 10) || 0;
-        if (/^https?:|^data:image\//.test(a.src) && n <= 512 && n > bestSize) {
-          best = a.src;
-          bestSize = n;
-        }
-      }
-      return { title: String(r.title || '').slice(0, 200), artist: String(r.artist || '').slice(0, 200), art: best };
+      return { title: String(r.title || '').slice(0, 200), artist: String(r.artist || '').slice(0, 200), art: artwork.pick(r) };
     }).catch(() => null);
     return Promise.race([p, new Promise((r) => setTimeout(() => r(null), 1000))]);
   }

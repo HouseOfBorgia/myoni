@@ -1476,6 +1476,11 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
    Sailfish for every app: dconf writable (Base), ofono and connman reachable (Internet),
    other apps' cover actions callable, the phone's among them (Base: owns coveraction.*).
 2. **Electron 46**, about 5-6 January (47 on 2 March): its date doesn't wait for 0.5.0.
+   A security deadline, not only a port (looked up 2026-12-27): Electron 45 is on Chromium
+   156, which Google patches as Chrome's Extended Stable; Electron took nine of those
+   updates over in 1-9 days, mostly 2. About 5 January that branch looks to move to 160
+   (Electron 46's); from then on 45 has only what Electron picks itself (end of life 27 April).
+   Aim: Myoni on 46 within two weeks of its release. Likewise 47 (Chromium 164).
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.
 4. Tabs and everyday use: tab view as a list too (a choice beside the grid) and the sites'
@@ -1510,6 +1515,21 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   Location, UserDirs, RemovableMedia).
 
 ## Backlog (keep an eye on)
+
+- **Is Electron the right base?** (operator's question 2026-12-27.) Yes, for want of a better
+  one: no engine builds, and pages have Chromium's sandbox and no Node. What that leaves:
+  - Electron 46 in time (roadmap, point 2).
+  - The GPU runs in the main process, outside Chromium's sandbox: the weakest spot. Strict
+    mode: WebGL (and WebGPU) off, allowed per site. Try a separate GPU process again with
+    each Electron major.
+  - No Safe Browsing or anything like it. Perhaps a phishing filter list, off or on in
+    Settings, Filter lists.
+  - **Before 0.5.0: a CI check of the finished package:** the fuses as meant, no switch that
+    turns a sandbox off, and page processes really sandboxed (seccomp, own namespaces).
+    So far only looked at by hand (2026-12-24).
+  - Node stays in the main process (Electron runs on it); the ad blocker's npm packages run
+    there with all of Myoni's rights: read their changes before raising the versions.
+  The README says these in short.
 
 - **After testing 0.5.0** (operator 2026-12-27, noted only, nothing coded):
   - Back button: a long press shows the tab's history.

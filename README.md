@@ -43,6 +43,23 @@ those are not encrypted, so delete them afterwards. What it can't protect
 against: a program running as your user while the passwords are unlocked, or a
 site's own scripts once its password is in the form.
 
+### How safe is it?
+
+Web pages run in Chromium's own sandbox, without Node, and all of Myoni runs
+in Sailfish's (Sailjail). Things to know:
+
+- **Fixes come a little later than Chrome's.** They reach Myoni through
+  Electron, which has lately followed Google's by 1 to 9 days; then a Myoni
+  release follows. Install updates soon.
+- **Graphics code runs outside Chromium's sandbox** (Sailfish's display needs
+  it that way), though still inside Sailjail.
+- **No warnings about dangerous sites**: there is no Google Safe Browsing or
+  anything in its place. Check the address before you type a password.
+- Myoni is a small project, and nobody independent has reviewed its security.
+
+For banking and your most important accounts, a second browser is a good idea
+for now.
+
 ### The ad blocker's lists
 
 Settings, Filter lists shows every list with its own switch, the project it

@@ -66,6 +66,7 @@ jobs:
             node tools/m1test.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/m1"
           node tools/vaulttest.mjs
           node tools/vaultfuzz.mjs
+          node tools/arttest.mjs
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/pwtest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/pw"
           xvfb-run -a -s '-screen 0 1280x1024x24' \

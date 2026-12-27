@@ -182,7 +182,7 @@ const UI_ICONS = [
   'icon-m-incognito-selected', 'icon-m-browser-location', 'icon-m-browser-camera',
   'icon-m-browser-microphone', 'icon-m-browser-notifications', 'icon-m-browser-permissions',
   'icon-m-website', 'icon-m-cancel', 'icon-m-search', 'icon-m-rotate',
-  'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app',
+  'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app', 'icon-m-keys',
   'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
 ];
 seedDefaultZoom(app.getPath('userData'), cfg.zoom, log);

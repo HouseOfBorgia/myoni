@@ -72,7 +72,7 @@ const THEME_ICON = {
   globe: 'icon-m-website', search: 'icon-m-search', delete: 'icon-m-delete', turn: 'icon-m-rotate',
   play: 'icon-l-play', pause: 'icon-l-pause', leave: 'icon-m-dismiss',
   call: 'icon-m-answer', share: 'icon-m-share', selclear: 'icon-m-input-remove', closeapp: 'icon-close-app',
-  shield: 'icon-m-browser-permissions',
+  shield: 'icon-m-browser-permissions', key: 'icon-m-keys',
 };
 // Drawn ones that stand among the theme's (no theme icon of their own): with
 // the theme's icons they're drawn as those are (bar.css svg.th), as big (the
@@ -84,7 +84,6 @@ const LIKE_THEME = {
   reader: ['2.3 2.8 19.4 19.4', 0.61],
   translate: ['0.95 1.35 21.8 21.8', 0.68],
   grid: ['2.3 2.3 19.4 19.4', 0.61],
-  key: ['2.05 2.05 19.4 19.4', 0.61],
 };
 const DRAWN_AS = { newtab: 'plus', closetab: 'close', cancel: 'close', priv: 'mask', privOn: 'mask',
                    delete: 'close', search: 'find', turn: 'reload', leave: 'close', selclear: 'close', closeapp: 'close' };

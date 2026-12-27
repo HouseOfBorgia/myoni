@@ -66,13 +66,15 @@ export function connect(wsUrl) {
   // and any later ones, answer CLOSED at once (evalIn throws on it), so a
   // test ends with Myoni's log instead of waiting for ever.
   let closed = false;
+  let opened;
   ws.onclose = () => {
     closed = true;
+    opened();   // (never opened: its target went; the calls say so)
     for (const r of wait.values())
       r({ error: CLOSED });
     wait.clear();
   };
-  const ready = new Promise((r) => { ws.onopen = r; });
+  const ready = new Promise((r) => { ws.onopen = opened = r; });
   const c = {
     ready,
     onEvent: null,  // (method, params) for protocol events

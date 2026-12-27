@@ -17,7 +17,7 @@ const { ipcMain } = require('electron');
 const { Notifications } = require('electron-sailfish');
 const { log, displayHost, frameOrigin, topOrigin } = require('./util');
 
-const MAX_LIVE = 50;
+const MAX_LIVE = 50, MAX_SITE = 15;   // out at a time; the oldest go
 
 class Notify {
   // opts: helper (the runtime's Helper), perms, tabOf(wc), focus(tab), raise(), icon
@@ -68,10 +68,32 @@ class Notify {
     // tap only for one that is out)
     const id = this.n.show({ replaces, title, body: body ? `${body}\n${host}` : host, silent: !!o.silent });
     this.live.set(id, { wc, frame, pageId: o.pageId | 0, origin, tag, tab });
+    const site = [...this.live].filter(([, n]) => n.origin === origin);
+    if (site.length > MAX_SITE)
+      this.drop(site[0][0]);
     if (this.live.size > MAX_LIVE)
-      this.live.delete(this.live.keys().next().value);
+      this.drop(this.live.keys().next().value);
     log(`notification from ${host}`);
     return { ok: 1 };
+  }
+
+  // Taken off the Events view too: one only forgotten stayed there, a tap on
+  // it doing nothing, and a private tab's outlived its tab.
+  drop(id) {
+    const n = this.live.get(id);
+    this.live.delete(id);
+    this.n.close(id);
+    if (n)
+      this.send(n, 'notify:closed');
+  }
+
+  // Myoni closes: nothing of the private tabs' stays on the phone.
+  dropPrivate() {
+    for (const [id, n] of this.live)
+      if (n.tab && n.tab.priv) {
+        this.live.delete(id);
+        this.n.close(id);
+      }
   }
 
   // From sfoshelper (the runtime's Helper): true when it was a notification's

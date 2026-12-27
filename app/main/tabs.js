@@ -17,6 +17,7 @@ const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
 const { log, cfg, WEB, topOrigin } = require('./util');
+const { watchTaps } = require('./taps');
 let tldts = null;
 try { tldts = require('tldts-experimental'); } catch (e) { /* sites by host name then */ }
 const identity = require('./identity');
@@ -137,11 +138,9 @@ class Tab {
     // transient activation (5 s).
     // (frameInput: a tap in a frame of another site doesn't show here; its
     // preload says it, page:tapped: believed for opening a tab only)
-    this.lastInput = this.frameInput = 0;
-    wc.on('input-event', (e, i) => {
-      if (/^(mouseDown|mouseUp|touchStart|touchEnd|gestureTap|keyDown|rawKeyDown|char)$/.test(i.type))
-        this.lastInput = Date.now();
-    });
+    // lastTouch: a finger put down as well, scrolling or not.
+    this.lastInput = this.frameInput = this.lastTouch = 0;
+    watchTaps(wc, { tap: () => { this.lastInput = Date.now(); }, touch: () => { this.lastTouch = Date.now(); } });
     wc.setWindowOpenHandler((d) => {
       // window.open and target=_blank: a new tab for a tap or key (Electron
       // has no popup blocker of its own): one each, within 5 s of it, as
@@ -171,7 +170,7 @@ class Tab {
       if (!WEB.test(e.url)) {
         e.preventDefault();
         if (!this.mgr.emitOutside(this, e.url, true))
-          log(`navigation to a non-web address refused: ${String(e.url).slice(0, 60)}`);
+          log(`navigation to a non-web address refused: ${String(e.url).split(':')[0].slice(0, 20)}:`);
       }
     });
     // A page's "leave page?" (beforeunload) stopped an unload. Electron
@@ -197,9 +196,14 @@ class Tab {
     // A new page shown: the last one's tap and its downloads count are its
     // own, as Chromium's activation (a download link never shows a page, so
     // its tap still counts when the download starts).
+    // The count of downloads without a tap goes on when the page itself moved
+    // on: one that loads itself again and again got one more each time.
     wc.on('did-navigate', () => {
+      if (this.stepped || Date.now() - Math.max(this.lastInput, this.frameInput) < 5000)
+        this.autoDownloads = 0;
+      if (!this.fromPage)
+        this.stepped = false;
       this.lastInput = this.frameInput = 0;
-      this.autoDownloads = 0;
       this.typed = false;
       this.playing = false;
       this.reloadWhenShown = false;   // a new page has the settings of now
@@ -207,6 +211,8 @@ class Tab {
     });
     wc.on('did-start-navigation', (e) => {
       if (e.isMainFrame && !e.isSameDocument) {
+        // the site that sent the tab here ('': Myoni did, for the user)
+        this.sentBy = e.initiator ? String(e.initiator.origin || 'null') : '';
         this.ensureZoom();
         this.mgr.emit('navigating', this, e.url);
       }
@@ -263,8 +269,19 @@ class Tab {
         log(`load error tab=${this.id} ${code} ${desc} url=${String(url).slice(0, 120)}`);
         // an https upgrade that failed: the http address (main/privacy.js)
         const back = this.mgr.httpsFailed ? this.mgr.httpsFailed(this, url, code) : null;
-        if (back)
-          setImmediate(() => { if (!wc.isDestroyed()) this.load(back); });
+        if (back) {
+          // (the same step again: still the page's, if it was one)
+          const by = this.sentBy, stepped = this.stepped;
+          setImmediate(() => {
+            if (wc.isDestroyed())
+              return;
+            if (by)
+              this.loadFrom(back, by);
+            else
+              this.load(back);
+            this.stepped = stepped;
+          });
+        }
       }
     });
     wc.on('did-navigate', () => {
@@ -321,15 +338,21 @@ class Tab {
     this.fromPage = true;
     this.url = url;
     this.lastNav = { fn: () => this.loadFrom(url, from), at: Date.now() };
+    const wc = this.wc;
     const go = () => {
-      if (this.fromPage && this.url === url && !this.wc.isDestroyed())
-        this.wc.executeJavaScript(`location.replace(${JSON.stringify(url)})`).catch(() => { /* left */ });
+      const on = this.fromPage && this.url === url && !wc.isDestroyed();
+      if (on && wc.getURL() !== 'about:blank')
+        return;   // the page before it, still loading
+      wc.removeListener('dom-ready', go);
+      if (on)
+        wc.executeJavaScript(`location.replace(${JSON.stringify(url)})`).catch(() => { /* left */ });
     };
-    this.wc.once('dom-ready', go);
+    wc.on('dom-ready', go);
   }
 
   load(url) {
     this.fromPage = false;
+    this.stepped = true;   // the user's step, not the page's
     this.lastNav = { fn: () => this.load(url), at: Date.now() };
     this.url = url;
     this.crashed = false;
@@ -340,6 +363,7 @@ class Tab {
   // moment, so when a page's "leave page?" handler stops one, Myoni can ask
   // and take the step again (main/index.js askLeave).
   nav(fn) {
+    this.stepped = true;
     this.lastNav = { fn, at: Date.now() };
     fn();
   }
@@ -408,6 +432,7 @@ class Tab {
     this.restore = null;
     if (!r)
       return;
+    this.stepped = true;
     this.lastNav = { fn: () => this.load(r.entries[r.index].url), at: Date.now() };
     Promise.resolve(this.wc.navigationHistory.restore(r)).catch((e) => {
       log(`tab ${this.id}: history not restored (${e.message}), loading its address`);
@@ -447,15 +472,18 @@ class TabManager extends EventEmitter {
   }
 
   // fromPage: the page asked (window.open, a navigation), so only within 5 s
-  // of the user's tap or key in it; otherwise refused (and still true: handled).
+  // of the user's tap or key in it, one each; otherwise refused (and still
+  // true: handled).
   emitOutside(t, url, fromPage) {
     if (!this.outsideTest || !this.outsideTest(url))
       return false;
     const now = Date.now();
-    if (fromPage && !(t && now - (t.lastInput || 0) < 5000)) {
+    if (fromPage && !(t && now - (t.lastInput || 0) < 5000 && t.lastInput > (t.outsideFor || 0))) {
       log(`link for another app refused, no tap: ${String(url).split(':')[0]}:`);
       return true;
     }
+    if (fromPage)
+      t.outsideFor = now;   // (one for a tap)
     if (now - (this.lastOutside || 0) > 1000) {
       this.lastOutside = now;
       this.emit('outside', t, String(url));

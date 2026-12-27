@@ -27,6 +27,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebContentsView, protocol, session } = require('electron');
 const { log, displayHost, WEB } = require('./util');
+const { watchTaps } = require('./taps');
 
 const SCHEME = 'myoni-pdf';
 const PARTITION = 'myoni-pdf';   // in memory: nothing of a document kept
@@ -104,6 +105,11 @@ class Pdf {
     }
   }
 
+  // The history was cleared: where each PDF was read to is part of it.
+  clearHistory() {
+    this.pages.clear();
+  }
+
   // main/privacy.js: this tab's PDF was stopped at its headers. True if it
   // is to be shown here (false: let Chromium have it).
   caught(t, url) {
@@ -112,7 +118,7 @@ class Pdf {
     // (values: the form's fields as filled in here, kept while the tab
     // shows this load, for the view made again after a tab switch; pw: the
     // password given, in memory only, for the same)
-    t.pdf = { url, title: '', pages: 0, page: this.pages.get(url) || 1, values: new Map(), pw: null };
+    t.pdf = { url, title: '', pages: 0, page: (!t.priv && this.pages.get(url)) || 1, values: new Map(), pw: null };
     log(`pdf: ${displayHost(url)} in Myoni's viewer (tab=${t.id})`);
     // (the tab's navigation ends first: its error page, then the view)
     setTimeout(() => {
@@ -253,10 +259,7 @@ class Pdf {
     // is taken only when Myoni has just asked for it.
     this.tapped = 0;
     this.saving = false;
-    wc.on('input-event', (e, i) => {
-      if (/^(mouseDown|mouseUp|touchStart|touchEnd|gestureTap|keyDown|rawKeyDown|char)$/.test(i.type))
-        this.tapped = Date.now();
-    });
+    watchTaps(wc, { tap: () => { this.tapped = Date.now(); } });
     wc.on('did-finish-load', () => {
       wc.setZoomFactor(this.opts.zoom);
       wc.send('pdf:open', {
@@ -350,6 +353,8 @@ class Pdf {
     } else if (ch === 'page') {
       const n = Math.max(1, Math.min(t.pdf.pages || 1e6, Number(d) | 0));
       t.pdf.page = n;
+      if (t.priv)
+        return;   // (a private tab's stays with the tab)
       this.pages.set(t.pdf.url, n);
       if (this.pages.size > 200)
         this.pages.delete(this.pages.keys().next().value);

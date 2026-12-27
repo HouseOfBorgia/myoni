@@ -11,7 +11,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { WebContentsView } = require('electron');
+const { WebContentsView, session } = require('electron');
 const { log, displayHost, WEB } = require('./util');
 
 const WORLD = 1069;
@@ -32,11 +32,38 @@ function readability() {
 }
 
 class Reader {
-  // opts: zoom, look() -> {dark, colors, font}, changed() (bar state), open(url)
+  // opts: zoom, look() -> {dark, colors, font}, changed() (bar state),
+  // open(url, from), session(s, article): sets a session of its own up
   constructor(opts) {
     this.opts = opts;
     this.view = null;
     this.tab = null;
+    this.opening = 0;
+    this.wanted = null;   // the tab an article is being read from
+    this.article = '';    // its address
+  }
+
+  // In memory, and private tabs' apart from the others' (pictures in the
+  // cache of one told a site about the other).
+  partition(priv) {
+    const s = session.fromPartition(priv ? 'myoni-reader-private' : 'myoni-reader');
+    this.opts.session(s, () => this.article);
+    return s;
+  }
+
+  // The user cleared the site data, or the last private tab closed.
+  clear(priv) {
+    const s = this.partition(!!priv);
+    Promise.all([s.clearStorageData(), s.clearCache(), s.clearAuthCache()]).catch(() => {});
+  }
+
+  // The tab's page went (or the tab): so does its article, also one that is
+  // still being read.
+  left(t) {
+    if (this.wanted === t)
+      this.opening++;
+    if (this.isOpen(t))
+      this.close();
   }
 
   isOpen(t) {
@@ -70,8 +97,12 @@ class Reader {
   async open(t, win, bounds, above) {
     if (this.view)
       this.close();
-    const gen = this.opening = (this.opening || 0) + 1;
+    const gen = ++this.opening;
+    this.wanted = t;
+    const url = t.url;
     const a = await this.extract(t);
+    if (gen === this.opening)
+      this.wanted = null;
     if (!a)
       return false;
     // while the article was read: another open, the tab closed or no
@@ -80,7 +111,7 @@ class Reader {
       return true;
     const view = new WebContentsView({
       webPreferences: {
-        partition: 'myoni-reader',   // in memory: nothing of the article kept
+        session: this.partition(t.priv),
         preload: path.join(__dirname, '..', 'preload', 'reader.js'),
         sandbox: true,
         contextIsolation: true,
@@ -101,12 +132,12 @@ class Reader {
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler((d) => {
       if (WEB.test(d.url))
-        this.opts.open(d.url);
+        this.opts.open(d.url, url);
       return { action: 'deny' };
     });
     wc.on('did-finish-load', () => {
       wc.setZoomFactor(this.opts.zoom);
-      wc.send('reader:article', Object.assign({ url: t.url, host: displayHost(t.url) }, a, { look: this.opts.look() }));
+      wc.send('reader:article', Object.assign({ url, host: displayHost(url) }, a, { look: this.opts.look() }));
       // did the article arrive? (bridge, title, paragraphs)
       setTimeout(() => {
         if (wc.isDestroyed())
@@ -119,13 +150,14 @@ class Reader {
     });
     this.view = view;
     this.tab = t;
+    this.article = url;
     this.win = win;
     view.setBounds(bounds);
     win.contentView.addChildView(view);
     for (const v of above)
       win.contentView.addChildView(v);  // back on top
     wc.loadFile(path.join(__dirname, '..', 'ui', 'reader.html'));
-    log(`reader view: ${displayHost(t.url)} (${a.length} characters)`);
+    log(`reader view: ${displayHost(url)} (${a.length} characters)`);
     this.opts.changed();
     return true;
   }
@@ -145,14 +177,15 @@ class Reader {
   link(e, url) {
     if (!this.view || e.sender !== this.view.webContents)
       return;
-    const t = this.tab;
+    const t = this.tab, from = this.article;
     if (WEB.test(String(url))) {
       this.close();
-      t.load(String(url));
+      t.loadFrom(String(url), from);   // (the article's link, not the user's typing)
     }
   }
 
   close() {
+    this.opening++;
     if (!this.view)
       return;
     const v = this.view;

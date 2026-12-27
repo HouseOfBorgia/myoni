@@ -134,6 +134,12 @@ function usesAny(line, names) {
 
 // A list's lines as they apply here: "!#if" blocks decided, DROP and ADD done.
 // (trusted: the names of the scriptlets that need trust, needsTrust below)
+// A rule that styles a page's elements rather than hides them (:style()) can
+// load a picture, and so tell a server that the user is there, or what the
+// page holds (audit, 2026-12-26). Only uBlock Origin's own lists may; an
+// escape could spell url( in any way.
+const REACHES = /:style\(.*(url|image|image-set|src|cross-fade)\s*\(|:style\(.*\\/i;
+
 function prepare(id, text, trusted = new Set()) {
   const out = [];
   const ifs = [];   // { on: this branch applies, up: the blocks around it do }
@@ -149,7 +155,8 @@ function prepare(id, text, trusted = new Set()) {
         top.on = top.known && !top.on;
     } else if (l === '!#endif') {
       ifs.pop();
-    } else if (live && !DROP.has(l) && !(trusted.size && !TRUSTED.has(id) && usesAny(l, trusted))) {
+    } else if (live && !DROP.has(l) && !(trusted.size && !TRUSTED.has(id) && usesAny(l, trusted)) &&
+               !(!TRUSTED.has(id) && REACHES.test(l))) {
       out.push(l);
     }
   }

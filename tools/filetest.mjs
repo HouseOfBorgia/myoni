@@ -57,6 +57,30 @@ const rnd = (m) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Mat
     `${names.size} names; EasyList keeps ${other.join(' | ')}`);
 }
 
+// the sites Chromium keeps a zoom for: forgotten at each start
+{
+  const require = createRequire(join(appDir, 'main', 'x.js'));
+  const dir = join(out, 'prefs');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'Preferences');
+  writeFileSync(file, JSON.stringify({ other: 1, partition: { per_host_zoom_levels: { 77: { 'deskmark.test': 0 } }, default_zoom_level: { 77: Math.log(2.5) / Math.log(1.2) } } }));
+  require('./zoomprefs.js').seedDefaultZoom(dir, 2.5, () => {});
+  const p = JSON.parse(readFileSync(file, 'utf8'));
+  check('the sites Chromium keeps a zoom for are forgotten at a start, the default stays', !JSON.stringify(p).includes('deskmark') && p.other === 1 &&
+    Math.abs(p.partition.default_zoom_level['77'] - 5.0257) < 0.001, JSON.stringify(p));
+}
+
+// rules that style a page can load pictures: uBlock's own lists only
+{
+  const require = createRequire(join(appDir, 'main', 'x.js'));
+  const w = require('./adblock-worker.js');
+  const bad = ['a.com##input[value^="a"]:style(background: url(https://b.test/a))', 'a.com##p:style(background: IMAGE-SET("https://b.test/a" 1x))', 'a.com##p:style(background: \\75rl(https://b.test/a))'];
+  const fine = ['a.com##p:style(overflow: auto !important)', 'a.com##div[style*="url("]', '||b.test/url(x)'];
+  const left = (id) => w.prepare(id, [...bad, ...fine].join('\n'), new Set(['x'])).split('\n').filter((l) => bad.includes(l) || fine.includes(l));
+  check('style rules that load something: from uBlock\'s own lists only', left('easylist').join() === fine.join() && left('ubo-filters').length === bad.length + fine.length,
+    `EasyList keeps ${left('easylist').join(' | ')}`);
+}
+
 // a field's report to the keyboard holds whatever the page wrote
 {
   const require = createRequire(join(appDir, '..', 'runtime', 'js', 'x.js'));

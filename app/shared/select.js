@@ -139,7 +139,7 @@ addEventListener('mousedown', (e) => {
 let touchEnded = 0;
 let plainBusy = false;
 for (const type of ['touchend', 'touchcancel'])
-  addEventListener(type, () => { touchEnded = Date.now(); }, { capture: true, passive: true });
+  addEventListener(type, (e) => { if (e.isTrusted) touchEnded = Date.now(); }, { capture: true, passive: true });
 function plainSelection() {
   if (plainBusy || (fingers === 0 && Date.now() - touchEnded > 800))
     return;
@@ -463,7 +463,12 @@ function selCopy(f) {
 }
 // a touch on the handles is theirs (sh: the handles' host, retargeted)
 const onHandles = (e) => !!sh.host && e.target === sh.host;
+// (isTrusted, here and below: a page's own events are no finger. They
+// selected and copied its text over what the user had copied, and moved the
+// handles; audit, 2026-12-26.)
 addEventListener('touchstart', (e) => {
+  if (!e.isTrusted)
+    return;
   fingers = e.touches.length;
   holdStop();
   // (the touched element itself, inside open shadow roots: e.target is
@@ -489,13 +494,15 @@ function holdBegin(t, field) {
   SEL_MS.forEach((ms, i) => hold.timers.push(setTimeout(() => holdStage(i + 1), ms)));
 }
 addEventListener('touchmove', (e) => {
-  if (hold.id === null || !hold.timers.length)
+  if (!e.isTrusted || hold.id === null || !hold.timers.length)
     return;
   const t = [...e.touches].find((x) => x.identifier === hold.id);
   if (t && Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > SEL_SLOP)
     holdStop();   // a scroll; or, once selecting, no further stages
 }, { capture: true, passive: true });
 function holdEnd(e) {
+  if (!e.isTrusted)
+    return;
   fingers = e.touches.length;
   holdStop();
   if (hold.id === null)
@@ -702,7 +709,7 @@ for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'point
   'pointercancel', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'gotpointercapture', 'lostpointercapture',
   'mousedown', 'mousemove', 'mouseup', 'mouseover', 'mouseout', 'click', 'dblclick', 'auxclick', 'contextmenu']) {
   addEventListener(type, (e) => {
-    if (!sh.host || e.target !== sh.host)
+    if (!e.isTrusted || !sh.host || e.target !== sh.host)
       return;
     e.stopImmediatePropagation();
     if (type === 'touchstart') {

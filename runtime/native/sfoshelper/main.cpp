@@ -157,6 +157,7 @@ int main(int argc, char* argv[]) {
     }
   });
   const int rc = app.exec();
+  sfos::stop();
   if (useKbd)
     kbd::stop();
   return rc;

@@ -76,8 +76,11 @@ async function grabbed() {
     check('the address field keeps the keyboard from a page that asks', !/ForAddress/.test(await got()) && /ForAddress/.test(await evalIn(b, `$('addr').value`)), await got());
     await evalIn(b, `setMode('bar'); true`);
     await sleep(900);
+    await say('Early');
+    check('... a page gets it back by no event of its own', !/Early/.test(await got()), await got());
+    await touch(p, '#f');
     await say('Back');
-    check('... and the page has it again afterwards', /Back/.test(await got()), await got());
+    check('... but with a touch in its field', /Back/.test(await got()), await got());
     await evalIn(b, `setMode('find'); $('findtext').focus(); true`);
     await sleep(500);
     await touch(b, '#findtext');

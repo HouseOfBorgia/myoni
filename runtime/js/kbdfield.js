@@ -87,6 +87,25 @@ function sfeKbdField(send) {
   // Known by having been one, by its autocomplete, or by its name.
   var secret = new WeakSet();
   var NAMED = /passw|passphrase|passcode|(^|[^a-z])(pwd?|pin|otp|cvv|cvc)([^a-z]|$)|salasana|l[o\u00f6]senord|contrase|mot.?de.?passe|kennwort|(^|[^a-z])senha/i;
+  // One can also be shown before it has ever had the focus (filled in by the
+  // password manager, then "show"): every change of a field's type away from
+  // password is seen, in the document and in the open shadow roots touched.
+  var watched = typeof WeakSet === 'function' ? new WeakSet() : null;
+  function watch(root) {
+    if (!watched || !root || watched.has(root)) return;
+    watched.add(root);
+    try {
+      new MutationObserver(function (list) {
+        for (var i = 0; i < list.length; i++)
+          if (/^password$/i.test(list[i].oldValue || '')) secret.add(list[i].target);
+      }).observe(root, {subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true});
+    } catch (x) { /* none */ }
+  }
+  function watchPath(ev) {
+    var p = ev.composedPath ? ev.composedPath() : [];
+    for (var i = 0; i < p.length; i++)
+      if (p[i].nodeType === 11) watch(p[i]);
+  }
   function hidden(e) {
     try {
       if (secret.has(e)) return true;
@@ -201,11 +220,12 @@ function sfeKbdField(send) {
   }
   function later(reopen) { setTimeout(function () { report(reopen); }, 0); }
 
-  function onDown() { lastTap = Date.now(); }
+  // (isTrusted: a page's own events are no tap, and open no keyboard)
+  function onDown(ev) { if (!ev.isTrusted) return; watchPath(ev); lastTap = Date.now(); }
   // Focus events need page focus, which may wait for Wayland keyboard focus:
   // every tap checks too.
-  function onUp(ev) { lastTap = Date.now(); if (ev && ev.isTrusted) tapped = true; later(!shown); }
-  function onFocus() { later(false); }
+  function onUp(ev) { if (!ev.isTrusted) return; lastTap = Date.now(); tapped = true; later(!shown); }
+  function onFocus(ev) { watchPath(ev); later(false); }
   function onInput() { if (shown) later(false); }
   // The caret moved, whoever moved it (the page's scripts too): once it rests.
   var selTimer = 0;
@@ -216,6 +236,7 @@ function sfeKbdField(send) {
   // a real key (the keyboard sends keys only with no word being typed)
   function onKey(ev) { if (ev.isTrusted) { pre = 0; ghost = ''; } }
   function listen(d) {
+    watch(d);
     d.addEventListener('pointerdown', onDown, true);
     d.addEventListener('pointerup', onUp, true);
     d.addEventListener('focusin', onFocus, true);

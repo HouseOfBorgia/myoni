@@ -39,4 +39,7 @@ void start(Put put);
 // Cover taps come as {"ev":"cover","n":<button>}.
 void handle(const QString& op, const QJsonObject& o);
 
+// At the end: notifications being closed are closed (at most 0.6 s).
+void stop();
+
 }  // namespace sfos

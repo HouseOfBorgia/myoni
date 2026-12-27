@@ -43,6 +43,7 @@ const FP_SECRET = crypto.randomBytes(16);   // the noise seeds' secret, new each
 for (const p of dropLauncherLock())
   log(`App Grid launcher's lock let go: ${p}`);
 const { TabManager } = require('./tabs');
+const { seedDefaultZoom } = require('./zoomprefs');
 const { Helper, Theme, setLog } = require('electron-sailfish');   // the runtime's JS (runtime/js)
 setLog(log);   // the runtime's lines in Myoni's log
 const { Store } = require('./store');
@@ -184,48 +185,8 @@ const UI_ICONS = [
   'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app',
   'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
 ];
-seedDefaultZoom(app.getPath('userData'), cfg.zoom);
+seedDefaultZoom(app.getPath('userData'), cfg.zoom, log);
 
-// Every site's starting zoom. Chromium keeps zoom per site, so a new site
-// first came up at 100% (the desktop layout flashed) until Myoni set it
-// again. Electron has no call for the default zoom but does read it from
-// <userData>/Preferences, under a key it makes from the profile path; it
-// writes that key itself the first time a site gets a zoom, so Myoni reads it
-// from there (one start at the catch-up zoom, then the default is in place).
-// Private tabs live in memory and keep the catch-up.
-function seedDefaultZoom(dir, zoom) {
-  const fs = require('fs');
-  const file = path.join(dir, 'Preferences');
-  let prefs;
-  try {
-    prefs = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (e) {
-    return;   // first start: no profile yet
-  }
-  const part = prefs && prefs.partition;
-  if (!part || typeof part !== 'object')
-    return;
-  const keys = new Set([...Object.keys(part.per_host_zoom_levels || {}), ...Object.keys(part.default_zoom_level || {})]);
-  if (!keys.size)
-    return;
-  const level = Math.log(zoom) / Math.log(1.2);   // Chromium's zoom levels: 1.2 per step
-  const dz = part.default_zoom_level = (part.default_zoom_level && typeof part.default_zoom_level === 'object') ? part.default_zoom_level : {};
-  let same = true;
-  for (const k of keys) {
-    if (Math.abs((dz[k] || 0) - level) > 1e-6)
-      same = false;
-    dz[k] = level;
-  }
-  if (same)
-    return;
-  try {
-    fs.writeFileSync(file + '.myoni', JSON.stringify(prefs));
-    fs.renameSync(file + '.myoni', file);
-    log(`default zoom ${zoom} set for ${keys.size} profile key(s)`);
-  } catch (e) {
-    log(`default zoom: ${e.message}`);
-  }
-}
 // The bar's height in CSS px: Atlantic's toolbar, 108 Silica units (the bar
 // sets its own CSS from the same theme).
 function barCss() {
@@ -480,7 +441,7 @@ const pdf = new Pdf({
     pushState();
     layout();
   },
-  link: (t, url) => { if (!t.wc.isDestroyed()) t.load(url); },
+  link: (t, url) => { if (!t.wc.isDestroyed()) t.loadFrom(url, t.pdf ? t.pdf.url : ''); },
   shown: (t) => !!tabs && tabs.active === t,
   password: (t, wrong, cb) => askPdfPassword(t, wrong, cb),
   save: (t, name, buf) => downloads.saveBytes(name, buf, { priv: t.priv, url: t.pdf ? t.pdf.url : '', mime: 'application/pdf' }),
@@ -496,7 +457,8 @@ const reader = new Reader({
   zoom: cfg.zoom,
   look: () => ({ dark: nativeTheme.shouldUseDarkColors, hl: theme.colors.highlightColor }),
   changed: () => { pushState(); layout(); },   // the reader view docks the bar
-  open: (url) => { if (tabs) tabs.create({ url, priv: !!(reader.tab && reader.tab.priv) }); },
+  open: (url, from) => { if (tabs) tabs.create({ url, priv: !!(reader.tab && reader.tab.priv), from }); },
+  session: (s, article) => privacy.attachReader(s, article),
   shown: (t) => !!tabs && tabs.active === t,
 });
 const webApps = new WebApps({
@@ -1489,7 +1451,7 @@ function setupIpc() {
     // typed into the address and master password fields (audit,
     // 2026-12-26). Finding in the page, the page is in sight: a touch on it
     // since then may take the keyboard.
-    const barHas = () => L.barFocus && (L.full || !(t.lastInput > L.barFocusAt));
+    const barHas = () => L.barFocus && (L.full || !(t.lastTouch > L.barFocusAt));
     if (d.on && barHas())
       return;
     const take = () => kbd.focus({
@@ -1606,7 +1568,12 @@ function setupIpc() {
     const now = Date.now();
     if (now - (L.sharedAt || 0) < 1000)
       return { ok: false, err: 'NotAllowedError' };
-    L.sharedAt = now;
+    // a tap in this tab in the last 5 s, one sheet each: the preload asks
+    // for one too, but only this can't be got around from the page's process
+    const tap = Math.max(t.lastInput || 0, t.frameInput || 0);
+    if (now - tap >= 5000 || tap <= (t.sharedFor || 0))
+      return { ok: false, err: 'NotAllowedError' };
+    t.sharedFor = L.sharedAt = now;
     const url = typeof d.url === 'string' && /^https?:\/\//i.test(d.url) ? d.url.slice(0, 100000) : '';
     const title = String(d.title || '').slice(0, 1000), text = String(d.text || '').slice(0, 100000);
     if (url)
@@ -1683,10 +1650,10 @@ function setupIpc() {
     else if (d.go === 'fwd' && h.canGoForward())
       t.nav(() => h.goForward());
   });
-  // a tap on a page's video player (preload/page.js), always logged
+  // a tap on a page's video player (preload/page.js), logged for normal tabs
   ipcMain.on('page:tap-log', (e, d) => {
     const t = tabOf(e.sender);
-    if (!t || !d || typeof d !== 'object')
+    if (!t || t.priv || !d || typeof d !== 'object')
       return;
     const s = (v, n) => String(v).replace(/[^\x20-\x7e]/g, '?').slice(0, n);
     log(`tap on player tab=${t.id} ${s(d.player, 30)}: under=${s(d.under, 120)} click=${s(d.click, 40)} ` +
@@ -2089,6 +2056,7 @@ function setupIpc() {
       case 'clear':
         if (d.what === 'history') {
           store.clearHistory();
+          pdf.clearHistory();
           toast('History cleared');
         } else if (d.what === 'data') {
           const s = session.defaultSession;
@@ -2096,6 +2064,7 @@ function setupIpc() {
             // leaves, such as the sites it watched for bounce tracking)
             Promise.all([s.clearData(), s.clearStorageData(), s.clearCache(), s.clearAuthCache()])
             .then(() => toast('Cookies and site data cleared'), () => toast('Clearing failed'));
+          reader.clear();
           perms.clearSession();
           log('cookies and site data cleared');
         }
@@ -2326,7 +2295,7 @@ function createWindow() {
     setBackground(false);
   });
   tabs.on('session', (s) => setupSession(s, { priv: true }));
-  tabs.on('private-ended', () => perms.clearPrivate());
+  tabs.on('private-ended', () => { perms.clearPrivate(); reader.clear(true); });
   tabs.on('changed', () => pushState());
   tabs.on('activated', (t, old) => {
     reader.close();
@@ -2357,8 +2326,7 @@ function createWindow() {
   });
   tabs.on('closing', (t) => {
     pdf.forget(t);
-    if (reader.isOpen(t))
-      reader.close();
+    reader.left(t);
     files.tabGone(t.wc);
     choices.tabGone(t.wc);
     geo.dropWc(t.wc);
@@ -2398,8 +2366,7 @@ function createWindow() {
       setFold(false);
       sendFloat();
     }
-    if (reader.isOpen(t))
-      reader.close();
+    reader.left(t);
     pdf.forget(t);   // (a PDF again: main/pdf.js caught() shows it)
     if (t === tabs.active)
       endSel(false);
@@ -2519,6 +2486,7 @@ app.on('before-quit', (e) => {
     lipstick.stop();
   if (tabs)
     tabs.saveNow();
+  notify.dropPrivate();   // (before sfoshelper stops, below)
   const s = session.defaultSession;
   s.flushStorageData();
   // The cookie flush never answers if the network process has already been

@@ -7,7 +7,10 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusReply>
+#include <QElapsedTimer>
+#include <QCoreApplication>
 #include <QHash>
+#include <QSet>
 #include <QStringList>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -201,6 +204,9 @@ QString mprisName() {
 const QString kNote = QStringLiteral("org.freedesktop.Notifications");
 const QString kNotePath = QStringLiteral("/org/freedesktop/Notifications");
 QHash<int, uint> g_noteTheirs; // ours -> theirs
+QSet<int> g_notePending;       // sent, lipstick hasn't answered yet
+QSet<int> g_noteGone;          // of those: closed or replaced meanwhile
+bool g_noteClosed = false;     // any were (stop())
 
 bool noteLive(int ours) {
   return ours != 0 && g_noteTheirs.contains(ours);
@@ -217,11 +223,31 @@ QString remoteInt(int v) {
   return QString::fromLatin1(b.toBase64());
 }
 
+void noteClose(uint theirs) {
+  g_noteClosed = true;
+  QDBusMessage m = QDBusMessage::createMethodCall(kNote, kNotePath, kNote, "CloseNotification");
+  m << theirs;
+  QDBusConnection::sessionBus().asyncCall(m);
+}
+
+void notifyClose(int ours) {
+  if (g_notePending.contains(ours)) {   // its number isn't known yet: when it is
+    g_noteGone.insert(ours);
+    return;
+  }
+  const uint theirs = g_noteTheirs.take(ours);
+  if (theirs)
+    noteClose(theirs);
+}
+
 void notify(const QJsonObject& o) {
   const int ours = o.value("id").toInt();
   const QString title = o.value("title").toString().left(200);
   const QString body = o.value("body").toString().left(1000);
-  const uint replaces = g_noteTheirs.value(o.value("replaces").toInt(), 0);
+  const int before = o.value("replaces").toInt();
+  const uint replaces = g_noteTheirs.take(before);
+  if (!replaces)
+    notifyClose(before);   // (still on its way: closed once it is there)
   QVariantMap hints;
   hints["x-nemo-preview-summary"] = title;
   hints["x-nemo-preview-body"] = body;
@@ -238,26 +264,23 @@ void notify(const QJsonObject& o) {
   m << ident::appName() << replaces << (icon.isEmpty() ? QStringLiteral("icon-lock-information") : icon)
     << title << body << QStringList{QStringLiteral("default"), QStringLiteral("Open")}
     << hints << int(-1);
+  g_notePending.insert(ours);
   QDBusPendingCallWatcher* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m));
   QObject::connect(w, &QDBusPendingCallWatcher::finished, [ours](QDBusPendingCallWatcher* w) {
     QDBusPendingReply<uint> r = *w;
     w->deleteLater();
+    g_notePending.remove(ours);
+    const bool gone = g_noteGone.remove(ours);
     if (r.isError()) {
       fprintf(stderr, "[notify] lipstick refused: %s\n", qPrintable(r.error().message()));
       g_put(QJsonObject{{"ev", "notify-closed"}, {"id", ours}});
       return;
     }
-    g_noteTheirs.insert(ours, r.value());
+    if (gone)
+      noteClose(r.value());
+    else
+      g_noteTheirs.insert(ours, r.value());
   });
-}
-
-void notifyClose(int ours) {
-  const uint theirs = g_noteTheirs.take(ours);
-  if (!theirs)
-    return;
-  QDBusMessage m = QDBusMessage::createMethodCall(kNote, kNotePath, kNote, "CloseNotification");
-  m << theirs;
-  QDBusConnection::sessionBus().asyncCall(m);
 }
 
 QGeoPositionInfoSource* g_loc = nullptr;
@@ -412,6 +435,21 @@ void handle(const QString& op, const QJsonObject& o) {
       w->deleteLater();
     });
   }
+}
+
+// Before the process ends: the notifications closed on the way out (a private
+// tab's) are gone from the Events view, those lipstick is still answering
+// for too. Half a second at most.
+void stop() {
+  QElapsedTimer t;
+  t.start();
+  while (!g_noteGone.isEmpty() && t.elapsed() < 400)
+    QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+  if (!g_noteClosed)
+    return;
+  // an answer to this comes after everything sent before it
+  QDBusConnection::sessionBus().call(
+      QDBusMessage::createMethodCall(kNote, kNotePath, "org.freedesktop.DBus.Peer", "Ping"), QDBus::Block, 200);
 }
 
 }  // namespace sfos

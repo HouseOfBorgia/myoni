@@ -32,6 +32,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const { log } = require('./util');
 const identity = require('./identity');
+const { hostPublic } = require('./safefetch');
 const { isPdfResponse } = require('./pdf');
 
 let ghostery = null;
@@ -343,6 +344,38 @@ class Privacy {
         this.blocker.onHeadersReceived(d, done);
       else
         done({});
+    }));
+  }
+
+  // The reader view's session (main/reader.js). It shows a site's own HTML,
+  // so its pictures get what the page's would: blocking, by the article's
+  // address (the view sends no referrer; Chromium gives them no cookies). And nothing
+  // from the phone or the local network, but for an article from there:
+  // Chromium asks the user before a site reaches those, the reader's page is
+  // Myoni's to it.
+  //   article() -> the address of the article shown
+  attachReader(s, article) {
+    if (this.sessions.has(s))
+      return;
+    this.sessions.add(s);
+    const may = async (url) => {
+      const u = new URL(url);
+      let own = '';
+      try { own = new URL(article()).host; } catch (e) { /* none open */ }
+      return u.host === own || hostPublic(s, u.hostname);
+    };
+    s.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, this.timed('reader', (d, cb) => {
+      if (!/^(https?|wss?):/i.test(d.url))
+        return cb({});
+      may(d.url).catch(() => false).then((ok) => {
+        if (!ok) {
+          log('reader: a picture from a local address refused');
+          return cb({ cancel: true });
+        }
+        if (!this.on())
+          return cb({});
+        this.blocker.onBeforeRequest(Object.assign({}, d, { referrer: article() }), (r) => cb(r || {}));
+      });
     }));
   }
 

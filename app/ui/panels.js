@@ -345,7 +345,7 @@ function fillPanel() {
         { value: 'android', text: 'Chromium on Android' },
         { value: 'linux', text: 'Chromium on Linux' },
       ], 'Android gets phone layouts and stands out less; Linux is the truth');
-      sw('Fingerprint noise', 'Makes it harder for sites to recognise this phone. Now and then a site\'s checks fail', 'fpNoise');
+      sw('Fingerprint noise', 'Makes it harder for sites to recognise this phone, though a determined one can get around it. Now and then a site\'s checks fail', 'fpNoise');
 
       passwordSettings(body);   // (passwords.js)
 

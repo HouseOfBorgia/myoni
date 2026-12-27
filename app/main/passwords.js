@@ -168,7 +168,7 @@ class Passwords {
   // Every frame up to the top one https and of one site.
   sound(frame) {
     try {
-      const site = (o) => { const h = new URL(o).hostname; return this.site(h) || h; };
+      const site = (o) => this.siteOrHost(o);
       const mine = frame.origin;
       for (let f = frame; f; f = f.parent)
         if (!fillable(f.origin) || site(f.origin) !== site(mine))
@@ -238,7 +238,7 @@ class Passwords {
       return;
     }
     const u = this.users.get(t);
-    if (!username && u && Date.now() - u.at < 300000 && this.site(new URL(u.origin).hostname) === this.site(new URL(origin).hostname))
+    if (!username && u && Date.now() - u.at < 300000 && this.siteOrHost(u.origin) === this.siteOrHost(origin))
       username = u.username;
     this.typed = { tab: t, origin, username, password, at: Date.now() };
   }
@@ -336,6 +336,12 @@ class Passwords {
   give(p, what) {
     p.frame.send('pw:fill', Object.assign({ doc: p.doc, origin: p.origin }, what));
     p.tab.typed = true;   // (a page with something in it doesn't sleep)
+  }
+  // (an address or a name with no registrable domain is a site of its own:
+  // all of those were one site here, "")
+  siteOrHost(origin) {
+    const h = new URL(origin).hostname;
+    return this.site(h) || h;
   }
   siteOf(origin) {
     return this.site(new URL(origin).hostname) || '';

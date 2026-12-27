@@ -57,6 +57,7 @@ const server = http.createServer((q, r) => {
     if (p === '/fake') return h(form('/in') + `<script>setInterval(()=>{b.click();document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true}));p.value='fake'+Math.random()},200)</script>`);
     if (p === '/plain') return h(form('http://plain.example/in'));
     if (p === '/plain2') return h(form('/in').replace('<button', '<button formaction="http://plain.example/in"'));
+    if (p === '/plain3') return h(form('/in', '<input type=image alt=x formaction="http://plain.example/in">'));
     if (p === '/named') return h(form('/in', '<input type=hidden name=elements><input type=hidden name=getAttribute><input type=hidden name=action><input type=hidden name=isConnected>'));
     // Reddit's way: each field in a component of its own, no form, the button in another
     if (p === '/parts') return h(`<x-f data-n=u data-a="username webauthn" data-t=text data-y=20></x-f><x-f data-n=p data-a=current-password data-t=password data-y=80></x-f><x-f data-n=o data-a=one-time-code data-t=tel data-y=-900></x-f><button id=b style="${css}top:140px">Log in</button><script>customElements.define('x-f',class extends HTMLElement{connectedCallback(){const d=this.dataset;this.attachShadow({mode:'open'}).innerHTML='<input autocomplete="'+d.a+'" type='+d.t+' style="position:absolute;left:20px;width:300px;height:44px;top:'+d.y+'px">';window[d.n]=this.shadowRoot.firstChild}});b.onclick=()=>setTimeout(()=>{location='/home'},200)</script>`);
@@ -206,6 +207,25 @@ try {
   const q4 = await asked();
   check('a two-step login: the name from its first page', /\(kaksi\)/.test(q4 || ''), String(q4));
   await bar(`answer(false); true`);
+  // a name given on one site, a password on another, both without a domain
+  // of their own (localhost, an address)
+  await go('/step');
+  await sign('toinen', null);
+  await use('/step2');
+  await bar(`setMode('bar'); api.send('nav', { a: 'go', url: 'http://localhost:${P}/step2' }); true`);
+  await wait(async () => {
+    const t = (await list()).find((x) => x.type === 'page' && x.url === `http://localhost:${P}/step2`);
+    if (!t) return false;
+    pageC.close();
+    pageC = connect(t.webSocketDebuggerUrl);
+    await pageC.ready;
+    return page('document.readyState === "complete"');
+  });
+  await sleep(700);
+  await sign(null, 'another-secret').catch(() => {});
+  const q5 = await asked();
+  check('... but never from another site', !!q5 && !/toinen/.test(q5), String(q5));
+  await bar(`answer(false); true`);
 
   } else {
   await bar(`api.invoke('pw', { op: 'add', origin: '${base}', username: 'mari', password: '${PW}' })`);
@@ -225,6 +245,8 @@ try {
   check('a form that sends to plain http: no key', !!(await key(false)));
   await go('/plain2');
   check('... nor a button that does', !!(await key(false)));
+  await go('/plain3');
+  check('... nor a picture that is one', !!(await key(false)));
   await go('/named');
   await tapKey();
   await row('mari');

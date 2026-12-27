@@ -6,7 +6,8 @@
 // run with item.resume(), after a restart with
 // session.createInterruptedDownload() from what the store kept (address
 // chain, ETag, Last-Modified) and the size of the partial file.
-// Downloads from private tabs are saved but not listed after Myoni closes.
+// Downloads from private tabs are saved, but listed only here and until Myoni
+// closes: not in Transfers, whose list stays.
 'use strict';
 
 const { app, session } = require('electron');
@@ -75,7 +76,7 @@ class Downloads {
     if (rec && rec.xfer > 0) {
       L.xfer = rec.xfer;
       this.helper.send({ op: 'xfer-start', xfer: L.xfer });
-    } else {
+    } else if (!priv) {   // (Transfers keeps its list: nothing of a private tab's)
       this.helper.send({ op: 'xfer-new', dl: id, name: path.basename(item.getSavePath()), path: item.getSavePath(),
                          mime: item.getMimeType() || 'application/octet-stream', size: item.getTotalBytes() });
     }
@@ -158,8 +159,14 @@ class Downloads {
     } catch (e) { /* reported when saving */ }
     const name = path.basename(filename || 'download').replace(/^\.+/, '_') || 'download';
     const ext = path.extname(name);
+    // (a download under way or stopped halfway holds its name, whether its
+    // file is there yet or not)
+    const held = new Set([...this.live.values()].map((L) => L.item.getSavePath()));
+    for (const d of [...this.memory.values(), ...this.store.downloads()])
+      if (d.state === 'progressing' || d.state === 'interrupted')
+        held.add(d.path);
     let p = path.join(dir, name);
-    for (let i = 1; (fs.existsSync(p) || fs.existsSync(p + '.crdownload')) && i < 1000; i++)
+    for (let i = 1; (held.has(p) || fs.existsSync(p) || fs.existsSync(p + '.crdownload')) && i < 1000; i++)
       p = path.join(dir, `${path.basename(name, ext)} (${i})${ext}`);
     return p;
   }

@@ -1009,7 +1009,7 @@ addEventListener('touchstart', (e) => {
   const v = videoIn(pl);
   const t = e.touches[0];
   tapProbe = { pl, v, x: t.clientX, y: t.clientY, at: e.timeStamp, before: v ? v.paused : null, click: '',
-    under: path.slice(0, 3).map((x) => (x.localName || '') + (x.getAttribute && x.getAttribute('aria-label') ? `[${x.getAttribute('aria-label').slice(0, 30)}]` : '')).join('<') };
+    under: path.slice(0, 3).map((x) => x.localName || '').join('<') };   // (no labels: they can name the video)
 }, { capture: true, passive: true });
 addEventListener('click', (e) => {
   if (tapProbe && !tapProbe.click) {
@@ -1182,8 +1182,8 @@ document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && turn.v)
     turnTo(null, 0);
 }, true);
-addEventListener('touchstart', () => {
-  if (document.fullscreenElement && Date.now() - turn.touched > 500) {
+addEventListener('touchstart', (e) => {
+  if (e.isTrusted && document.fullscreenElement && Date.now() - turn.touched > 500) {
     turn.touched = Date.now();
     ipcRenderer.send('page:fs-touch');
   }
@@ -1409,6 +1409,8 @@ if (isTop) {
   }
   addEventListener('popstate', navStarted);
   addEventListener('touchstart', (e) => {
+    if (!e.isTrusted)
+      return;
     if (g) {                     // a second finger, or a new gesture
       kill('two fingers');
       finish();

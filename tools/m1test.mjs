@@ -1575,7 +1575,8 @@ try {
 
     // (rectangles only: Chromium's own text drawing changes once a canvas
     // has been read back, GPU to CPU, so text reads differently each time)
-    const canvasHash = () => evalIn(pageC, `(() => { const c = document.getElementById('cv'), x = c.getContext('2d');
+    // (the same address again: the page before it answers until the new one is there)
+    const canvasHash = async () => await waitFor(() => evalIn(pageC, `document.readyState === 'complete' && !!document.getElementById('cv')`), 5000) && evalIn(pageC, `(() => { const c = document.getElementById('cv'), x = c.getContext('2d');
       x.clearRect(0, 0, 120, 40); x.fillStyle = '#f60'; x.fillRect(10, 5, 60, 25); x.fillStyle = 'rgba(0, 102, 153, 0.7)'; x.fillRect(40, 15, 70, 20);
       const s = c.toDataURL(); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
       const d = x.getImageData(0, 0, 120, 40).data; let g = 0; for (let i = 0; i < d.length; i++) g = (g * 31 + d[i]) | 0; return h + '/' + g; })()`);

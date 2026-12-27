@@ -72,7 +72,11 @@ const logins = (() => {
   function leaks(form) {
     if (!form)
       return false;
-    for (const [e, name] of [[form, 'action'], ...[...elementsOf.call(form)].map((x) => [x, 'formaction'])]) {
+    // (every button of its own: form.elements leaves picture buttons out,
+    // <input type=image formaction=...>)
+    const root = Node.prototype.getRootNode.call(form);
+    const buttons = [...root.querySelectorAll('[formaction]')].filter((x) => x.form === form);
+    for (const [e, name] of [[form, 'action'], ...buttons.map((x) => [x, 'formaction'])]) {
       const a = Element.prototype.getAttribute.call(e, name);
       let u = null;
       try { u = a && new URL(a, document.baseURI); } catch (err) { /* sends nowhere */ }

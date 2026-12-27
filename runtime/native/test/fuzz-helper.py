@@ -42,6 +42,38 @@ h.stdin.close()
 h.wait(timeout=20)
 print('ok   helper: the screen locking and the display going off are passed on')
 
+# notifications closed or replaced before lipstick has answered for them, and
+# one closed as Myoni ends: all gone from the Events view (they stayed)
+subprocess.check_call(['g++', '-std=c++17', '-fPIC', '/r/native/test/fake-notes.cpp', '-o', '/tmp/w/fake-notes', *qt])
+notes = subprocess.Popen(['/tmp/w/fake-notes'], stdout=subprocess.PIPE, text=True)
+notes.stdout.readline()
+h = subprocess.Popen(['/tmp/w/helper'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     env=dict(os.environ, SFE_KBD='0', QT_QPA_PLATFORM='offscreen', ASAN_OPTIONS='detect_leaks=0'))
+time.sleep(1.5)
+def tell(*ops):
+    for o in ops:
+        h.stdin.write(json.dumps(o).encode() + b'\n')
+    h.stdin.flush()
+note = lambda i, **k: dict({'op': 'notify', 'id': i, 'title': 't', 'body': 'b'}, **k)
+tell(note(1), {'op': 'notify-close', 'id': 1})        # 100: closed at once
+time.sleep(1)
+tell(note(2), note(3, replaces=2))                    # 101, and 102 in its place
+time.sleep(1)
+tell(note(4, replaces=3))                             # 102 again, answered for by now
+time.sleep(1)
+tell(note(5), {'op': 'notify-close', 'id': 5})        # 103: closed at the end
+h.stdin.close()
+h.wait(timeout=20)
+time.sleep(0.5)
+notes.kill()
+got = notes.stdout.read().split('\n')
+shown = [x.split()[1] for x in got if x.startswith('shown')]
+closed = [x.split()[1] for x in got if x.startswith('closed')]
+if shown != ['100', '101', '102', '102', '103'] or closed != ['100', '101', '103']:
+    print(f'FAIL helper: notifications shown {shown}, closed {closed}')
+    sys.exit(1)
+print('ok   helper: a notification closed before lipstick answered is closed')
+
 random.seed(7)
 JUNK = [None, 0, -1, 1, 2**31, 2**63, 1e308, -1e308, True, '', 'x' * 100000, '\u0000\ud800', [], {}, [[1] * 1000], {'a': {'b': {}}}]
 OPS = ['focus', 'blur', 'xfer-new', 'xfer-progress', 'xfer-start', 'xfer-done', 'xfer-', 'mpris', 'mpris-play', 'loc-start', 'loc-stop', 'loc-', 'notify', 'notify-close', 'notifyx', 'share', 'cover', 'bogus']

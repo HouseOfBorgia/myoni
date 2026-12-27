@@ -41,7 +41,7 @@ class Notifications {
     while (this.live.has(id));
     this.live.add(id);
     if (this.live.size > MAX_LIVE)
-      this.live.delete(this.live.values().next().value);
+      this.close(this.live.values().next().value);
     this.helper.send({
       op: 'notify', id, replaces,
       title: String(o.title || '').slice(0, 200),

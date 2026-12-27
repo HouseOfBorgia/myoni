@@ -263,8 +263,20 @@ if (!store.settings.thirdPartyCookies)
   const add = [];
   if (process.env.MYONI_SCROLL !== 'chromium' && !/WaitForLateScrollEvents|ResampleScrollEventsForFling/.test(`${en},${dis}`))
     add.push('WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue', 'ResampleScrollEventsForFling');
+  // The network process in a sandbox of its own (off by default on Linux): it
+  // reads all that sites send. MYONI_NET_SANDBOX=0 for comparing by hand.
+  if (process.env.MYONI_NET_SANDBOX !== '0')
+    add.push('NetworkServiceSandbox', 'NetworkServiceSyscallFilter');
   if (add.length)
     app.commandLine.appendSwitch('enable-features', [en, ...add].filter(Boolean).join(','));
+  // Not for pages (2026-12-27): what Myoni always refuses or hasn't got the
+  // devices or models for, and advertising's. WebGPU because the GPU code
+  // runs in this process. (tools/surfacetest.mjs)
+  app.commandLine.appendSwitch('disable-features', [dis, 'WebGPUService', 'BrowsingTopics', 'InterestGroupStorage',
+    'PrivateAggregationApi', 'ConversionMeasurement', 'FencedFrames'].filter(Boolean).join(','));
+  app.commandLine.appendSwitch('disable-blink-features', [app.commandLine.getSwitchValue('disable-blink-features'),
+    'WebUSB', 'WebHID', 'Serial', 'WebXR', 'EyeDropperAPI', 'AdInterestGroupAPI', 'Fledge', 'TopicsAPI', 'AttributionReporting', 'FencedFrames',
+    'AIPromptAPI', 'AISummarizationAPI', 'TranslationAPI', 'LanguageDetectionAPI'].filter(Boolean).join(','));
 }
 app.enableSandbox();  // every renderer, whatever its webPreferences say
 // requests no tab's DevTools agent sees (service workers, downloads): the

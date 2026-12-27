@@ -1524,9 +1524,15 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
     each Electron major.
   - No Safe Browsing or anything like it. Perhaps a phishing filter list, off or on in
     Settings, Filter lists.
-  - **Before 0.5.0: a CI check of the finished package:** the fuses as meant, no switch that
-    turns a sandbox off, and page processes really sandboxed (seccomp, own namespaces).
-    So far only looked at by hand (2026-12-24).
+  - **Gone over 2026-12-27** (coded, PC only): the fuses are right (Electron 45 has no others
+    of use here). The network process had no sandbox (Chromium's default on Linux): now on
+    (NetworkServiceSandbox; MYONI_NET_SANDBOX=0 to compare), **to try on the phone**. Off for
+    pages: WebUSB, WebHID, serial, WebXR, WebGPU, the advertising APIs, Chrome's built-in AI's.
+    In CI: tools/surfacetest.mjs (the running browser's processes and pages) and
+    tools/pkgcheck.py (the RPMs' fuses, switches, permissions, file modes).
+    Kept, a choice: UserDirs and RemovableMedia (uploads from any folder or memory card; the
+    whole main process can read them), Camera, Microphone, Location. Strict mode drops them;
+    it could also turn off JavaScript's compiler (V8 --jitless: slower, no WebAssembly).
   - Node stays in the main process (Electron runs on it); the ad blocker's npm packages run
     there with all of Myoni's rights: read their changes before raising the versions.
   The README says these in short.

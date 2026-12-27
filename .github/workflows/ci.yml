@@ -87,6 +87,8 @@ jobs:
             node tools/faketap.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/faketap"
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/tracetest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/trace"
+          xvfb-run -a -s '-screen 0 1280x1024x24' \
+            node tools/surfacetest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/surface"
       - name: The checks' pictures and Myoni's log, when one failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -139,6 +141,11 @@ jobs:
           # the SDK's user writes into folders this runner's user makes
           umask 000
           MYONI_WORK="$RUNNER_TEMP/work" MYONI_DOWNLOADS="$RUNNER_TEMP/dl" NPROC=4 tools/build.sh
+      - name: The packages' fuses, switches, permissions and file modes
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends rpm cpio
+          python3 -I tools/pkgcheck.py "$RUNNER_TEMP"/work/myoni/harbour-myoni-*.rpm "$RUNNER_TEMP"/work/myoni/sailfish-electron*.rpm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: harbour-myoni

@@ -1511,6 +1511,25 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
 
 ## Backlog (keep an eye on)
 
+- **After testing 0.5.0** (operator 2026-12-27, noted only, nothing coded):
+  - Back button: a long press shows the tab's history.
+  - Tabs: the sites' icons (favicons) on them (already in the roadmap, point 4).
+  - Speed dial: may use the whole screen, all the way to the top. Pinned tabs just above the
+    keyboard, with a separator line above them to split them from the recent ones. Then
+    there is room for one more row, and a little more vertical space between the icons.
+  - Hamburger menu: taller, so that it doesn't have to scroll.
+  - The "Chromium on Linux / Chromium on Android" switch belongs in the hamburger menu, with
+    an **Auto** choice for the problem sites. As Android, many sites don't load
+    (ebay.co.uk, web.whatsapp.com) or keep getting caught by Cloudflare's bot detection
+    (ecosia.org).
+  - Light rounding of the browser's corners, before Jolla's window fix: the missing pixels
+    at the bottom leave a tiny bit of rounded corner on both sides, cut off midway, which
+    looks like a mistake.
+  - Tab view thumbnails: only tabs loaded in this session have one. Either save the
+    thumbnails, or show the tabs not active in this session in a compact list, as Firefox
+    on Android does.
+  - Tab view: the back arrow on the left, the Private tab button on the right.
+
 - **A Sailfish Electron runtime, apart from the browser** (operator 2026-12-20, after a
   chat about it): Electron and our platform parts as a runtime any arm64 Electron app can
   use (an app.asar and a .desktop file), Myoni one app on it. After 0.4.0, in this order:

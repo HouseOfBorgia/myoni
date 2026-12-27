@@ -2481,7 +2481,7 @@ app.on('before-quit', (e) => {
   e.preventDefault();
   theme.stop();
   translations.stop();
-  passwords.stop();
+  const unclipped = passwords.stop();
   if (lipstick)
     lipstick.stop();
   if (tabs)
@@ -2497,7 +2497,7 @@ app.on('before-quit', (e) => {
     process.kill(process.pid, 'SIGKILL');
   };
   store.close();
-  Promise.allSettled([kbd.stop(), flush]).then(() => end('saved'));
+  Promise.allSettled([kbd.stop(), flush, unclipped]).then(() => end('saved'));
   setTimeout(() => end('timed out'), 2500);
 });
 

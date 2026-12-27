@@ -125,13 +125,11 @@ class Passwords {
     this.lock('the screen locked');
   }
 
-  // Myoni quits: a copied password goes too, and the vault's process
+  // Myoni quits: a copied password goes too, and the vault's process.
+  // Resolves when the clipboard is done.
   stop() {
-    try {
-      if (this.unclip)
-        this.unclip();
-    } catch (e) { /* no clipboard any more */ }
     this.lock('Myoni quits');
+    return this.unclip ? this.unclip() : Promise.resolve();
   }
 
   async enter(op, a) {
@@ -426,17 +424,25 @@ const OPS = {
   show(d) { return this.call('secret', { id: d.id }); },
   async copy(d) {
     const text = d.what === 'username' ? (await this.call('item', { id: d.id })).username : await this.call('secret', { id: d.id });
-    clipboard.writeText(text);
+    await clipboard.writeText(text);
     if (d.what === 'username') {
       this.unclip = null;
       return;
     }
     clearTimeout(this.clipTimer);
     this.clipUntil = Date.now() + CLIP_MS;
-    this.unclip = () => {
+    // Written over with a space, not cleared: Chromium's clear (and an empty
+    // text) tells a Wayland compositor nothing, and lipstick keeps a copy of
+    // its own, so the password stayed for every app to paste, even after
+    // Myoni had quit (phone 2026-12-27).
+    this.unclip = async () => {
       this.unclip = null;
-      if (clipboard.readText() === text)
-        clipboard.clear();
+      try {
+        if (await clipboard.readText() === text)
+          await clipboard.writeText(' ');
+      } catch (e) {
+        log(`passwords: the clipboard: ${e.message}`);
+      }
     };
     this.clipTimer = setTimeout(() => { if (this.unclip) this.unclip(); }, CLIP_MS);
   },

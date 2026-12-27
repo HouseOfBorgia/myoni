@@ -21,7 +21,8 @@
 #       the phone: ~/myoni, for tools/myoni.sh), myoni-update.tar.gz (that
 #       bundle but Electron's own files)
 # Myoni's version from app/package.json; the release 0.<UTC time> unless
-# MYONI_RELEASE says (the runtime's then <that>.<Myoni's version>), so each
+# MYONI_RELEASE says (the runtime's then <that>.<Myoni's version>, a local
+# build's 1.<Myoni's version>~<UTC time>), so each
 # local build installs over the last and a published release, 1 and up, over
 # them all.
 # Settings (environment), with the defaults for a checkout beside the work
@@ -174,8 +175,11 @@ V=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version
 REL="${MYONI_RELEASE:-0.$(date -u +%Y%m%d%H%M)}"
 # The runtime's release: a published one (MYONI_RELEASE) with Myoni's version
 # after it (1.0.4.0, then 1.0.4.1: its files change between Myoni's releases,
-# so the same name could not update); a local build's the same as Myoni's.
-if [ -n "${MYONI_RELEASE:-}" ]; then RTREL="$REL.$V"; else RTREL="$REL"; fi
+# so the same name could not update). A local build's is 1.<Myoni's version>~
+# <time>: over the last published one and under this version's own. (0.<time>
+# was older than the published 1.0.4.1 on the phone: the install was refused,
+# or Myoni went in with the old runtime, which its Requires allowed.)
+if [ -n "${MYONI_RELEASE:-}" ]; then RTREL="$REL.$V"; else RTREL="1.$V~${REL#0.}"; fi
 BUNDLED=$(cd "$RT" && ls | grep -E '^lib[A-Za-z0-9_.+-]*[.]so([.][0-9]+)*$' | paste -sd'|')
 rm -rf "$OUT/rpmbuild"
 sdk "

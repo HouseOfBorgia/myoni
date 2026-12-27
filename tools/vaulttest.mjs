@@ -171,7 +171,10 @@ if (process.argv[2]) {
   const require = createRequire(import.meta.url);
   const Module = require('node:module');
   let clip = '';
-  const clipboard = { writeText: (t) => { clip = t; }, readText: () => clip, clear: () => { clip = ''; } };
+  // as on the phone: Electron answers with promises, and clearing or an empty
+  // text leaves the compositor's copy (both were missed here until 2026-12-27)
+  const clipboard = { writeText: async (t) => { if (t) clip = t; }, readText: async () => clip, clear: () => {} };
+  const settle = () => new Promise((r) => setTimeout(r, 20));
   const load = Module._load;
   Module._load = (r, ...a) => (r === 'electron' ? { app: {}, utilityProcess: {}, clipboard } : load(r, ...a));
   const { Passwords } = require('../app/main/passwords.js');
@@ -189,12 +192,21 @@ if (process.argv[2]) {
   const now = Date.now;
   Date.now = () => now() + 40000;
   p.tick();
+  await settle();
   check('a copied password: still there after 40 s', clip === SECRET);
   // (the phone slept: the timer has not run, the clock has)
   Date.now = () => now() + 46000;
   p.tick();
-  check('... gone after 45 s by the clock', clip === '', JSON.stringify(clip));
+  await settle();
+  check('... gone after 45 s by the clock', clip === ' ', JSON.stringify(clip));
   Date.now = now;
+  await p.request({ op: 'copy', what: 'password', id: 'x' });
+  clip = 'copied elsewhere since';
+  await p.unclip();
+  check('... something else copied since is left alone', clip === 'copied elsewhere since');
+  await p.request({ op: 'copy', what: 'password', id: 'x' });
+  await p.stop();
+  check('... gone when Myoni quits', clip === ' ', JSON.stringify(clip));
   clearTimeout(p.clipTimer);
 }
 

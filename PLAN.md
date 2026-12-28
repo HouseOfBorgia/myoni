@@ -1519,9 +1519,11 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
 - **Is Electron the right base?** (operator's question 2026-12-27.) Yes, for want of a better
   one: no engine builds, and pages have Chromium's sandbox and no Node. What that leaves:
   - Electron 46 in time (roadmap, point 2).
-  - The GPU runs in the main process, outside Chromium's sandbox: the weakest spot. Strict
-    mode: WebGL (and WebGPU) off, allowed per site. Try a separate GPU process again with
-    each Electron major.
+  - The GPU runs in the main process, outside Chromium's sandbox: a known limit, accepted.
+    Chrome on Android doesn't sandbox its GPU process either (Chromium's
+    docs/security/android-sandbox.md: "no privilege separation" from the browser), though
+    it is a process of its own there. Strict mode: WebGL off, allowed per site. Try a
+    separate GPU process again with each Electron major.
   - No Safe Browsing or anything like it. Perhaps a phishing filter list, off or on in
     Settings, Filter lists.
   - **Gone over 2026-12-27** (coded, PC only): the fuses are right (Electron 45 has no others

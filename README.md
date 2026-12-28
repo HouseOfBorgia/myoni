@@ -60,8 +60,8 @@ in Sailfish's (Sailjail). Things to know:
 - **Fixes come a little later than Chrome's.** They reach Myoni through
   Electron, which has lately followed Google's by 1 to 9 days; then a Myoni
   release follows. Install updates soon.
-- **Graphics code runs outside Chromium's sandbox** (Sailfish's display needs
-  it that way), though still inside Sailjail.
+- **Graphics code runs outside Chromium's sandbox**, as it does in Chrome on
+  Android, but still inside Sailjail.
 - **No warnings about dangerous sites**: there is no Google Safe Browsing or
   anything in its place. Check the address before you type a password.
 - Myoni is a small project, and nobody independent has reviewed its security.

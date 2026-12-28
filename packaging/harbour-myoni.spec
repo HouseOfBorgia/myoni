@@ -1,19 +1,27 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The Myoni authors
-# harbour-myoni.spec -- Myoni as an RPM: its own folder from tools/build.sh
-# (app/: the browser; myoni-app.sh; icons/), installed as root's in
-# /usr/share/harbour-myoni, with /usr/bin/harbour-myoni, the App Grid entry
-# and the icons. Electron and the Sailfish parts are the runtime's
-# (packaging/sailfish-electron.spec, /usr/lib64/sailfish-electron<major>),
-# which this needs: from this build on, so installing Myoni from a repository
-# pulls it in (as Atlantic's browser pulls in its engine). Nothing is
-# compiled here: tools/build.sh runs this in the Sailfish SDK's aarch64 target
-# with
+# harbour-myoni.spec -- Myoni as one RPM: its own folder from tools/build.sh
+# (app/: the browser; myoni-app.sh; icons/) in /usr/share/harbour-myoni, and
+# the Sailfish Electron runtime it runs on in /usr/lib64/harbour-myoni:
+# Electron (its prebuilt arm64 release, its fuses set) and what it needs on
+# Sailfish OS (the EGL adapter to libhybris with its 90 Hz frame clock,
+# stand-ins for GTK's libraries, the real ATK, sfoshelper for the keyboard,
+# cover, notifications and Transfers, the preloaded libraries), sfe-run.sh
+# (the start) and the loader, which starts the app folder myoni-app.sh names
+# (SFE_APP_DIR). With /usr/bin/harbour-myoni, the App Grid entry, the icons.
+# One package, not two (0.4.0 to 0.5.0 had the runtime as
+# sailfish-electron<major>): the App Grid removes only the package an icon
+# belongs to, so the runtime stayed behind, and Sailfish's own installer
+# takes one file at a time, so Myoni came before what it needed. A second
+# Electron app would be the reason to split them again (runtime/ is still
+# apart from app/). Nothing is compiled here: tools/build.sh runs this in the
+# Sailfish SDK's aarch64 target with
 #   rpmbuild -bb --define 'myoni_bundle <Myoni's folder>'
 #     --define 'myoni_packaging <this folder>' --define 'myoni_version <v>'
 #     --define 'myoni_release <r>' --define 'myoni_launcher <native build's
-#     harbour-myoni>' --define 'sfe_major <n>' --define 'sfe_version <v>'
-#     --define 'sfe_release <r>' (the runtime it was built with)
+#     harbour-myoni>' --define 'sfe_runtime <the runtime folder>'
+#     --define 'sfe_version <Electron's version>'
+#     --define 'sfe_bundled <sonames, |>'
 # Sailjailed: the App Grid entry's [X-Sailjail] permissions plus
 # /etc/sailjail/permissions/harbour-myoni.profile (Myoni's own files and
 # D-Bus names, Chromium's sandbox).
@@ -28,15 +36,19 @@ Summary:       Web browser
 # Readability Apache-2.0; PDF.js Apache-2.0, its decoders BSD-2-Clause
 # (OpenJPEG), BSD-3-Clause (PDFium's JBIG2, Foxit fonts), MIT (qcms),
 # Liberation fonts GPL-2.0 with the font exception; Tabler's pin icon MIT.
-# Electron's and Chromium's licenses are the runtime's.
-License:       GPL-3.0-or-later AND MIT AND BSD-3-Clause AND MPL-2.0 AND Apache-2.0 AND BSD-2-Clause AND GPL-2.0-only WITH Font-exception-2.0
+# The runtime: Electron MIT; Chromium BSD-3-Clause and others
+# (LICENSES.chromium.html); FFmpeg LGPL-2.1-or-later; ours GPL-3.0-or-later.
+License:       GPL-3.0-or-later AND MIT AND BSD-3-Clause AND MPL-2.0 AND Apache-2.0 AND BSD-2-Clause AND LGPL-2.1-or-later AND GPL-2.0-only WITH Font-exception-2.0
 URL:           https://github.com/HouseOfBorgia/myoni
 ExclusiveArch: aarch64
-Requires:      sailfish-electron%{sfe_major} >= %{sfe_version}-%{sfe_release}
+# Myoni 0.4.0 to 0.5.0's runtime package: goes when this comes
+Obsoletes:     sailfish-electron45 < 46
 
-# Myoni's folder is its own (JavaScript, data): it provides nothing to the
-# system.
-%global __provides_exclude_from ^%{_datadir}/%{name}/.*$
+# Myoni's folder is its own (JavaScript, data), and so are the runtime's
+# libraries (Electron's, our stand-ins and preloads, LD_LIBRARY_PATH): they
+# provide nothing to the system, and a need for one of them is met inside.
+%global __provides_exclude_from ^(%{_datadir}|%{_libdir})/%{name}/.*$
+%global __requires_exclude ^(%{sfe_bundled})[(]
 # Built and stripped already (stripping again would only take time); no
 # debug packages.
 %global __os_install_post %{nil}
@@ -46,7 +58,7 @@ Requires:      sailfish-electron%{sfe_major} >= %{sfe_version}-%{sfe_release}
 
 %description
 Myoni is a web browser for Sailfish OS on the Jolla Phone 2026, built on
-Electron (Chromium), with a Silica-style toolbar, tabs, an ad blocker,
+Electron %{sfe_version} (Chromium, included), with a Silica-style toolbar, tabs, an ad blocker,
 reader view, a password manager and the phone's cameras.
 
 %prep
@@ -56,6 +68,10 @@ reader view, a password manager and the phone's cameras.
 %install
 mkdir -p %{buildroot}%{_datadir}/%{name}
 cp -a %{myoni_bundle}/. %{buildroot}%{_datadir}/%{name}/
+mkdir -p %{buildroot}%{_libdir}/%{name}
+cp -a %{sfe_runtime}/. %{buildroot}%{_libdir}/%{name}/
+# the measuring library of the ~/myoni test bundle (tools/myoni.sh)
+rm -f %{buildroot}%{_libdir}/%{name}/libtouchtime.so
 install -D -m 755 %{myoni_launcher} %{buildroot}%{_bindir}/harbour-myoni
 install -D -m 644 %{myoni_packaging}/harbour-myoni.profile %{buildroot}%{_sysconfdir}/sailjail/permissions/harbour-myoni.profile
 install -D -m 644 %{myoni_packaging}/harbour-myoni.desktop %{buildroot}%{_datadir}/applications/harbour-myoni.desktop
@@ -79,6 +95,7 @@ chmod -R u+w,go-w %{buildroot}
 %defattr(-,root,root,-)
 %{_bindir}/harbour-myoni
 %{_datadir}/%{name}
+%{_libdir}/%{name}
 %{_datadir}/applications/harbour-myoni.desktop
 %{_datadir}/dbus-1/services/org.myoni.browser.service
 %{_sysconfdir}/sailjail/permissions/harbour-myoni.profile

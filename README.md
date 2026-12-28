@@ -20,9 +20,9 @@ instead.
 
 ## Installing
 
-For 64-bit phones (aarch64) with Sailfish OS 5.1 or later. Each release on
-GitHub carries two RPMs: `harbour-myoni` and the Electron runtime it runs on,
-`sailfish-electron45` (installed in `/usr/lib64/sailfish-electron45`).
+For 64-bit phones (aarch64) with Sailfish OS 5.1 or later. Myoni is one RPM,
+`harbour-myoni`, with Electron inside: about 105 MB to download, some 320 MB
+installed.
 
 - With [Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon): add
   `https://github.com/HouseOfBorgia/myoni`, and Harpoon keeps Myoni up to
@@ -30,15 +30,18 @@ GitHub carries two RPMs: `harbour-myoni` and the Electron runtime it runs on,
   GitHub build attestation): set Myoni's *Check build provenance* to "Refuse
   unless verified", the workflow to `release.yml` and the refs to
   `refs/tags/.*`, and Harpoon installs nothing else.
-- From Myoni's RPM repository (on GitHub Releases), which brings the
-  runtime in too: in a terminal on the phone, `devel-su`, then
+- From Myoni's RPM repository (on GitHub Releases): in a terminal on the phone, `devel-su`, then
   `zypper addrepo https://github.com/HouseOfBorgia/myoni/releases/download/repodata/myoni.repo`,
   `zypper refresh myoni` and `pkcon install harbour-myoni`; later versions
   with `pkcon refresh` and `pkcon update`. The packages and the repository
   are signed with the key in `packaging/RPM-GPG-KEY-myoni`.
 - By hand: allow untrusted software (Settings, Untrusted software), download
-  both RPMs from the latest release, and in a terminal:
-  `devel-su pkcon install-local sailfish-electron45-*.aarch64.rpm harbour-myoni-*.aarch64.rpm`.
+  the RPM from the latest release and tap it, or in a terminal:
+  `devel-su pkcon install-local harbour-myoni-*.aarch64.rpm`.
+
+To remove Myoni, use the App Grid or Harpoon. Your bookmarks, tabs and
+passwords stay in `~/.config/myoni`; delete that folder too if you don't want
+them any more.
 
 ### Passwords
 
@@ -116,9 +119,9 @@ To undo it, write the first value back. On the Jolla Phone 2026 that was:
   through `SFE_*` variables, its folder in `SFE_APP_DIR`), `loader/` (the
   runtime's own Electron app, which starts that folder), `js/` (the apps'
   `electron-sailfish` module) and `tools/fuses.py` (Electron's fuses)
-- `packaging/` the RPMs: `sailfish-electron.spec` (the runtime),
-  `harbour-myoni.spec` (Myoni, which needs the runtime), the App Grid entry
-  and `/usr/bin/harbour-myoni`
+- `packaging/` the RPM: `harbour-myoni.spec` (Myoni in
+  `/usr/share/harbour-myoni`, the runtime in `/usr/lib64/harbour-myoni`), the
+  App Grid entry and `/usr/bin/harbour-myoni`
 - `icons/` the app icon: `icon.svg` and the App Grid sizes drawn from it
   by `tools/icons.js` (run with the x64 Electron)
 - `tools/` the build (`build.sh`), the phone launch scripts, the PC test
@@ -132,7 +135,7 @@ source as `tools/deps.json` pins them (checked by sha256). `tools/build.sh`
 then needs the Sailfish SDK (`sfdk`, target SailfishOS-5.1.0.11-aarch64, or
 the Platform SDK container as in `.github/workflows/ci.yml`), with gcc-c++,
 make and ninja installed in the target; its settings are at the top of the
-script. It makes the two RPMs and the phone test bundle (`~/myoni`: the
+script. It makes the RPM and the phone test bundle (`~/myoni`: the
 runtime and Myoni in one folder) in `xbuild-work/myoni/`. The PC checks:
 `node tools/m1test.mjs <x64 electron> <absolute path to app> <output dir>`; the
 passwords: `node tools/vaulttest.mjs [firefox]` and `tools/pwtest.mjs` (as m1test).
@@ -140,10 +143,10 @@ passwords: `node tools/vaulttest.mjs [firefox]` and `tools/pwtest.mjs` (as m1tes
 A release: raise the version in `app/package.json` (and
 `app/package-lock.json`), then on main push an annotated tag with the notes,
 `git tag -a v0.2.0 -m 'What is new'`. `.github/workflows/release.yml` runs the
-checks, builds `harbour-myoni-0.2.0-1.aarch64.rpm` and the runtime's RPM,
-signs both (the `release` environment's secret `MYONI_REPO_KEY`; the
+checks, builds `harbour-myoni-0.2.0-1.aarch64.rpm`,
+signs it (the `release` environment's secret `MYONI_REPO_KEY`; the
 environment waits for the owner's approval and takes only version tags), publishes
-them as a GitHub release and updates the RPM repository's metadata in the
+it as a GitHub release and updates the RPM repository's metadata in the
 prerelease `repodata` (`tools/repo.sh`). Electron's
 security releases need no tag: `electron-watch.yml` opens a pull request for
 one, and merging it tags and releases it (`electron-release.yml`).

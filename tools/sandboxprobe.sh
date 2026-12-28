@@ -152,7 +152,7 @@ BUS=${BUS:-unix:path=/run/user/100000/dbus/user_bus_socket}
 {
   line "Myoni"
   rpm -q harbour-myoni 2>/dev/null
-  rpm -qa 2>/dev/null | grep -E '^(sailfish-electron|sailjail|firejail|xdg-dbus-proxy|sailfish-version)'
+  rpm -qa 2>/dev/null | grep -E '^(harbour-myoni|sailjail|firejail|xdg-dbus-proxy|sailfish-version)'
   line "the browser process (seen from outside)"
   grep -E '^(Uid|CapEff|CapBnd|NoNewPrivs|Seccomp):' "/proc/$PID/status"
   line "services on the session bus outside the sandbox (count, to compare)"

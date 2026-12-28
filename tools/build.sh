@@ -10,21 +10,15 @@
 # (runtime/loader, with runtime/js beside it as electron-sailfish), which
 # starts the app sfe-run.sh is given. Myoni's own folder: app/ (the browser),
 # myoni-app.sh, icons/. Writes only to xbuild-work/myoni/. Output there:
-#   sailfish-electron<major>-<electron version>-<release>.aarch64.rpm
-#       (packaging/sailfish-electron.spec: the runtime in
-#       /usr/lib64/sailfish-electron<major>)
 #   harbour-myoni-<version>-<release>.aarch64.rpm (packaging/harbour-
-#       myoni.spec: Myoni in /usr/share/harbour-myoni; needs the runtime of
-#       this build or newer, so installing it pulls the runtime in from the
-#       same repository, as Atlantic's engine packages are)
+#       myoni.spec: Myoni in /usr/share/harbour-myoni, the runtime in
+#       /usr/lib64/harbour-myoni)
 #   myoni-bundle.tar.gz (the runtime and Myoni in one folder, unpack in ~ on
 #       the phone: ~/myoni, for tools/myoni.sh), myoni-update.tar.gz (that
 #       bundle but Electron's own files)
 # Myoni's version from app/package.json; the release 0.<UTC time> unless
-# MYONI_RELEASE says (the runtime's then <that>.<Myoni's version>, a local
-# build's 1.<Myoni's version>~<UTC time>), so each
-# local build installs over the last and a published release, 1 and up, over
-# them all.
+# MYONI_RELEASE says, so each local build installs over the last and a
+# published release, 1 and up, over them all.
 # Settings (environment), with the defaults for a checkout beside the work
 # folders (<dir>/myoni, <dir>/xbuild-work, <dir>/scratch):
 #   MYONI_WORK        the work folder: output in myoni/
@@ -81,10 +75,8 @@ ninja -C '$OUT/build' -j${NPROC:-10}
 strip --strip-unneeded '$OUT/build/sfoshelper' '$OUT/build/libeglshim.so' '$OUT/build/libpixbufstub.so' '$OUT/build/libcrashtrace.so' '$OUT/build/libgtkhide.so' '$OUT/build/libswapahead.so' '$OUT/build/libsfecover.so' '$OUT/build/libtouchtime.so' '$OUT/build/libsfecam.so' '$OUT/build/libsfecam-gecko.so' '$OUT/build/sfe-camtest' '$OUT/build/harbour-myoni'
 " > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
 
-MAJOR="${EV%%.*}"
-RTNAME="sailfish-electron$MAJOR"
 # ---- the runtime: Electron and our platform parts, any app's
-RT="$OUT/runtime/$RTNAME"
+RT="$OUT/runtime/harbour-myoni"
 mkdir -p "$RT/locales"
 # Everything from the release but the setuid sandbox helper (Chromium uses
 # user namespaces here) and Electron's default app.
@@ -148,7 +140,7 @@ cp -r "$R/app/adblock" "$A/"
 # which build this is, in the log's first lines (main/index.js)
 echo "$(date -u +%Y%m%d-%H%M) $(git -C "$R" rev-parse --short HEAD 2>/dev/null || echo nogit)$(git -C "$R" diff --quiet HEAD 2>/dev/null || echo +changes)" > "$A/build-id"
 # the start script, with the installed runtime's folder
-sed "s|@SFE_RUNTIME@|/usr/lib64/$RTNAME|" "$R/tools/myoni-app.sh" > "$AP/myoni-app.sh"
+sed "s|@SFE_RUNTIME@|/usr/lib64/harbour-myoni|" "$R/tools/myoni-app.sh" > "$AP/myoni-app.sh"
 chmod 755 "$AP/myoni-app.sh"
 grep -q '@SFE_RUNTIME@' "$AP/myoni-app.sh" && { echo "build: myoni-app.sh without its runtime" >&2; exit 1; }
 mkdir -p "$AP/icons" && cp -r "$R/icons/." "$AP/icons/"   # harbour-myoni (App Grid, notifications)
@@ -169,32 +161,21 @@ tar -C "$OUT/bundle" -czf "$OUT/myoni-bundle.tar.gz" myoni
    echo myoni/libsfecam.so; echo myoni/libsfecam-gecko.so; echo myoni/sfe-camtest; } \
    | tar -czf "$OUT/myoni-update.tar.gz" -T -)
 
-# The RPMs, in the SDK's target (its rpm is the phone's). The runtime's own
+# The RPM, in the SDK's target (its rpm is the phone's). The runtime's own
 # libraries go in as a list, so rpm asks nothing of the system for them.
 V=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$R/app/package.json")
 REL="${MYONI_RELEASE:-0.$(date -u +%Y%m%d%H%M)}"
-# The runtime's release: a published one (MYONI_RELEASE) with Myoni's version
-# after it (1.0.4.0, then 1.0.4.1: its files change between Myoni's releases,
-# so the same name could not update). A local build's is 1.<Myoni's version>~
-# <time>: over the last published one and under this version's own. (0.<time>
-# was older than the published 1.0.4.1 on the phone: the install was refused,
-# or Myoni went in with the old runtime, which its Requires allowed.)
-if [ -n "${MYONI_RELEASE:-}" ]; then RTREL="$REL.$V"; else RTREL="1.$V~${REL#0.}"; fi
 BUNDLED=$(cd "$RT" && ls | grep -E '^lib[A-Za-z0-9_.+-]*[.]so([.][0-9]+)*$' | paste -sd'|')
 rm -rf "$OUT/rpmbuild"
 sdk "
 set -e
-rpmbuild -bb --define '_topdir $OUT/rpmbuild' --define 'sfe_runtime $RT' --define 'sfe_packaging $R/packaging' \
-  --define 'sfe_major $MAJOR' --define 'sfe_version $EV' --define 'sfe_release $RTREL' --define 'sfe_bundled $BUNDLED' \
-  '$R/packaging/sailfish-electron.spec'
 rpmbuild -bb --define '_topdir $OUT/rpmbuild' --define 'myoni_bundle $AP' --define 'myoni_packaging $R/packaging' \
   --define 'myoni_version $V' --define 'myoni_release $REL' \
-  --define 'sfe_major $MAJOR' --define 'sfe_version $EV' --define 'sfe_release $RTREL' \
+  --define 'sfe_runtime $RT' --define 'sfe_version $EV' --define 'sfe_bundled $BUNDLED' \
   --define 'myoni_launcher $OUT/build/harbour-myoni' '$R/packaging/harbour-myoni.spec'
 " > "$OUT/rpm.log" 2>&1 || { tail -40 "$OUT/rpm.log"; exit 1; }
-RTRPM="$OUT/rpmbuild/RPMS/aarch64/$RTNAME-$EV-$RTREL.aarch64.rpm"
 RPM="$OUT/rpmbuild/RPMS/aarch64/harbour-myoni-$V-$REL.aarch64.rpm"
-cp "$RTRPM" "$RPM" "$OUT/"
+cp "$RPM" "$OUT/"
 
-du -sh "$RT" "$AP" "$B"; ls -l "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$OUT/$(basename "$RTRPM")" "$OUT/$(basename "$RPM")"
-sha256sum "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$OUT/$(basename "$RTRPM")" "$OUT/$(basename "$RPM")" "$RT/electron"
+du -sh "$RT" "$AP" "$B"; ls -l "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$OUT/$(basename "$RPM")"
+sha256sum "$OUT/myoni-bundle.tar.gz" "$OUT/myoni-update.tar.gz" "$OUT/$(basename "$RPM")" "$RT/electron"

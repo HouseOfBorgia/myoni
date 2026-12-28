@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The Myoni authors
 # repo.sh -- Myoni's RPM repository (rpm-md), kept on GitHub Releases as
-# release.yml publishes it: installing harbour-myoni from it pulls in the
-# runtime it requires (sailfish-electron<major>), as zypper and PackageKit
-# resolve it.
+# release.yml publishes it: zypper and PackageKit install harbour-myoni from
+# it and update it.
 #
 # Release files have no folders: a file is <base>/<tag>/<name>, with <base>
 # https://github.com/<owner>/<repo>/releases/download. So <base> is the

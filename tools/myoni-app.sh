@@ -29,8 +29,9 @@
 # own app (runtime/loader) starts Myoni from app/ here (SFE_APP_DIR).
 # POSIX sh (BusyBox); sits next to myoni.sh in ~/myoni/ with the runtime
 # beside it, or in /usr/share/harbour-myoni/ (the harbour-myoni package:
-# /usr/bin/harbour-myoni runs it) with the runtime in its own package
-# (sailfish-electron<major>, in RUNTIME below; tools/build.sh writes it). No report: the log is logs/myoni.log or app-<key>.log, runs
+# /usr/bin/harbour-myoni runs it) with the runtime in
+# /usr/lib64/harbour-myoni (RUNTIME below; tools/build.sh writes it). No
+# report: the log is logs/myoni.log or app-<key>.log, runs
 # appended, "[run]" lines between them. logs/ is beside the bundle
 # (~/myoni/logs), or for the package (root's, read-only) in
 # ~/.cache/harbour-myoni/logs.

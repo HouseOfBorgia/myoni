@@ -96,7 +96,7 @@ if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 }
 // Myoni's own folder: app/ (this), myoni-app.sh, icons/ (the harbour-myoni
-// set). The Electron runtime is elsewhere (/usr/lib64/sailfish-electron<major>,
+// set). The Electron runtime is elsewhere (/usr/lib64/harbour-myoni,
 // runtime/loader starts this), or beside them in the ~/myoni test bundle.
 const HOME = path.resolve(__dirname, '..', '..');
 const ICON = path.join(HOME, 'icons', '172x172', 'harbour-myoni.png');

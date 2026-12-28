@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The Myoni authors
-"""pkgcheck.py -- the finished RPMs, looked at before anyone gets them:
+"""pkgcheck.py -- the finished RPM, looked at before anyone gets them:
 Electron's fuses, no switch that turns protection off, no debug port of its
 own, the sandbox entry's permissions, file modes.
 
-    python3 -I tools/pkgcheck.py <harbour-myoni.rpm> <sailfish-electron.rpm>
+    python3 -I tools/pkgcheck.py <harbour-myoni.rpm>
 
 Needs rpm and bsdtar or rpm2cpio + cpio. (The running browser:
 tools/surfacetest.mjs.)
@@ -43,7 +43,7 @@ def unpack(rpm, to):
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 2:
         sys.exit(__doc__)
     rpms = [os.path.abspath(p) for p in sys.argv[1:]]
     with tempfile.TemporaryDirectory(prefix='pkgcheck.') as d:
@@ -52,8 +52,11 @@ def main():
             unpack(r, d)
             modes += subprocess.run(['rpm', '-qp', '--nosignature', '--qf', r'[%{FILEMODES:perms} %{FILEUSERNAME} %{FILENAMES}\n]', r],
                                     check=True, capture_output=True, text=True).stdout.splitlines()
+        # the App Grid removes, and Sailfish's installer installs, this one package only
+        needs = subprocess.run(['rpm', '-qp', '--nosignature', '--requires', rpms[0]], check=True, capture_output=True, text=True).stdout
+        check('it needs no other package of ours', 'sailfish-electron' not in needs and 'myoni' not in needs, needs)
         exe = [os.path.join(p, 'electron') for p, _, f in os.walk(d) if 'electron' in f and 'chrome_100_percent.pak' in f]
-        check('one Electron in the packages', len(exe) == 1, str(exe))
+        check('one Electron in the package', len(exe) == 1, str(exe))
         if exe:
             r = subprocess.run([sys.executable, '-I', os.path.join(HERE, '../runtime/tools/fuses.py'), exe[0]], capture_output=True, text=True)
             got = dict(x.rsplit(': ', 1) for x in r.stdout.splitlines())

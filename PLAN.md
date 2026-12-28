@@ -1643,6 +1643,16 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   so that installing harbour-myoni alone pulls the runtime in; until then both files by hand.
   Whether Harpoon installs two RPMs of one release: unknown, to check.
 
+- **One package again (0.5.1, 2026-12-28; operator's OK).** harbour-myoni holds the runtime
+  too, in /usr/lib64/harbour-myoni; it obsoletes sailfish-electron45. Why: the App Grid
+  removes only the package that owns the icon (sailfish-installationhandler,
+  removePackageByDesktopFile), so 290 MB stayed behind; and Harpoon set to "System
+  installer" failed on a clean phone (error 13, nothing provides sailfish-electron45):
+  that helper installs one file at a time, Myoni first. Nothing lost in download size:
+  each Myoni release asked for its own runtime build anyway. runtime/ stays apart in the
+  source; the two-package specs are in git at cdab90c, for the day a second Electron app
+  wants the runtime.
+
 - **RPM repository (release machinery, 2026-12-22)**: on GitHub Releases (operator: "the github
   pages will not work. It has to be on github releases"; a first version deployed to Pages,
   55c2ecc, was replaced the same day). Release files have no folders (<base>/<tag>/<name>,

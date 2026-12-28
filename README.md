@@ -5,9 +5,18 @@ Phone 2026 (aarch64). Myoni is Finnish for muon.
 
 It plays H.264, AAC, VP9 and AV1 video, and gets a Sailfish-style interface:
 a floating toolbar, a tab view, the phone's theme, keyboard, notifications,
-location and cameras, an ad blocker (Ghostery's) and cookie-banner handling.
+location and cameras, an ad blocker (Ghostery's), cookie-banner handling, a
+password manager and page translation on the phone itself.
 
-**Status:** in development, used daily on one phone.
+**Status:** ready for daily use, and in active development: expect frequent
+updates, and a rough edge here and there. Myoni is made and tested on the Jolla
+Phone 2026; other 64-bit phones may work but haven't been tried.
+
+**Found a problem?** Open an
+[issue](https://github.com/HouseOfBorgia/myoni/issues) with your phone, your
+Sailfish version and Myoni's (Settings, About). For a security problem, please
+use [private reporting](https://github.com/HouseOfBorgia/myoni/security/advisories/new)
+instead.
 
 ## Installing
 

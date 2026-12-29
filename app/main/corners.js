@@ -37,7 +37,14 @@ class Corners {
   place(W, H, r) {
     if (r && r !== this.r) {
       if (!this.views.length)
-        this.views = [0, 1, 2, 3].map(() => new ImageView());
+        this.views = [0, 1, 2, 3].map(() => {
+          const v = new ImageView();
+          // A blur of nothing, for what comes with it: a layer of its own.
+          // Without one a view is painted in the window's, under every page
+          // (0.5.2's first build: no corners to be seen on the phone).
+          v.setBackgroundBlur(0);
+          return v;
+        });
       this.views.forEach((v, i) => v.setImage(corner(r, !!(i & 1), i > 1)));
       this.r = r;
     }

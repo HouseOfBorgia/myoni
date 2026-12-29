@@ -37,6 +37,20 @@ const { log } = require('./log');
 const DRAW_TIMEOUT_MS = 4000;
 const NAMES = /^(ready|size|visible|app-visible|close|actions|cover\.bin|raise|open-\d+)(\.tmp)?$/;
 
+// BGRA as nativeImage has it (premultiplied) to straight alpha: lipstick
+// multiplies a cover's colours by their alpha itself, so premultiplied ones
+// came out twice as clear: thin, dark-edged letters, a dark band in the fading
+// picture (phone screenshot 2026-12-29, measured along the fade).
+function straight(px) {
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3];
+    if (a !== 0 && a !== 255)
+      for (let c = i; c < i + 3; c++)
+        px[c] = Math.min(255, Math.round((px[c] * 255) / a));
+  }
+  return px;
+}
+
 class Cover {
   constructor(opts = {}) {
     this.helper = opts.helper || null;
@@ -240,7 +254,7 @@ class Cover {
       if (typeof png === 'string' && png.startsWith('data:image/png')) {
         const img = nativeImage.createFromDataURL(png);
         const { width: iw, height: ih } = img.getSize();
-        const px = img.toBitmap();  // BGRA, premultiplied: wl_shm ARGB8888
+        const px = straight(img.toBitmap());
         if (iw > 0 && ih > 0 && px.length === iw * ih * 4) {
           const head = Buffer.alloc(12);
           head.write('MYCV', 0, 'latin1');

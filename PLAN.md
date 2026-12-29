@@ -1539,7 +1539,7 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
     there with all of Myoni's rights: read their changes before raising the versions.
   The README says these in short.
 
-- **0.5.2** (operator 2026-12-29; coded, PC tests only, not built or on the phone yet):
+- **0.5.2** (operator 2026-12-29):
   - What sites are told, now per site (main/identity.js kindOf): "Desktop site", else the
     choice for the site (page menu, **Seen as**: Auto, Android, Linux; kept by registered
     domain in the table sites, a private tab's in memory), else the setting, whose new
@@ -1553,21 +1553,27 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   - A site that refuses (403, or Cloudflare's check still there after 8 s): Linux offered,
     once a site and session, never by itself; refused as Linux too, back to Automatic.
   - Client hints a site asks for (Accept-CH) are sent, as Chrome does (identity.js Hints).
-    eBay asks for three and never got them. Whether its search works now: unknown, not tried
-    (no automated visits to real sites, operator 2026-12-29).
+    eBay asks for three and never got them. Its search works on the phone with them
+    (2026-12-29).
   - Page menu as high as its rows. Tab view: back left, Private right; site icons (ICO read
     by main/ico.js; SVG not). Speed dial: the window's height, 20 tiles, the pinned sites
     under a line next to the field.
   - Corners rounded by 16 units (main/corners.js: four small pictures over the views, not a
-    clip). To judge on the phone: against the panel's own corners, and with the OLED fix.
-  - Cover and tab view text about 15-20% larger, letters placed exactly. The cause of the
-    jagged look isn't known: on the PC it doesn't show, with the phone's font settings either.
+    clip). Not to be seen in the first build (phone 2026-12-29): a view without a layer of
+    its own is painted under every page; setBackgroundBlur(0) gives it one.
+    tools/cornertest.mjs looks at the composed frames.
+  - Cover and tab view text about 15-20% larger. Tab view sharp on the phone, the cover
+    not: lipstick multiplies a cover's colours by their alpha itself, and Myoni sent them
+    premultiplied, so every soft edge came out twice as clear (measured on the phone's
+    screenshot along the page picture's fade). Straight alpha now (runtime/js/cover.js).
+  - Phone 2026-12-29, build 0.202612290125: Automatic, WhatsApp Web, eBay search, menu, tab
+    view, speed dial, camera, scrolling OK.
   - The 13 findings left from the audit: fixed (fingerprint noise, PDF forms and links, the
     filter styles' sender, translation requests and downloads, dialogs, artwork, the address
     really connected to, the camera's start and stop, the release watcher, web app entries).
     The noise still doesn't reach workers, or a blank frame taken as window[0]; the camera
     fix is compiled and the fuzz tests pass, but gecko.cpp itself only runs on the phone.
-  - Tests: tools/sitetest.mjs, tools/fptest.mjs (both in CI).
+  - Tests: tools/sitetest.mjs, tools/fptest.mjs, tools/cornertest.mjs (all in CI).
 - **After testing 0.5.0** (operator 2026-12-27), left:
   - Back button: a long press shows the tab's history.
   - Tab view thumbnails: only tabs loaded in this session have one. Either save the

@@ -29,7 +29,7 @@
  *   - opens its own Wayland connection (same process, so lipstick takes the
  *     cover as the app's) and maps the cover with wl_shell, drawn from
  *     $XDG_RUNTIME_DIR/sfe-cover-<pid>/cover.bin, which the main process
- *     writes (runtime/js/cover.js; "MYCV", width, height, premultiplied BGRA);
+ *     writes (runtime/js/cover.js; "MYCV", width, height, straight BGRA);
  *   - on the app's own connection (the display and the window surface that
  *     libswapahead.so saw hybris draw to: sfe_main_surface()), sets the
  *     window's SAILFISH_COVER_WINDOW and _APP_COVER_ACTION (from "actions",

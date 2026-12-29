@@ -1504,6 +1504,16 @@ try {
     if (cb[i] > 0)
       lit++;
   check('the cover shows the page', lit > 1000, `${lit} pixels drawn`);
+  // straight alpha (runtime/js/cover.js: lipstick multiplies): the fading
+  // picture's colours stay as bright as the page where it is half clear
+  let half = 0, bright = 0;
+  for (let i = 12; i + 3 < cb.length; i += 4)
+    if (cb[i + 3] > 60 && cb[i + 3] < 200) {
+      half++;
+      if (Math.max(cb[i], cb[i + 1], cb[i + 2]) > cb[i + 3] + 10)
+        bright++;
+    }
+  check('... its half-clear pixels in straight colours', half > 100 && bright > half / 2, `${bright} of ${half}`);
   check('no cover button without media', existsSync(join(coverDir, 'actions')) && readFileSync(join(coverDir, 'actions'), 'utf8') === '\n');
 
   // ---- what sites are told Myoni is (main/identity.js): Chromium on

@@ -32,6 +32,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const { log } = require('./util');
 const identity = require('./identity');
+const { fromInside } = require('./safefetch');
 const { hostPublic } = require('./safefetch');
 const { isPdfResponse } = require('./pdf');
 
@@ -70,13 +71,16 @@ function site(url) {
 }
 
 class Privacy {
-  // opts: store (settings), tabOf(webContents) -> tab or null
+  // opts: store (settings), tabOf(webContents) -> tab or null,
+  // identityOf(url, priv) -> what the site at url is told (main/identity.js)
   constructor(opts) {
     this.store = opts.store;
     this.upgrading = new Map();   // webContents id -> { host, http, at }: an https upgrade under way
     this.httpOnly = new Set();    // hosts whose https failed this session
     this.upgradedAt = new Map();  // host -> recent upgrade times (loops)
     this.tabOf = opts.tabOf;
+    this.identityOf = opts.identityOf || (() => 'android');
+    this.hints = new Map();       // session -> the client hints sites asked for
     this.onPdf = opts.onPdf || null;   // (tab, url) -> true: shown by main/pdf.js
     // the performance log (main/perf.js): the hooks' time on the main thread
     const perf = opts.perf;
@@ -270,6 +274,8 @@ class Privacy {
     if (this.sessions.has(s))
       return;
     this.sessions.add(s);
+    const hints = new identity.Hints();
+    this.hints.set(s, hints);
     if (ghostery) {
       // Cosmetic filters: Ghostery's own preload asks for them per frame.
       s.registerPreloadScript({ type: 'frame', filePath: require.resolve('@ghostery/adblocker-electron-preload') });
@@ -304,14 +310,25 @@ class Privacy {
     s.webRequest.onBeforeSendHeaders(this.timed('send', (d, cb) => {
       const h = d.requestHeaders;
       const t = d.webContents ? this.tabOf(d.webContents) : null;
-      // Chrome's three low-entropy client hints, which Electron never sends,
-      // to every https site: the identity's (main/identity.js)
-      if (/^(https|wss):/i.test(d.url)) {
-        const kind = t && t.desktop ? 'desktop' : (this.store.settings.identity === 'linux' ? 'linux' : 'android');
+      // What the site is told Myoni is (main/identity.js), in every request:
+      // a page's own by its address (a redirect may lead to a site told
+      // something else), what it loads by the page; a service worker has no
+      // tab, so by the address it comes from.
+      if (/^(https?|wss?):/i.test(d.url)) {
+        const page = d.resourceType === 'mainFrame';
+        const get = (name) => h[Object.keys(h).find((k) => k.toLowerCase() === name)] || '';
+        const kind = t ? (page ? t.identityAt(d.url) : t.identity) : this.identityOf(get('referer') || get('origin') || d.url, !!priv);
+        // (the header Chromium has, not one a page set for itself)
         for (const k of Object.keys(h))
-          if (/^sec-ch-ua(-mobile|-platform)?$/i.test(k))
+          if (/^(user-agent|sec-ch-ua(-.*)?)$/i.test(k))
             delete h[k];
-        Object.assign(h, identity.HINTS[kind]);
+        h['User-Agent'] = identity.UA[kind];
+        // Chrome's three low-entropy client hints, which Electron never
+        // sends, to every https site; and those the site asked for
+        if (/^(https|wss):/i.test(d.url)) {
+          Object.assign(h, identity.HINTS[kind]);
+          hints.add(h, d.url, page ? '' : t ? t.url : get('referer') || get('origin'), kind);
+        }
       }
       if (this.thirdParty(d, t)) {
         for (const k of Object.keys(h))
@@ -322,7 +339,15 @@ class Privacy {
     }));
 
     s.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, this.timed('headers', (d, cb) => {
+      if (fromInside(d))
+        return cb({ cancel: true });
       const t = d.webContents ? this.tabOf(d.webContents) : null;
+      if (d.resourceType === 'mainFrame') {
+        hints.learn(d.url, d.responseHeaders);
+        // Cloudflare's check in place of the page (main/index.js refusal)
+        if (t)
+          t.challenged = Object.keys(d.responseHeaders || {}).some((k) => k.toLowerCase() === 'cf-mitigated');
+      }
       // a tab's PDF: Myoni's viewer has it (main/pdf.js), Chromium's doesn't
       if (t && this.onPdf && isPdfResponse(d) && this.onPdf(t, d.url))
         return cb({ cancel: true });
@@ -379,11 +404,26 @@ class Privacy {
     }));
   }
 
+  // Clear cookies and site data, the last private tab closed
+  forgetHints(s) {
+    if (this.hints.has(s))
+      this.hints.get(s).clear();
+  }
+
   // Element hiding for Ghostery's preload: its onInjectCosmeticFilters
   // without the scriptlets (those come from scriptlets() at document start).
-  cosmetics(e, url, msg) {
-    if (!this.on() || typeof url !== 'string')
+  // The top page only, by its own address: insertCSS styles that one, so a
+  // frame could have put another site's rules on the page around it.
+  cosmetics(e, said, msg) {
+    const f = e.senderFrame;
+    if (!this.on() || !f || f !== e.sender.mainFrame)
       return;
+    const url = f.url;
+    if (msg !== undefined) {
+      const list = (l) => (Array.isArray(l) ? l.filter((x) => typeof x === 'string' && x.length < 5000).slice(0, 20000) : []);
+      const m = msg && typeof msg === 'object' ? msg : {};
+      msg = { classes: list(m.classes), hrefs: list(m.hrefs), ids: list(m.ids), lifecycle: m.lifecycle };
+    }
     const p = tldts ? tldts.parse(url) : { hostname: '', domain: '' };
     const first = msg === undefined;  // later calls bring the page's classes, ids, links
     const { active, styles } = this.blocker.getCosmeticsFilters({

@@ -42,6 +42,7 @@ const ICONS = {
   books: '<path d="M7 4.5h10v15l-5-3.5-5 3.5z"/>',
   clock: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.5l3 2"/>',
   down: '<path d="M12 4.5v11M7 11l5 5 5-5M5 19.5h14"/>',
+  eye: '<path d="M2.5 12c2.6-4.4 6-6.5 9.5-6.5s6.9 2.1 9.5 6.5c-2.6 4.4-6 6.5-9.5 6.5S5.1 16.4 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2L18 18M6 18l1.8-1.8M16.2 7.8L18 6"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
   dn: '<path d="M6 9l6 6 6-6"/>',
@@ -719,8 +720,9 @@ function suggest() {
 
 // ---- the speed dial (main/dial.js): while nothing is typed, or the field
 // is emptied, the editor shows sites as tiles over the field, four a row
-// (Sailfish Browser's favourites grid): pinned ones, bookmarks, the most
-// visited. A tap opens one in this tab; press and hold for its menu.
+// (Sailfish Browser's favourites grid): bookmarks and the most visited, up
+// to the window's top, and under a line, next to the field, the pinned ones.
+// A tap opens one in this tab; press and hold for its menu.
 let typed = false;      // typed in the field since the editor opened
 // Connect early (Settings, Performance): the main process ignores it when off
 function connectEarly(pre) {
@@ -736,15 +738,21 @@ function loadDial() {
   }).catch(() => {});
 }
 function renderDial() {
-  const box = $('dial');
+  const box = $('dial'), most = $('dialtiles'), pins = $('dialpins');
   if (typeof closeMenu === 'function' && box.querySelector('.cmenu'))
     closeMenu();
-  box.textContent = '';
+  most.textContent = '';
+  pins.textContent = '';
   const show = mode === 'editor' && (!typed || !$('addr').value.trim()) && dialList.length > 0;
   box.hidden = !show;
+  document.querySelector('.editor').classList.toggle('dialling', show);
   if (!show)
     return;
-  dialList.forEach((d, i) => box.append(dialTile(d, i)));
+  for (const d of dialList)
+    (d.kind === 'pin' ? pins : most).append(dialTile(d));
+  pins.hidden = !pins.children.length;
+  // the pinned sites and the field stay; what is above scrolls, from its end
+  most.parentElement.scrollTop = most.parentElement.scrollHeight;
 }
 // A letter tile's colour: the site's name hashed to a hue, Silica-dim
 function dialHue(s) {
@@ -753,7 +761,7 @@ function dialHue(s) {
     h = (h * 31 + c.codePointAt(0)) % 360;
   return h;
 }
-function dialTile(d, i) {
+function dialTile(d) {
   const b = document.createElement('button');
   b.className = 'dtile' + (d.kind === 'pin' ? ' dpinned' : '');
   b.dataset.url = d.url;
@@ -803,8 +811,8 @@ function dialTile(d, i) {
           items.push({ text: 'Remove from speed dial', go: () => dialOp('hide', d) });
       }
       // the menu under the tile's row (four a row)
-      const tiles = [...$('dial').querySelectorAll('.dtile')];
-      const end = tiles[Math.min(tiles.length - 1, Math.floor(i / 4) * 4 + 3)];
+      const tiles = [...b.parentElement.querySelectorAll('.dtile')];
+      const end = tiles[Math.min(tiles.length - 1, Math.floor(tiles.indexOf(b) / 4) * 4 + 3)];
       showMenu(b, items, end);
       // The dial sits on the field, so the menu pushes the tiles up and its
       // items come under the finger: the hold's own lift picks none.
@@ -889,6 +897,11 @@ function menuGroups() {
       note: a.tr ? a.tr.note : '', go: () => api.send('menu', { a: 'translate' }) },
     { icon: a.desktop ? 'mobile' : 'desktop', label: a.desktop ? 'Mobile site' : 'Desktop site',
       on: web, go: () => api.send('menu', { a: 'desktop' }) },
+    // what this site is told Myoni is (main/identity.js); with Auto the one
+    // it comes to is marked
+    { icon: 'eye', label: 'Seen as', on: web, value: a.desktop ? '' : a.sees, now: a.sees === 'auto' ? a.seesNow : '',
+      choices: [['auto', 'Auto'], ['android', 'Android'], ['linux', 'Linux']],
+      pick: (v) => api.send('do', { a: 'sees', value: v }) },
     { icon: 'find', label: 'Find in page', on: web, go: openFind },
     // Sailfish's share sheet with the page's address and title
     { icon: 'share', label: 'Share', on: web, go: () => api.send('do', { a: 'sharepage' }) },
@@ -943,7 +956,37 @@ function menuFooter() {
 // A row (labelled): the icon in a slot of a toolbar button's width (theme
 // and drawn icons differ in size; the labels line up), the label, a note,
 // a switch's light. A footer button: the icon alone.
+// A row with a choice in it: the label, then the choices side by side.
+function menuChoice(it) {
+  const r = document.createElement('div');
+  r.className = 'mrow' + (it.on === false ? ' dis' : '');
+  r.setAttribute('role', 'radiogroup');
+  r.setAttribute('aria-label', it.label);
+  r.innerHTML = `<span class="mic">${svg(it.icon)}</span>`;
+  const l = document.createElement('span');
+  l.className = 'mlabel';
+  l.textContent = it.label;
+  r.append(l);
+  for (const [v, text] of it.choices) {
+    const b = document.createElement('button');
+    b.className = 'mpick' + (v === it.value ? ' on' : '') + (v === it.now ? ' now' : '');
+    b.dataset.value = v;
+    b.textContent = text;
+    b.disabled = it.on === false;
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', v === it.value ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      setMode('bar');
+      if (v !== it.value)
+        it.pick(v);
+    });
+    r.append(b);
+  }
+  return r;
+}
 function menuButton(it, labelled) {
+  if (it.choices)
+    return menuChoice(it);
   const b = document.createElement('button');
   b.innerHTML = labelled ? `<span class="mic">${svg(it.icon)}</span>` : svg(it.icon);
   const l = document.createElement('span');
@@ -1153,7 +1196,7 @@ function tileFor(t) {
   if (hostOf(t.url)) {
     const site = document.createElement('div');
     site.className = 'csite';
-    hostEnd(site, hostOf(t.url));
+    site.append(hostEnd(document.createElement('div'), hostOf(t.url)));
     text.append(site);
   }
   card.append(text);
@@ -1168,6 +1211,7 @@ function tileFor(t) {
   x.setAttribute('aria-label', 'Close tab');
   x.innerHTML = svg('closeapp');
   tile.append(card, x);
+  tileIcon(text, t.icon);
   pressable(tile, () => setHousekeeping(true));
   pressable(x, null, 'down');
   tile.addEventListener('click', (e) => {
@@ -1189,6 +1233,34 @@ function tileFor(t) {
   tile.addEventListener('contextmenu', (e) => e.preventDefault());
   return tile;
 }
+
+// The site's icon (main/dial.js icons): before the site's name, on a pinned
+// tab (which has no room for the name) before the title.
+function tileIcon(text, icon) {
+  const old = text.querySelector('.cicon');
+  if (old)
+    old.remove();
+  if (!icon || !icon.startsWith('data:image/'))
+    return;
+  const img = document.createElement('img');
+  img.className = 'cicon';
+  img.alt = '';
+  img.src = icon;
+  if (text.closest('.pinned') || !text.querySelector('.csite'))
+    text.prepend(img);
+  else
+    text.querySelector('.csite').prepend(img);
+}
+api.on('icons', () => {   // one came while the tab view shows
+  if (mode === 'grid')
+    api.invoke('get', { what: 'icons' }).then((l) => {
+      for (const { id, icon } of l || []) {
+        const text = document.querySelector(`.tile[data-id="${id | 0}"] .ctext`);
+        if (text)
+          tileIcon(text, icon);
+      }
+    }).catch(() => {});
+});
 
 // Pressed (after a moment, not while scrolling) and press and hold (Qt's
 // 800 ms; HOLD_MS in panels.js): touch events, and a mouse on a PC.

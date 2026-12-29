@@ -361,6 +361,7 @@ body.full .backdrop { display: block; }
   flex-direction: column;
 }
 body.editing .editor { display: flex; }
+.editor.dialling { top: 0; }
 
 .editrow {
   position: relative;
@@ -390,17 +391,39 @@ body.editing .editor { display: flex; }
 #addr::placeholder, #findtext::placeholder { color: var(--secondary); }
 #addr::selection, #findtext::selection { background: var(--hlbg); color: var(--primary); }
 
+/* the speed dial: the window's height over the field. The sites from the
+   bottom up (nearest the thumb), scrolling when there are more than fit; the
+   pinned ones under a line, always in view */
 .dial {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dial[hidden], .dialpins[hidden] { display: none; }
+.dialmost {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: max(var(--cutout-top, 0px), var(--pad-l)) var(--pad-m) var(--pad-m);
+}
+.dialmost > .dialgrid { margin-top: auto; }
+.dialgrid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-content: start;
-  max-height: 60vh;
+  row-gap: calc(1.5 * var(--pad-m));
+}
+.dialpins {
+  flex: none;
+  max-height: 50%;
   overflow-y: auto;
   padding: var(--pad-l) var(--pad-m) var(--pad-m);
-  row-gap: var(--pad-m);
-  border-top: 1px solid var(--edge);
+  border-top: 1px solid;
+  border-image: linear-gradient(90deg, transparent var(--margin), var(--edge) var(--margin), var(--edge) calc(100% - var(--margin)), transparent calc(100% - var(--margin))) 1;
 }
-.dial[hidden] { display: none; }
 .dial .cmenu { grid-column: 1 / -1; }
 .dtile {
   display: flex;
@@ -502,10 +525,22 @@ body.editing .editor { display: flex; }
 body.menuopen .menu { display: flex; }
 .menulist {
   padding: var(--pad-m) 0;
-  max-height: 64vh;
+  /* as high as its rows, up to the window's top (it scrolls only past that) */
+  max-height: calc(100vh - var(--band-h) - var(--item-m) - 3 * var(--pad-m) - var(--cutout-top, 0px));
+  box-sizing: border-box;
   overflow-y: auto;
 }
 .menugroup + .menugroup { margin-top: var(--pad-l); }
+.mrow {
+  display: flex;
+  align-items: center;
+  height: var(--item-s);
+  padding-right: calc(var(--margin) - var(--pad-m));
+}
+.mrow.dis .mic, .mrow.dis .mlabel { opacity: 0.4; }
+.menulist .mrow button { width: auto; flex: none; padding: 0 var(--pad-m); font-size: var(--fs-s); color: var(--secondary); }
+.menulist .mrow button.now { text-decoration: underline; text-underline-offset: 0.3em; }
+.menulist .mrow button.on { color: var(--hl); }
 .menulist button {
   display: flex;
   align-items: center;
@@ -616,8 +651,9 @@ body.housekeeping .tile { transform: scale(0.9); }
 }
 .card .ctext { position: absolute; left: 7.5cqw; right: 7.5cqw; top: 58cqh; }
 .card.noshot .ctext { top: 12cqh; }
+.card .ctext { text-rendering: geometricPrecision; }
 .card .ctitle {
-  font-size: 9.2cqw;
+  font-size: 10.6cqw;
   line-height: 1.2;
   color: var(--primary);
   display: -webkit-box;
@@ -629,13 +665,15 @@ body.housekeeping .tile { transform: scale(0.9); }
 .card.noshot .ctitle { -webkit-line-clamp: 4; }
 .card .csite {
   margin-top: 1.8cqw;
-  font-size: 7.2cqw;
+  font-size: 8.8cqw;
   line-height: 1.2;
   color: var(--hl);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
 }
+.card .csite > .hostend { min-width: 0; }
+.cicon { flex: none; width: 10cqw; height: 10cqw; margin-right: 2.5cqw; object-fit: contain; border-radius: 1.5cqw; }
+.tile.pinned .cicon { display: block; width: 16cqw; height: 16cqw; margin: 0 0 2cqw; }
 .card::after {
   content: '';
   position: absolute;
@@ -693,7 +731,8 @@ body.housekeeping .tile { transform: scale(0.9); }
 .tile.pinned .card .shot { height: 55%; }
 .tile.pinned .card .ctext { top: 52cqh; }
 .tile.pinned .card.noshot .ctext { top: 12cqh; }
-.tile.pinned .card .ctitle { -webkit-line-clamp: 2; font-size: 11cqw; }
+.tile.pinned .card .ctitle { -webkit-line-clamp: 2; font-size: 12.5cqw; }
+.tile.pinned .card .cicon ~ .ctitle { -webkit-line-clamp: 1; }
 .tile.pinned .card .csite { display: none; }
 .cpin {
   position: absolute;

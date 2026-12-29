@@ -4,18 +4,29 @@
 // they say Myoni is, as pages and their workers say it (main/identity.js).
 // A service worker belongs to no tab, so the DevTools agent that gives tabs
 // their identity can't reach it (it closes at the agent's first command).
-// Its user agent is the app's (app.userAgentFallback, the identity's); its
+// Its user agent is the app's (app.userAgentFallback), which isn't what every
+// site is told, so main is asked for this one's (sw:sees); its
 // navigator.userAgentData said Linux and desktop, and its languages the
 // first only. Here, in the worker's own world before its script: the
 // client-hint platform and mobile bit that go with the user agent, and the
 // languages each followed by its base language, as pages list them.
 'use strict';
 
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
+
+let sees = null;
+try { sees = ipcRenderer.sendSync('sw:sees'); } catch (e) { /* the app's user agent then */ }
 
 try {
-  contextBridge.executeInMainWorld({ func: () => {
-    const ua = String(self.navigator && navigator.userAgent);
+  contextBridge.executeInMainWorld({ args: [sees && typeof sees.ua === 'string' ? sees.ua : ''], func: (told) => {
+    const ua = told || String(self.navigator && navigator.userAgent);
+    const N = self.WorkerNavigator && WorkerNavigator.prototype;
+    if (N && ua !== navigator.userAgent)
+      for (const [k, v] of [['userAgent', ua], ['appVersion', ua.replace(/^Mozilla\//, '')]]) {
+        const d = Object.getOwnPropertyDescriptor(N, k);
+        if (d && d.get)
+          Object.defineProperty(N, k, Object.assign({}, d, { get: { [k]() { return v; } }[k] }));
+      }
     const android = /\(Linux; Android /.test(ua);
     const mobile = / Mobile /.test(ua);
     const P = self.NavigatorUAData && NavigatorUAData.prototype;

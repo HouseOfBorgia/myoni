@@ -147,6 +147,7 @@
     try {
       await document.fonts.ready;
     } catch (e) { /* the fallback font */ }
+    g.textRendering = 'geometricPrecision';   // letters where they belong, not on whole pixels
     const pad = Math.round(w * 0.075);
     const free = q.buttons ? Math.round(h * 0.2) : Math.round(h * 0.05);  // lipstick's button row
     const img = await load(q.img);
@@ -161,11 +162,11 @@
     g.textBaseline = 'top';
     let y = img ? top - Math.round(h * 0.04) : top;
     // what plays in another tab: two small lines above the button row
-    const nowSize = Math.round(w * 0.065);
+    const nowSize = Math.round(w * 0.078);
     const nowH = q.now ? Math.round(nowSize * 2.6) : 0;
     const room = h - free - y - nowH;
 
-    const big = Math.round(w * 0.092);
+    const big = Math.round(w * 0.106);
     g.font = `${big}px ${FONT}`;
     g.fillStyle = primary;
     const titleLines = wrap(g, q.title, w - 2 * pad, Math.max(1, Math.min(4, Math.floor((room * 0.7) / (big * 1.2)))));
@@ -174,7 +175,7 @@
       y += Math.round(big * 1.2);
     }
     if (q.sub) {
-      const small = Math.round(w * 0.072);
+      const small = Math.round(w * 0.088);
       y += Math.round(small * 0.25);
       g.font = `${small}px ${FONT}`;
       g.fillStyle = q.kind === 'media' ? secondary : hl;
@@ -227,7 +228,7 @@
       }
     }
     if (!q.buttons && q.kind === 'page' && q.count > 1 && !q.now) {
-      const small = Math.round(w * 0.065);
+      const small = Math.round(w * 0.078);
       g.font = `${small}px ${FONT}`;
       g.fillStyle = secondary;
       const t = `${q.count} tabs${q.priv ? ' · private' : ''}`;

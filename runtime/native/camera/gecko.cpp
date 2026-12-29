@@ -63,6 +63,9 @@ struct Running : CameraListener {
   }
 };
 
+// start() and stop() come from any thread of the app's; list guards running
+// and retired (never held while waiting for a callback to end)
+std::mutex list;
 std::vector<std::unique_ptr<Running>> running;
 // stopped ones are kept: a frame callback just starting on the camera's
 // thread may still reach its listener (a few hundred bytes each)
@@ -132,10 +135,19 @@ int caps(int i, cam_cap *out, int max)
   return n;
 }
 
+// No more frames to the callback, and none in it any more.
+void finish(Running &r)
+{
+  std::unique_lock<std::mutex> g(r.mu);
+  r.stopping = true;
+  r.idle.wait(g, [&] { return r.busy == 0; });
+}
+
 int start(int i, const cam_cap *cap, cam_frame_cb cb, void *ctx)
 {
   if (!load() || i < 0 || i >= (int)infos.size())
     return -1;
+  std::lock_guard<std::mutex> l(list);
   if (running[i])
     return -1;
   std::unique_ptr<Running> r(new Running);
@@ -152,7 +164,11 @@ int start(int i, const cam_cap *cap, cam_frame_cb cb, void *ctx)
   c.fps = cap->fps;
   if (!r->cam->startCapture(c)) {
     fprintf(stderr, "[cam] gecko: can't start %s at %dx%d@%d\n", infos[i].id.c_str(), cap->w, cap->h, cap->fps);
+    // a frame may be on its way all the same: as in stop()
+    finish(*r);
     r->cam->setListener(nullptr);
+    r->cam.reset();
+    retired.push_back(std::move(r));
     return -1;
   }
   fprintf(stderr, "[cam] gecko: %s started at %dx%d@%d\n", infos[i].id.c_str(), cap->w, cap->h, cap->fps);
@@ -162,18 +178,19 @@ int start(int i, const cam_cap *cap, cam_frame_cb cb, void *ctx)
 
 void stop(int i)
 {
-  if (i < 0 || i >= (int)running.size() || !running[i])
-    return;
-  std::unique_ptr<Running> r = std::move(running[i]);
+  std::unique_ptr<Running> r;
   {
-    std::unique_lock<std::mutex> g(r->mu);
-    r->stopping = true;
-    r->idle.wait(g, [&] { return r->busy == 0; });
+    std::lock_guard<std::mutex> l(list);
+    if (i < 0 || i >= (int)running.size() || !running[i])
+      return;
+    r = std::move(running[i]);
   }
+  finish(*r);
   r->cam->stopCapture();
   r->cam->setListener(nullptr);
   fprintf(stderr, "[cam] gecko: %s stopped after %lu frames\n", infos[i].id.c_str(), r->frames);
   r->cam.reset();
+  std::lock_guard<std::mutex> l(list);
   retired.push_back(std::move(r));
 }
 

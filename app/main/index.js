@@ -36,6 +36,7 @@ const fs = require('fs');
 const { log, plain, logSites, uptime, cfg, fixup, displayHost, frameOrigin, topOrigin, WEB, dropLauncherLock } = require('./util');
 require('./guard');   // (before the modules that listen)
 const identity = require('./identity');
+const { Corners } = require('./corners');
 const crypto = require('crypto');
 let tldts = null;
 try { tldts = require('tldts-experimental'); } catch (e) { /* sites by host name then */ }
@@ -131,7 +132,7 @@ if (process.env.SFE_LOG) {
 for (const f of ['DIPS', 'DIPS-wal', 'DIPS-shm'])
   fs.rmSync(path.join(app.getPath('userData'), f), { force: true });
 const store = new Store(app.getPath('userData'));
-const dial = new Dial(store);   // the address editor's speed dial (main/dial.js)
+const dial = new Dial(store, () => uiSend('icons'));   // the address editor's speed dial (main/dial.js)
 // Black/white OLED fix: this panel lights pixels slowly from fully off, so
 // white text moving on pure black dims and turns purple until it stops (phone
 // video 2026-12-16; Sailfish Browser too). The EGL shim (runtime/native/eglshim)
@@ -280,12 +281,13 @@ if (!store.settings.thirdPartyCookies)
 }
 app.enableSandbox();  // every renderer, whatever its webPreferences say
 // requests no tab's DevTools agent sees (service workers, downloads): the
-// identity's user agent too (main/identity.js)
+// identity's user agent too, Android's for 'auto' (main/identity.js)
 app.userAgentFallback = identity.UA[store.settings.identity] || identity.UA.android;
 // Chromium's popup and dialog toolkits would be GTK here, which is a stand-in.
 Menu.setApplicationMenu(null);
 
 let win = null;
+let corners = null;  // the window's rounded corners (main/corners.js)
 let bar = null;      // the bar's WebContentsView
 let tabs = null;
 // sfoshelper and the keyboard bridge; word prediction read at each field's focus
@@ -340,7 +342,16 @@ function perfLabels() {
 }
 const perfOn = () => DEBUG && !!store.settings.perfLog;
 const statsOn = () => cfg.stats || perfOn();
-const privacy = new Privacy({ store, tabOf, perf, onPdf: (t, url) => pdf.caught(t, url) });
+// What the site at url is told Myoni is (main/identity.js): the choice for it
+// (the page menu), else the setting. A private tab's choices stay in memory
+// and go with the last private tab.
+const privSees = new Map();   // site -> 'auto', 'android', 'linux'
+function seesChoice(url, priv) {
+  const site = identity.siteOf(url);
+  return site ? (priv && privSees.get(site)) || store.siteIdentity(site) || 'auto' : 'auto';
+}
+const identityOf = (url, priv) => identity.kindOf(url, store.settings.identity, seesChoice(url, priv));
+const privacy = new Privacy({ store, tabOf, perf, identityOf, onPdf: (t, url) => pdf.caught(t, url) });
 const consent = new Consent({ on: () => !!store.settings.cookiePopups });
 const files = new Files({
   ask: (q) => uiSend('files', q),
@@ -464,6 +475,7 @@ function showPdf(t) {
     return;
   reader.close();
   pdf.show(t, win, t.view.getBounds(), [bar]);
+  layout();   // (the corners back over it)
 }
 const reader = new Reader({
   zoom: cfg.zoom,
@@ -754,6 +766,8 @@ function layout() {
   reader.setBounds({ x: 0, y: 0, width: W, height: pageH });
   pdf.setBounds({ x: 0, y: 0, width: W, height: pageH });
   sendFloat();
+  if (corners)
+    corners.place(W, H, L.fullscreen ? 0 : Math.round(16 * theme.unit() * cfg.zoom));
   if (L.fullscreen) {
     if (L.turn) {
       bar.setBounds({ x: 0, y: 0, width: W, height: H });
@@ -907,6 +921,8 @@ function pushState() {
         pinned: t.pinned,
         pw: t.pdf || reader.isOpen(t) ? '' : passwords.kind(t),   // a login form is there: the key
         desktop: t.desktop,
+        sees: seesChoice(t.url, t.priv),   // the menu's "Seen as", and what it comes to
+        seesNow: t.identity === 'linux' ? 'linux' : t.identity === 'android' ? 'android' : '',
         reader: reader.isOpen(t),
         pdf: !!t.pdf,
         pdfContents: !!(t.pdf && t.pdf.contents && pdf.isOpen(t)),
@@ -948,6 +964,18 @@ function setupSession(s, opts = {}) {
   } catch (e) {
     log(`service worker preload: ${e.message}`);
   }
+  // ... which asks here what its site is told (no tab, so by its scope)
+  const heard = new WeakSet();
+  s.serviceWorkers.on('running-status-changed', (d) => {
+    const w = d.runningStatus === 'starting' ? s.serviceWorkers.getWorkerFromVersionID(d.versionId) : null;
+    if (!w || heard.has(w))
+      return;
+    heard.add(w);
+    w.ipc.on('sw:sees', (e) => {
+      const kind = identityOf(w.scope, !!opts.priv);
+      e.returnValue = { kind, ua: identity.UA[kind] };
+    });
+  });
   privacy.attach(s, opts);
   consent.attach();
   perms.attach(s, opts);
@@ -1206,6 +1234,75 @@ function askLeave(t, redo) {
   log(`leave page? asked for ${host || 'a page'}`);
   showDialogs();
 }
+// The page menu's "Seen as": what this tab's site is told Myoni is, from now
+// on ('auto': as the setting says). Pages of the site load again, the shown
+// one now, others when next shown.
+function setSees(t, choice) {
+  const site = identity.siteOf(t.url);
+  if (!site || !identity.CHOICES.includes(choice))
+    return;
+  if (t.priv)
+    privSees.set(site, choice);
+  else
+    store.setSiteIdentity(site, choice === 'auto' ? null : choice);
+  log(`${site} is told ${choice}`);
+  for (const x of tabs.tabs) {
+    if (x.wc.isDestroyed() || x.priv !== t.priv || identity.siteOf(x.url) !== site)
+      continue;
+    if (x === t)
+      x.desktop = false;
+    x.applyIdentity();
+    if (x === t)
+      x.wc.reload();
+    else if (!x.pending && !x.restore)
+      x.reloadWhenShown = true;
+  }
+  pushState();
+}
+// A site that refuses Myoni as Android (403, or Cloudflare's check still
+// there after a while): offered as Linux, once a site and session, only where
+// the user hasn't chosen. Refused as Linux too: back as it was.
+const seesOffered = new Set();
+const CHECK_MS = 8000;
+function refusal(t) {
+  const url = t.url, site = identity.siteOf(url);
+  const trying = t.seesTrial === site && site;
+  t.seesTrial = '';
+  clearTimeout(t.seesTimer);
+  if (!site || t.pdf || (t.status !== 403 && !t.challenged))
+    return;
+  if (trying && t.status === 403 && !t.challenged) {
+    if (t.priv)
+      privSees.set(site, 'auto');
+    else
+      store.setSiteIdentity(site, null);
+    t.applyIdentity();
+    toast('Refused as Linux too: back to Automatic');
+    pushState();
+    return;
+  }
+  const key = (t.priv ? 'p ' : 'n ') + site;
+  const offer = () => {
+    if (t.wc.isDestroyed() || t.url !== url || t.identity !== 'android' || seesOffered.has(key) ||
+        seesChoice(url, t.priv) !== 'auto' || store.settings.identity !== 'auto' || t !== tabs.active)
+      return;
+    seesOffered.add(key);
+    log(`${site} refused (${t.challenged ? 'a check' : t.status}): Linux offered`);
+    dialogs.push({ id: `d${nextDialog++}`, tab: t, type: 'sees', host: displayHost(url), yes: 'Try Linux', no: 'Not now', stop: false, shown: false,
+                   message: `This site ${t.challenged ? 'is still checking' : 'refused'} Myoni, which it sees as Chromium on Android. It may let it in as Chromium on Linux. You can change this later under Seen as in the page menu.`,
+                   done: (ok) => {
+                     if (!ok || t.wc.isDestroyed() || identity.siteOf(t.url) !== site)
+                       return;
+                     setSees(t, 'linux');
+                     t.seesTrial = site;
+                   } });
+    showDialogs();
+  };
+  if (t.challenged)
+    t.seesTimer = setTimeout(() => { if (t.challenged) offer(); }, CHECK_MS);
+  else
+    offer();
+}
 // Tab sleeping (Settings, Performance, "Sleep background tabs"; step 12):
 // a tab out of sight for the set time has its page closed, so its renderer's
 // memory goes; shown again it comes back from its history, scrolled where it
@@ -1338,13 +1435,13 @@ function setupIpc() {
   ipcMain.handle('page:cfg', () => pageCfg());
   // The page preload's fingerprinting answers (preload/page.js), at
   // document start in every frame: presenting as Android (not "Desktop
-  // site", not the Linux identity), and the noise setting with this site's
+  // site", not a site told Linux), and the noise setting with this site's
   // seed: the top page's site and a secret of this session (private tabs
   // their own), so one site's readouts don't match another's or the next
   // session's.
   ipcMain.on('page:fp', (e) => {
     const t = tabOf(e.sender);
-    const android = !(t && t.desktop) && store.settings.identity !== 'linux';
+    const android = (t ? t.identity : identityOf(e.sender.getURL(), false)) === 'android';
     let seed = 0;
     if (store.settings.fpNoise) {
       let host = '';
@@ -1552,10 +1649,14 @@ function setupIpc() {
       return;
     }
     const ds = t.dialogs || (t.dialogs = { times: [], blocked: false, count: 0 });
+    if (ds.blocked) {   // (a page can ask thousands of times a second)
+      e.returnValue = DIALOG_QUIET;
+      return;
+    }
     const now = Date.now();
     ds.times = ds.times.filter((x) => now - x < 10000);
     ds.times.push(now);
-    if (!ds.blocked && ds.times.length > 4) {
+    if (ds.times.length > 4) {
       ds.blocked = true;
       log(`dialogs from tab ${t.id} stopped: a 5th in 10 s`);
     }
@@ -1614,11 +1715,17 @@ function setupIpc() {
     if (!t || e.senderFrame !== e.sender.mainFrame || !t.tr || t.tr.state !== 'on')
       return null;
     const { from, to } = t.tr;
+    // (trdom.js has three out at a time; many more waiting isn't it)
+    if ((t.trRuns || 0) >= 8)
+      return null;
+    t.trRuns = (t.trRuns || 0) + 1;
     try {
       return await translations.translate(from, to, Array.isArray(texts) ? texts : []);
     } catch (err) {
       trFailed(t, err);
       throw err;
+    } finally {
+      t.trRuns--;
     }
   });
   ipcMain.on('tr:progress', (e, r) => {
@@ -1784,7 +1891,7 @@ function setupIpc() {
       return [];
     if (tabs.active)
       await tabs.active.snapshot();
-    return tabs.tabs.map((t) => t.info());
+    return tabs.tabs.map((t) => Object.assign(t.info(), { icon: dial ? dial.icon(t) : '' }));
   });
   ipcMain.on('bar:size', (e, d) => {
     if (!fromBar(e) || !d)
@@ -1827,6 +1934,7 @@ function setupIpc() {
     switch (d.what) {
       case 'suggest': return store.suggest(String(d.text || '').slice(0, 200), 6);
       case 'dial': return dial ? dial.list() : [];
+      case 'icons': return tabs.tabs.map((t) => ({ id: t.id, icon: dial ? dial.icon(t) : '' }));   // the tab view's
       case 'bookmarks': return store.bookmarks();
       case 'history': return store.history(200, Math.max(0, d.offset | 0));
       case 'downloads': return downloads.list();
@@ -1950,6 +2058,9 @@ function setupIpc() {
       case 'dialog':          // answer to a page's alert / confirm / prompt
         settleDialog(String(d.id), !!d.ok, typeof d.text === 'string' ? d.text : '', !!d.stop);
         break;
+      case 'sees':            // the page menu's "Seen as"
+        setSees(t, d.value);
+        break;
       case 'permReset':
         perms.reset(String(d.origin || ''), String(d.perm || ''));
         break;
@@ -1969,7 +2080,7 @@ function setupIpc() {
           break;   // ('list', below)
         if (key === 'tabsSide' && d.value !== 'left' && d.value !== 'right')
           break;
-        if (key === 'identity' && d.value !== 'android' && d.value !== 'linux')
+        if (key === 'identity' && !identity.CHOICES.includes(d.value))
           break;
         if (key === 'dns' && !(d.value in DOH))
           break;
@@ -2010,7 +2121,7 @@ function setupIpc() {
           // next shown (all at once would load every tab together).
           if (key === 'identity' || key === 'fpNoise') {
             if (key === 'identity')
-              app.userAgentFallback = identity.UA[d.value];
+              app.userAgentFallback = identity.UA[d.value] || identity.UA.android;
             for (const x of tabs.tabs) {
               if (x.wc.isDestroyed())
                 continue;
@@ -2078,6 +2189,7 @@ function setupIpc() {
             .then(() => toast('Cookies and site data cleared'), () => toast('Clearing failed'));
           reader.clear();
           perms.clearSession();
+          privacy.forgetHints(s);
           log('cookies and site data cleared');
         }
         break;
@@ -2177,6 +2289,7 @@ function setupIpc() {
           reader.open(t, win, t.view.getBounds(), [bar]).then((ok) => {
             if (!ok)
               toast('No article found on this page');
+            layout();
           });
         }
         break;
@@ -2233,6 +2346,7 @@ function createWindow() {
     opts.height = +m[2];
   }
   win = new BaseWindow(opts);
+  corners = new Corners(win);
   // On a PC run the size option alone isn't always taken (Chromium's
   // headless display keeps 1x1); on the phone lipstick sizes the window.
   if (m)
@@ -2274,7 +2388,7 @@ function createWindow() {
   lipstick = new Lipstick({ helper: kbd, tabs, render: renderCover, background: setBackground,
                             close: () => app.quit() });
   tabs.outsideTest = (url) => lipstick.outside(url);
-  tabs.identityOf = () => store.settings.identity;
+  tabs.identityOf = identityOf;
   tabs.httpsFailed = (t, url, code) => privacy.upgradeFailed(t.wc.id, url, code);
   // what a tab shows, for its pictures: Myoni's PDF view when it has one
   tabs.shown = (t) => (pdf.isOpen(t) && pdf.view && !pdf.view.webContents.isDestroyed() ? pdf.view.webContents : null);
@@ -2307,7 +2421,15 @@ function createWindow() {
     setBackground(false);
   });
   tabs.on('session', (s) => setupSession(s, { priv: true }));
-  tabs.on('private-ended', () => { perms.clearPrivate(); reader.clear(true); });
+  tabs.on('private-ended', () => {
+    perms.clearPrivate();
+    reader.clear(true);
+    privSees.clear();
+    for (const k of [...seesOffered])
+      if (k.startsWith('p '))
+        seesOffered.delete(k);
+    privacy.forgetHints(tabs.privateSession());
+  });
   tabs.on('changed', () => pushState());
   tabs.on('activated', (t, old) => {
     reader.close();
@@ -2400,11 +2522,14 @@ function createWindow() {
   tabs.on('committed', (t) => passwords.left(t));   // (a new page, not a step that came to nothing)
   tabs.on('visited', (t) => {
     pageNav(t);
+    refusal(t);
     if (!t.priv)
       store.visit(t.url, t.title);
   });
   tabs.on('favicons', (t, urls) => {
-    if (!t.priv && dial)
+    if (dial && t.priv)
+      dial.privateFavicons(t, urls);
+    else if (dial)
       dial.favicons(t.url, urls);
   });
   tabs.on('titled', (t) => {

@@ -5,16 +5,19 @@
 // site, the one visited most), up to MAX tiles. Each with its site's icon:
 // the page's own (page-favicon-updated, normal tabs only), fetched in the
 // default session, drawn at 64 px as PNG and kept in the store per origin.
-// Icons Chromium's image decoder here can't read (ICO, SVG) leave the tile
-// with a letter.
+// The tab view shows them too (icons()). A private tab's is fetched in its own
+// session and kept with the tab only.
+// An SVG, which Electron's decoder can't read, leaves the tile with a letter
+// (ICO: main/ico.js).
 'use strict';
 
 const { nativeImage, session } = require('electron');
 const { log } = require('./util');
 const { fetchSafe } = require('./safefetch');
 const { sizeOf } = require('./imgsize');
+const { ico } = require('./ico');
 
-const MAX = 16;            // tiles in all
+const MAX = 20;            // tiles in all
 const MAX_BOOKMARKS = 8;   // bookmarks among them
 const ICON_PX = 64;
 const ICON_AGE = 7 * 24 * 3600 * 1000;   // an icon is fetched again after a week
@@ -26,8 +29,10 @@ const siteOf = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } ca
 const ICON_SIDE = 1024;    // an icon that says it is larger isn't decoded
 
 class Dial {
-  constructor(store) {
+  // changed(): a site's icon came
+  constructor(store, changed) {
     this.store = store;
+    this.changed = changed || (() => {});
     this.busy = new Set();   // origins being fetched
   }
 
@@ -79,6 +84,36 @@ class Dial {
       this.store.dialMark(url, 'hide');
   }
 
+  // A tab's icon for the tab view: '' if none is known
+  icon(t) {
+    const origin = originOf(t.url);
+    if (!origin)
+      return '';
+    if (t.priv)
+      return t.icon && t.icon.origin === origin ? t.icon.data : '';
+    const ic = this.store.icon(origin);
+    return (ic && ic.data) || '';
+  }
+
+  // A private tab's page named its icons: nothing of it is written anywhere
+  async privateFavicons(t, urls) {
+    const origin = originOf(t.url);
+    if (!origin || (t.icon && t.icon.origin === origin) || !Array.isArray(urls))
+      return;
+    t.icon = { origin, data: '' };
+    for (const u of urls.filter((x) => /^(https?:|data:image\/)/i.test(String(x))).slice(0, 4)) {
+      let img = null;
+      try { img = await this.decode(u, t.wc.session); } catch (e) { /* the next one */ }
+      if (!t.icon || t.icon.origin !== origin || t.wc.isDestroyed())
+        return;   // another site by now
+      if (img) {
+        t.icon.data = img;
+        this.changed();
+        return;
+      }
+    }
+  }
+
   // A normal tab's page named its icons: the first one that reads, kept
   // for its origin unless a fresh one is already there.
   favicons(pageUrl, urls) {
@@ -97,6 +132,7 @@ class Dial {
           if (img) {
             this.store.setIcon(origin, img);
             log(`site icon kept for ${origin}`);
+            this.changed();
             return;
           }
         } catch (e) { /* the next one */ }
@@ -104,7 +140,7 @@ class Dial {
     })().finally(() => this.busy.delete(origin));
   }
 
-  async decode(u) {
+  async decode(u, ses = session.defaultSession) {
     let buf;
     if (/^data:/i.test(u)) {
       const m = /^data:image\/[a-z+.-]+;base64,(.*)$/i.exec(u);
@@ -113,17 +149,24 @@ class Dial {
       buf = Buffer.from(m[1], 'base64');
     } else {
       // public addresses only, at most ICON_BYTES read (main/safefetch.js)
-      const r = await fetchSafe(session.defaultSession, u, { max: ICON_BYTES, timeout: 5000 });
+      const r = await fetchSafe(ses, u, { max: ICON_BYTES, timeout: 5000 });
       if (!r)
         return null;
       buf = r.buf;
     }
     if (!buf.length || buf.length > ICON_BYTES)
       return null;
-    const said = sizeOf(buf);
-    if (!said || said.width > ICON_SIDE || said.height > ICON_SIDE)
-      return null;
-    let img = nativeImage.createFromBuffer(buf);
+    let img = null;
+    const inIco = ico(buf, ICON_PX);
+    if (inIco && inIco.bgra) {
+      img = nativeImage.createFromBitmap(inIco.bgra, { width: inIco.width, height: inIco.height });
+    } else {
+      buf = inIco ? inIco.png : buf;
+      const said = sizeOf(buf);
+      if (!said || said.width > ICON_SIDE || said.height > ICON_SIDE)
+        return null;
+      img = nativeImage.createFromBuffer(buf);
+    }
     if (img.isEmpty())
       return null;
     const { width, height } = img.getSize();

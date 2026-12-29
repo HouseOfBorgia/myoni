@@ -27,6 +27,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebContentsView, protocol, session } = require('electron');
 const { log, displayHost, WEB } = require('./util');
+
+const VALUES_MAX = 4e6;   // characters of filled-in form fields kept for a PDF, all together
 const { watchTaps } = require('./taps');
 
 const SCHEME = 'myoni-pdf';
@@ -329,8 +331,14 @@ class Pdf {
       const v = d.value;
       const ok = typeof v === 'boolean' || (typeof v === 'string' && v.length <= 100000) ||
         (Array.isArray(v) && v.length <= 1000 && v.every((x) => typeof x === 'string' && x.length <= 1000));
+      const len = (x) => (typeof x === 'string' ? x.length : Array.isArray(x) ? x.reduce((n, y) => n + y.length, 0) : 1);
       if (typeof d.id !== 'string' || !/^[\w-]{1,40}$/.test(d.id) || !ok || (!t.pdf.values.has(d.id) && t.pdf.values.size >= 5000))
         return;
+      // (all of them together too: the main process keeps them)
+      const all = (t.pdf.valuesLen || 0) - (t.pdf.values.has(d.id) ? len(t.pdf.values.get(d.id)) : 0) + len(v);
+      if (all > VALUES_MAX)
+        return;
+      t.pdf.valuesLen = all;
       const first = !t.pdf.values.size;
       t.pdf.values.set(d.id, v);
       if (first) {
@@ -358,7 +366,8 @@ class Pdf {
       this.pages.set(t.pdf.url, n);
       if (this.pages.size > 200)
         this.pages.delete(this.pages.keys().next().value);
-    } else if (ch === 'link' && typeof d === 'string' && WEB.test(d) && d.length < 100000) {
+    } else if (ch === 'link' && typeof d === 'string' && /^https?:/i.test(d) && d.length < 100000 && Date.now() - this.tapped < 5000) {
+      this.tapped = 0;   // (one a tap: a document's own script can't open tabs)
       this.opts.link(t, d);
     } else if (ch === 'error') {
       log(`pdf: the viewer couldn't show it (${String(d).slice(0, 120)})`);

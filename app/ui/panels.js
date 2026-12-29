@@ -342,9 +342,10 @@ function fillPanel() {
       ], 'Hides the names of the sites you open from the network. Turn it off for Wi-Fi with a sign-in page');
       // what sites are told (main/identity.js), the noise (preload/page.js)
       pickOne('Present as', 'identity', [
+        { value: 'auto', text: 'Automatic' },
         { value: 'android', text: 'Chromium on Android' },
         { value: 'linux', text: 'Chromium on Linux' },
-      ], 'Android gets phone layouts and stands out less; Linux is the truth');
+      ], 'Automatic is Android, which gets phone layouts and stands out less, and Linux for sites that turn it away. One site\'s own choice is in the page menu, Seen as');
       sw('Fingerprint noise', 'Makes it harder for sites to recognise this phone, though a determined one can get around it. Now and then a site\'s checks fail', 'fpNoise');
 
       passwordSettings(body);   // (passwords.js)

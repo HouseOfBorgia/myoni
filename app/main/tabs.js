@@ -209,8 +209,15 @@ class Tab {
       this.reloadWhenShown = false;   // a new page has the settings of now
       this.mgr.emit('committed', this);
     });
+    // what the site is told Myoni is goes with the address (main/identity.js)
+    wc.on('did-redirect-navigation', (e) => {
+      if (e.isMainFrame)
+        this.identifyFor(e.url);
+    });
     wc.on('did-start-navigation', (e) => {
       if (e.isMainFrame && !e.isSameDocument) {
+        this.identifyFor(e.url);
+        this.challenged = false;   // (main/privacy.js: the site answers with a check)
         // the site that sent the tab here ('': Myoni did, for the user)
         this.sentBy = e.initiator ? String(e.initiator.origin || 'null') : '';
         this.ensureZoom();
@@ -227,6 +234,8 @@ class Tab {
         this.url = shown;
         this.mgr.save();
       }
+      if (shown && !wc.isLoading() && !this.fromPage)
+        this.identifyFor(shown);
       changed();
     });
     wc.on('did-navigate', (e, url, code) => {
@@ -368,10 +377,24 @@ class Tab {
     fn();
   }
 
-  // What the tab tells sites it is (main/identity.js): "Desktop site", or
-  // the setting's identity
+  // What the tab tells the site at url it is (main/identity.js): "Desktop
+  // site", or what the site's choice and the setting say
+  identityAt(url) {
+    return this.desktop ? 'desktop' : this.mgr.identityKind(url, this.priv);
+  }
+
   applyIdentity() {
-    identity.apply(this.wc, this.desktop ? 'desktop' : this.mgr.identityKind());
+    this.identity = this.identityAt(this.url);
+    identity.apply(this.wc, this.identity);
+  }
+
+  // on the way to url
+  identifyFor(url) {
+    const k = this.identityAt(url);
+    if (k === this.identity || this.wc.isDestroyed())
+      return;
+    this.identity = k;
+    identity.apply(this.wc, k, true);
   }
 
   setDesktop(on) {
@@ -464,13 +487,13 @@ class TabManager extends EventEmitter {
     this.privSession = null;
   }
 
-  // A link for another app (mailto:, tel:, ...): true if it is one. The
-  // 'outside' listener decides (main/lipstick.js); at most one a second.
-  // the identity setting (index.js sets identityOf)
-  identityKind() {
-    return this.identityOf ? this.identityOf() : 'android';
+  // what the site at url is told (index.js sets identityOf)
+  identityKind(url, priv) {
+    return this.identityOf ? this.identityOf(url, priv) : 'android';
   }
 
+  // A link for another app (mailto:, tel:, ...): true if it is one. The
+  // 'outside' listener decides (main/lipstick.js); at most one a second.
   // fromPage: the page asked (window.open, a navigation), so only within 5 s
   // of the user's tap or key in it, one each; otherwise refused (and still
   // true: handled).

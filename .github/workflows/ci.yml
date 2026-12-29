@@ -78,6 +78,10 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/filetest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/files"
           xvfb-run -a -s '-screen 0 1280x1024x24' \
+            node tools/sitetest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/site"
+          xvfb-run -a -s '-screen 0 1280x1024x24' \
+            node tools/fptest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/fp"
+          xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/spooftest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/spoof"
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/permtest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/perm"

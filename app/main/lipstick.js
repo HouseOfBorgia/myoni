@@ -24,6 +24,7 @@ const { fetchSafe } = require('./safefetch');
 const { sizeOf } = require('./imgsize');
 const artwork = require('./artwork');
 
+const ART_WORLD = 1011;  // (999 is the preload's)
 const ART_MAX = 4 * 1024 * 1024;
 const ART_SIDE = 3200;   // px: podcasts' pictures go up to 3000
 const TEXT_MAX = 300;    // of a title: more than the cover shows
@@ -216,9 +217,10 @@ class Lipstick {
     return Promise.race([p, new Promise((r) => setTimeout(() => r(null), 1500))]);
   }
 
-  // What the page says it plays, from its world (main/artwork.js).
+  // What the page says it plays, read from a world of Myoni's own in it
+  // (main/artwork.js).
   metadata(t) {
-    const p = t.wc.executeJavaScript(artwork.PAGE, false).then((r) => {
+    const p = t.wc.executeJavaScriptInIsolatedWorld(ART_WORLD, [{ code: artwork.PAGE }]).then((r) => {
       if (!r || typeof r !== 'object')
         return null;
       return { title: String(r.title || '').slice(0, 200), artist: String(r.artist || '').slice(0, 200), art: artwork.pick(r) };

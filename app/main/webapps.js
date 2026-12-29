@@ -60,7 +60,7 @@ function execSafe(url) {
 
 // Desktop-entry strings stay on one line.
 function oneLine(s) {
-  return String(s).replace(/[\r\n\t]+/g, ' ').replace(/\\/g, '\\\\').trim();
+  return String(s).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, ' ').replace(/\\/g, '\\\\').trim();
 }
 
 // mimeapps.list text s without the line "<mime>=<id>;" (M4.3 wrote one;

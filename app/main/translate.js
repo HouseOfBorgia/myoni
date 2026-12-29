@@ -239,7 +239,8 @@ class Translations {
     return models;
   }
 
-  // One model file: gunzipped to <dest>.part, its size and SHA-256 checked,
+  // One model file: gunzipped to a new <dest>.<random>.part (two downloads
+  // of one never write to the same file), its size and SHA-256 checked,
   // then in place.
   // Deleted meanwhile (gen no longer this.gen): stopped, nothing written.
   async fetchFile(file, dest, more, gen = this.gen) {
@@ -249,7 +250,13 @@ class Translations {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const ac = new AbortController();
     this.aborts.add(ac);
-    const part = dest + '.part';
+    const part = `${dest}.${crypto.randomBytes(6).toString('hex')}.part`;
+    // (what a run that was killed left behind)
+    try {
+      for (const f of fs.readdirSync(path.dirname(dest)))
+        if (f.endsWith('.part') && Date.now() - fs.statSync(path.join(path.dirname(dest), f)).mtimeMs > 3600e3)
+          fs.rmSync(path.join(path.dirname(dest), f), { force: true });
+    } catch (e) { /* gone meanwhile */ }
     const h = crypto.createHash('sha256');
     let n = 0, zn = 0;
     // the download past its pinned (gzipped) size and a little: stopped
@@ -277,7 +284,7 @@ class Translations {
           h.update(c);
           cb(null, c);
         } }),
-        fs.createWriteStream(part), { signal: ac.signal });
+        fs.createWriteStream(part, { flags: 'wx' }), { signal: ac.signal });
     } catch (e) {
       fs.rmSync(part, { force: true });
       throw new Error(gone() ? 'the language models were deleted' : `a language model could not be downloaded (${e.message})`);

@@ -6,7 +6,10 @@
 // its local network (Local Network Access); a fetch from the main process
 // goes around that, so here: http(s) only, no user:password, every host
 // (each redirect's too) resolved and refused when any of its addresses is
-// loopback, private, link-local, multicast or otherwise not public; no
+// loopback, private, link-local, multicast or otherwise not public, and the
+// answer dropped when the address it came from is one (a name that says one
+// thing when asked and another when connected to: refused, main/privacy.js
+// asks before the headers go on); no
 // cookies; at most `max` bytes read (the request ends there) and `timeout`
 // ms for all of it. Any failure is null.
 'use strict';
@@ -99,6 +102,16 @@ async function publicUrl(ses, s) {
   return (await hostPublic(ses, u.hostname)) ? u : null;
 }
 
+// The requests under way here, by address -> how many: main/privacy.js knows
+// them by it (Electron tells the address connected to only there).
+const asked = new Map();
+// a response's headers (webRequest's details): true to drop it
+function fromInside(d) {
+  if (!d.ip || d.webContentsId || !asked.has(d.url))
+    return false;
+  return !(ipPublic(d.ip) || (TEST_LOCAL && loopback(d.ip)));
+}
+
 // One GET, no redirects followed: -> { redirect: url } | { buf, type } | null.
 // (Electron cancels a redirect not followed in its event, and the next
 // host's check is asynchronous: fetchSafe asks again instead.)
@@ -111,11 +124,14 @@ function once(ses, url, max, left) {
         return;
       done = true;
       clearTimeout(timer);
+      const n = asked.get(url) - 1;
+      if (n > 0) asked.set(url, n); else asked.delete(url);
       if (req && (v === null || v.redirect))
         try { req.abort(); } catch (e) { /* ended */ }
       resolve(v);
     };
     const timer = setTimeout(() => finish(null), left);
+    asked.set(url, (asked.get(url) || 0) + 1);
     req = net.request({ url, session: ses, redirect: 'manual', credentials: 'omit', useSessionCookies: false });
     req.on('redirect', (status, method, to) => finish({ redirect: String(to) }));
     req.on('response', (res) => {
@@ -166,4 +182,4 @@ async function fetchSafe(ses, url, { max, timeout = 5000, redirects = 5 } = {}) 
   return null;
 }
 
-module.exports = { fetchSafe, ipPublic, hostPublic, publicUrl };
+module.exports = { fetchSafe, fromInside, ipPublic, hostPublic, publicUrl };

@@ -19,6 +19,7 @@ create table if not exists bookmarks (
 create table if not exists perms (
   origin text not null, perm text not null, allow integer not null,
   primary key (origin, perm));
+create table if not exists sites (site text primary key, identity text not null);
 create table if not exists downloads (
   id integer primary key autoincrement, url text not null, path text not null,
   mime text not null default '', total integer not null default 0,
@@ -52,7 +53,7 @@ const DEFAULTS = {
   passwords: true,        // logins filled and saved, once there is a vault (main/passwords.js)
   passwordsLock: '5',     // ... locked after so many minutes unused: '1', '5', '15', '60'
   search: 'https://duckduckgo.com/?q=%s',
-  identity: 'android',    // what sites are told Myoni is: 'android' or 'linux' (main/identity.js)
+  identity: 'auto',       // what sites are told Myoni is: 'auto', 'android' or 'linux' (main/identity.js)
   fpNoise: false,         // canvas, WebGL and audio readouts noised per site (preload/page.js)
   httpsUpgrade: true,     // http addresses tried over https first (main/index.js)
   dns: 'off',             // encrypted DNS: 'off', 'quad9', 'mullvad', 'cloudflare'
@@ -271,6 +272,24 @@ class Store {
 
   perms() {
     return this.st('select origin, perm, allow from perms order by origin, perm').all();
+  }
+
+  // ---- what a site is told Myoni is (the page menu; main/identity.js):
+  // 'android' or 'linux'; none = as the setting says
+  siteIdentity(site) {
+    const r = this.st('select identity from sites where site = ?').get(site);
+    return r ? r.identity : '';
+  }
+
+  setSiteIdentity(site, identity) {
+    if (identity)
+      this.st('insert or replace into sites (site, identity) values (?, ?)').run(site, identity);
+    else
+      this.st('delete from sites where site = ?').run(site);
+  }
+
+  siteIdentities() {
+    return this.st('select site, identity from sites order by site').all();
   }
 
   // ---- downloads

@@ -124,18 +124,32 @@ try {
   const fp = ipcRenderer.sendSync('page:fp');
   if (fp && (fp.android || fp.noise)) {
     contextBridge.executeInMainWorld({ args: [fp], func: (F) => {
+      // For a window, then for the blank frames in it as they are first
+      // touched: Electron runs no preload in a frame's first, empty page, and
+      // its functions were the real ones there (its answers too: a bot check
+      // that asks both saw plugins in the frame and none in the page).
+      const ap = Reflect.apply;
+      const source = Function.prototype.toString;
+      const install = (window) => {
+      const { Navigator, Document, ImageData, screen, document, Event, OffscreenCanvas,
+              CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D, HTMLCanvasElement, HTMLIFrameElement } = window;
       const getter = (proto, key, wrap) => {
         const d = proto && Object.getOwnPropertyDescriptor(proto, key);
         if (!d || !d.get)
           return;
         const real = d.get;
-        Object.defineProperty(proto, key, Object.assign({}, d, { get: { [key]() { return wrap(real.call(this)); } }[key] }));
+        Object.defineProperty(proto, key, Object.assign({}, d, { get: { [key]() { return wrap(ap(real, this, [])); } }[key] }));
       };
+      // (Reflect.apply, taken here: a page's own Function.prototype.call or
+      // apply would be handed the real method)
+      const REAL = new Map();   // prototype -> its real getImageData
       const method = (proto, key, wrap) => {
         const real = proto && proto[key];
         if (typeof real !== 'function')
           return;
-        Object.defineProperty(proto, key, { value: { [key](...a) { return wrap.call(this, real, a); } }[key], writable: true, configurable: true, enumerable: true });
+        if (key === 'getImageData')
+          REAL.set(proto, real);
+        Object.defineProperty(proto, key, { value: { [key](...a) { return ap(wrap, this, [real, a]); } }[key], writable: true, configurable: true, enumerable: true });
       };
       if (F.android) {
         // an empty PluginArray / MimeTypeArray: the real one, seen empty
@@ -197,9 +211,9 @@ try {
         const ANGLE = /^ANGLE \((.+?), (.+), (?:OpenGL ES|OpenGL|Vulkan)[^)]*\)$/;
         for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
           method(C && C.prototype, 'getParameter', function (real, a) {
-            const v = real.apply(this, a);
+            const v = ap(real, this, a);
             if ((a[0] === 0x9245 || a[0] === 0x9246) && typeof v === 'string') {
-              const m = ANGLE.exec(String(real.call(this, 0x9246)));
+              const m = ANGLE.exec(String(ap(real, this, [0x9246])));
               if (m)
                 return a[0] === 0x9245 ? m[1] : m[2];
             }
@@ -209,86 +223,139 @@ try {
       }
       if (F.noise) {
         // a hash of the seed and a position: the same each read
+        const imul = Math.imul, Math_trunc = Math.trunc, ArrayBuffer_isView = ArrayBuffer.isView;
         const h = (n) => {
-          let x = (F.seed ^ Math.imul(n, 0x9e3779b1)) >>> 0;
-          x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-          x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+          let x = (F.seed ^ imul(n, 0x9e3779b1)) >>> 0;
+          x = imul(x ^ (x >>> 16), 0x85ebca6b);
+          x = imul(x ^ (x >>> 13), 0xc2b2ae35);
           return (x ^ (x >>> 16)) >>> 0;
         };
-        // about one pixel in 48, its lowest red, green or blue bit flipped
-        const pixels = (data) => {
-          for (let i = 0; i < data.length; i += 4) {
-            const r = h(i >> 2);
-            if (r % 48 === 0)
-              data[i + ((r >>> 8) % 3)] ^= 1;
+        // about one pixel in 24 with its lowest red, green or blue bit set
+        // to what the hash says (set, not flipped: a readout drawn back and
+        // read again would have flipped it back), by its place on the
+        // canvas (x0, y0: the readout's corner), so a part read alone and
+        // the whole say the same. Untouched (clear) pixels stay so.
+        const pixels = (data, w, x0, y0, up) => {
+          for (let i = 0, x = 0, y = 0; i + 3 < data.length; i += 4) {
+            if (data[i + 3] !== 0) {
+              const r = h((up ? y0 - y : y0 + y) * 32768 + x0 + x);
+              if (r % 24 === 0) {
+                const k = i + ((r >>> 8) % 3);
+                data[k] = (data[k] & 0xfe) | ((r >>> 16) & 1);
+              }
+            }
+            if (++x === w) {
+              x = 0;
+              y++;
+            }
           }
         };
-        const MAX = 4096 * 4096;
-        const C2D = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
-        const realGet = C2D && C2D.getImageData;
-        method(C2D, 'getImageData', function (real, a) {
-          const d = real.apply(this, a);
-          pixels(d.data);
-          return d;
-        });
-        // a noised copy of a canvas, for its exports
-        const copy = (cv) => {
-          const w = cv.width, ht = cv.height;
-          if (!w || !ht || w * ht > MAX)
-            return cv;
-          const c = document.createElement('canvas');
-          c.width = w;
-          c.height = ht;
-          const x = c.getContext('2d');
-          x.drawImage(cv, 0, 0);
-          const d = realGet.call(x, 0, 0, w, ht);
-          pixels(d.data);
-          x.putImageData(d, 0, 0);
-          return c;
-        };
+        // What the page could swap for its own to get at the real readout,
+        // taken before its scripts run
+        const get = (proto, key) => { const d = proto && Object.getOwnPropertyDescriptor(proto, key); return d && d.get; };
+        const make = Document.prototype.createElement;
         const HC = window.HTMLCanvasElement && HTMLCanvasElement.prototype;
-        method(HC, 'toDataURL', function (real, a) { return real.apply(copy(this), a); });
-        method(HC, 'toBlob', function (real, a) { return real.apply(copy(this), a); });
-        for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+        const OC = window.OffscreenCanvas && OffscreenCanvas.prototype;
+        const C2D = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+        const O2D = window.OffscreenCanvasRenderingContext2D && OffscreenCanvasRenderingContext2D.prototype;
+        const dataOf = get(ImageData.prototype, 'data'), wOf = get(ImageData.prototype, 'width');
+        const STRIP = 1024;   // rows at a time: a huge canvas is noised too
+        method(C2D, 'getImageData', getData);
+        method(O2D, 'getImageData', getData);
+        function getData(real, a) {
+          const d = ap(real, this, a);
+          // (a negative size reads to the left of or above the corner)
+          const x = Math_trunc(a[0]), y = Math_trunc(a[1]), w = Math_trunc(a[2]), ht = Math_trunc(a[3]);
+          pixels(ap(dataOf, d, []), ap(wOf, d, []), w < 0 ? x + w : x, ht < 0 ? y + ht : y);
+          return d;
+        }
+        // a noised copy of a canvas, for its exports
+        const copier = (C, X, create) => {
+          if (!C || !X)
+            return null;
+          const wGet = get(C, 'width'), hGet = get(C, 'height'), context = C.getContext;
+          const draw = X.drawImage, read = REAL.get(X), write = X.putImageData;
+          return (cv) => {
+            const w = ap(wGet, cv, []), ht = ap(hGet, cv, []);
+            if (!w || !ht)
+              return cv;
+            const c = create(w, ht);
+            const x = ap(context, c, ['2d']);
+            ap(draw, x, [cv, 0, 0]);
+            for (let y = 0; y < ht; y += STRIP) {
+              const d = ap(read, x, [0, y, w, ht - y < STRIP ? ht - y : STRIP]);
+              pixels(ap(dataOf, d, []), w, 0, y);
+              ap(write, x, [d, 0, y]);
+            }
+            return c;
+          };
+        };
+        const wSet = HC && Object.getOwnPropertyDescriptor(HC, 'width').set, hSet = HC && Object.getOwnPropertyDescriptor(HC, 'height').set;
+        const copy = copier(HC, C2D, (w, ht) => {
+          const c = ap(make, document, ['canvas']);
+          ap(wSet, c, [w]);
+          ap(hSet, c, [ht]);
+          return c;
+        });
+        const Off = window.OffscreenCanvas;
+        const copyOff = copier(OC, O2D, (w, ht) => new Off(w, ht));
+        method(HC, 'toDataURL', function (real, a) { return ap(real, copy(this), a); });
+        method(HC, 'toBlob', function (real, a) { return ap(real, copy(this), a); });
+        if (copyOff)
+          method(OC, 'convertToBlob', function (real, a) { return ap(real, copyOff(this), a); });
+        const bufH = [window.WebGLRenderingContext, window.WebGL2RenderingContext].map((C) => get(C && C.prototype, 'drawingBufferHeight'));
+        [window.WebGLRenderingContext, window.WebGL2RenderingContext].forEach((C, n) => {
           method(C && C.prototype, 'readPixels', function (real, a) {
-            const r = real.apply(this, a);
+            const r = ap(real, this, a);
             const out = a[6];
-            if (out && ArrayBuffer.isView(out) && out.BYTES_PER_ELEMENT === 1)
-              pixels(out);
+            // (rows from the bottom: the same places as the canvas's exports)
+            if (out && ArrayBuffer_isView(out) && out.BYTES_PER_ELEMENT === 1)
+              pixels(a[7] ? out.subarray(a[7]) : out, a[2] | 0, a[0] | 0, ap(bufH[n], this, []) - 1 - (a[1] | 0), true);
             return r;
           });
-        }
+        });
         // audio: each sample scaled by a tiny factor of its own (below what
         // anyone hears: 1e-7), once per buffer
-        const done = new WeakSet();
-        const samples = (arr) => {
+        const done = new WeakSet(), has = WeakSet.prototype.has, add = WeakSet.prototype.add;
+        const samples = (arr, from) => {
           for (let i = 0; i < arr.length; i++)
-            arr[i] *= 1 + ((h(i + 7) & 0xff) - 128) * 1e-9;
+            arr[i] *= 1 + ((h(from + i + 7) & 0xff) - 128) * 1e-9;
         };
         const AB = window.AudioBuffer && AudioBuffer.prototype;
         method(AB, 'getChannelData', function (real, a) {
-          const d = real.apply(this, a);
-          if (!done.has(d)) {
-            done.add(d);
-            samples(d);
+          const d = ap(real, this, a);
+          if (!ap(has, done, [d])) {
+            ap(add, done, [d]);
+            samples(d, 0);
           }
           return d;
         });
         method(AB, 'copyFromChannel', function (real, a) {
-          const r = real.apply(this, a);
+          const r = ap(real, this, a);
           if (a[0] && typeof a[0].length === 'number')
-            samples(a[0]);
+            samples(a[0], a[2] | 0);   // (as the whole channel has them)
           return r;
         });
         const AN = window.AnalyserNode && AnalyserNode.prototype;
         method(AN, 'getFloatFrequencyData', function (real, a) {
-          const r = real.apply(this, a);
+          const r = ap(real, this, a);
           if (a[0])
             for (let i = 0; i < a[0].length; i++)
               a[0][i] += ((h(i + 11) & 0xff) - 128) * 1e-5;
           return r;
         });
       }
+      const into = (w) => {
+        try {   // (another site's frame throws; one with its own preload has them)
+          const f = w && w.document && w.HTMLIFrameElement && Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'contentWindow').get;
+          if (f && w !== window && ap(source, f, []).includes('[native code]'))
+            install(w);
+        } catch (e) { /* not ours to touch */ }
+      };
+      getter(HTMLIFrameElement && HTMLIFrameElement.prototype, 'contentWindow', (w) => { into(w); return w; });
+      getter(HTMLIFrameElement && HTMLIFrameElement.prototype, 'contentDocument', (d) => { into(d && d.defaultView); return d; });
+      };
+      install(window);
     } });
   }
 } catch (e) { /* the engine's own values then */ }

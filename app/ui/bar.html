@@ -40,7 +40,12 @@
 <div id="notice" class="notice">Copied to clipboard</div>
 
 <div id="editor" class="editor">
-  <div id="dial" class="dial glass" hidden></div>
+  <!-- the speed dial (bar.js renderDial): bookmarks and visited sites, then
+       the pinned ones, nearest the field and the keyboard -->
+  <div id="dial" class="dial glass" hidden>
+    <div class="dialmost"><div id="dialtiles" class="dialgrid"></div></div>
+    <div id="dialpins" class="dialgrid dialpins" hidden></div>
+  </div>
   <ul id="suggest" class="suggest glass"></ul>
   <div class="editrow glass">
     <input id="addr" type="text" inputmode="url" autocomplete="off" autocapitalize="off"
@@ -105,9 +110,9 @@
     </div>
   </div>
   <div class="gridbar">
-    <button id="gridpriv" class="btn" aria-label="Private tabs"></button>
-    <button id="gridnew" class="btn" aria-label="New tab"></button>
     <button id="griddone" class="btn" aria-label="Back to the page"></button>
+    <button id="gridnew" class="btn" aria-label="New tab"></button>
+    <button id="gridpriv" class="btn" aria-label="Private tabs"></button>
   </div>
 </div>
 

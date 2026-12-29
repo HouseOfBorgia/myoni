@@ -113,13 +113,16 @@ def write_json(path, d):
         f.write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
 
 
+# The titles this watcher has opened before. Only its own (GitHub Actions'):
+# anyone can open an issue with a title of this kind, which would have kept
+# the real one from being opened.
 def issues_titles(repo):
     titles = {}
     for state in ('open', 'closed'):
         for page in (1, 2, 3):
             l = getjson(f'{API}/repos/{repo}/issues?state={state}&per_page=100&page={page}')
             for i in l:
-                if 'pull_request' not in i:
+                if 'pull_request' not in i and (i.get('user') or {}).get('login') == 'github-actions[bot]':
                     titles[i['title']] = i
             if len(l) < 100:
                 break

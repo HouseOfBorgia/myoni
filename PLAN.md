@@ -1539,24 +1539,40 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
     there with all of Myoni's rights: read their changes before raising the versions.
   The README says these in short.
 
-- **After testing 0.5.0** (operator 2026-12-27, noted only, nothing coded):
+- **0.5.2** (operator 2026-12-29; coded, PC tests only, not built or on the phone yet):
+  - What sites are told, now per site (main/identity.js kindOf): "Desktop site", else the
+    choice for the site (page menu, **Seen as**: Auto, Android, Linux; kept by registered
+    domain in the table sites, a private tab's in memory), else the setting, whose new
+    default is Automatic: Android, and Linux for LINUX_SITES (web.whatsapp.com, the only one
+    seen to need it). Android stays the default: on 19 sites compared, Linux gave worse
+    layouts on four (Amazon, Facebook, eBay, Google Maps), a real 2.5x scale doesn't change
+    that. Decided as a navigation starts and at each redirect: the DevTools override for
+    pages, and main/privacy.js writes User-Agent in every request (wc.setUserAgent in the
+    middle of a load makes Chromium load the old page again). Service workers ask main by
+    their scope (sw:sees). A stored "android" from before stays Android, not Automatic.
+  - A site that refuses (403, or Cloudflare's check still there after 8 s): Linux offered,
+    once a site and session, never by itself; refused as Linux too, back to Automatic.
+  - Client hints a site asks for (Accept-CH) are sent, as Chrome does (identity.js Hints).
+    eBay asks for three and never got them. Whether its search works now: unknown, not tried
+    (no automated visits to real sites, operator 2026-12-29).
+  - Page menu as high as its rows. Tab view: back left, Private right; site icons (ICO read
+    by main/ico.js; SVG not). Speed dial: the window's height, 20 tiles, the pinned sites
+    under a line next to the field.
+  - Corners rounded by 16 units (main/corners.js: four small pictures over the views, not a
+    clip). To judge on the phone: against the panel's own corners, and with the OLED fix.
+  - Cover and tab view text about 15-20% larger, letters placed exactly. The cause of the
+    jagged look isn't known: on the PC it doesn't show, with the phone's font settings either.
+  - The 13 findings left from the audit: fixed (fingerprint noise, PDF forms and links, the
+    filter styles' sender, translation requests and downloads, dialogs, artwork, the address
+    really connected to, the camera's start and stop, the release watcher, web app entries).
+    The noise still doesn't reach workers, or a blank frame taken as window[0]; the camera
+    fix is compiled and the fuzz tests pass, but gecko.cpp itself only runs on the phone.
+  - Tests: tools/sitetest.mjs, tools/fptest.mjs (both in CI).
+- **After testing 0.5.0** (operator 2026-12-27), left:
   - Back button: a long press shows the tab's history.
-  - Tabs: the sites' icons (favicons) on them (already in the roadmap, point 4).
-  - Speed dial: may use the whole screen, all the way to the top. Pinned tabs just above the
-    keyboard, with a separator line above them to split them from the recent ones. Then
-    there is room for one more row, and a little more vertical space between the icons.
-  - Hamburger menu: taller, so that it doesn't have to scroll.
-  - The "Chromium on Linux / Chromium on Android" switch belongs in the hamburger menu, with
-    an **Auto** choice for the problem sites. As Android, many sites don't load
-    (ebay.co.uk, web.whatsapp.com) or keep getting caught by Cloudflare's bot detection
-    (ecosia.org).
-  - Light rounding of the browser's corners, before Jolla's window fix: the missing pixels
-    at the bottom leave a tiny bit of rounded corner on both sides, cut off midway, which
-    looks like a mistake.
   - Tab view thumbnails: only tabs loaded in this session have one. Either save the
     thumbnails, or show the tabs not active in this session in a compact list, as Firefox
     on Android does.
-  - Tab view: the back arrow on the left, the Private tab button on the right.
 
 - **A Sailfish Electron runtime, apart from the browser** (operator 2026-12-20, after a
   chat about it): Electron and our platform parts as a runtime any arm64 Electron app can

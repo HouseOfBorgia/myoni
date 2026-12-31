@@ -315,7 +315,7 @@ try {
   camLib = '';
 }
 const run = launch(electron, appDir, out, `${base}/a`,
-  { MYONI_WEBAPPS: '1', MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', MYONI_TEST_LOCAL: '1', XDG_RUNTIME_DIR: runDir,
+  { MYONI_VERBOSE: '1', MYONI_WEBAPPS: '1', MYONI_FAKE_LOC: '60.17,24.94,15', MYONI_TEST_OPEN: '1', MYONI_TEST_LOCAL: '1', XDG_RUNTIME_DIR: runDir,
     ...(trAssets ? { MYONI_TR_RELEASE: `${base}/models/` } : {}),
     ...(camLib ? { LD_PRELOAD: camLib, SFE_CAM: 'pattern' } : {}) }, 9334,
   ['myoni-entry:/myoni-browser'],   // as myoni-app.sh starts Myoni
@@ -1156,7 +1156,9 @@ try {
   // tap too; a page with a bar fixed along the bottom is docked (ends above
   // it); the setting off docks every page
   {
-    const barH = () => bar('innerHeight');
+    // (what shows of the bar and takes taps: its frame, main/index.js placeBox)
+    const box = () => (run.log().match(/bar box \S+ \d+x\d+/g) || ['']).pop().match(/(\d+)x(\d+)$/) || [0, 0, 0];
+    const barH = async () => +box()[2];
     const pageH = () => evalIn(pageC, 'innerHeight');
     const cls = (c) => bar(`document.body.classList.contains('${c}')`);
     await evalIn(pageC, `location.href = '/long'`);
@@ -1172,10 +1174,10 @@ try {
     const shrunk = await waitFor(async () => (await barH()) < bFull * 0.75, 2000);
     const bStrip = await barH();
     await sleep(400);
-    // the strip: narrow, and the view (its hit area) no wider than it
+    // the strip: narrow, and the bar's frame (its hit area) no wider than it
     const winW = await evalIn(pageC, 'innerWidth');
     const stripW = Math.round((await bar(`$('barbg').getBoundingClientRect().width`)) / winW * 100);
-    const viewW = Math.round((await bar('innerWidth')) / winW * 100);
+    const viewW = Math.round(+box()[1] / winW * 100);
     const hostIn = await bar(`(() => { const a = $('host').getBoundingClientRect(), b = $('barbg').getBoundingClientRect();
       return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`);
     await step('float-folded', pageC, barC);

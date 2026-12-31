@@ -4,6 +4,7 @@
 // in the frames as they are put together (Chromium's headless screen writes
 // them to a file), which no screenshot of a page shows: over the page, over
 // the bar and the tab view, after a new tab, over a PDF; none in fullscreen.
+// Also the floating bar folding and unfolding: there in every frame.
 //
 //   node tools/cornertest.mjs <electron> <app dir> <out dir>
 //
@@ -57,6 +58,8 @@ const pdf = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Typ
 const server = http.createServer((q, r) => {
   if (q.url === '/a.pdf') { r.writeHead(200, { 'content-type': 'application/pdf' }); return r.end(pdf); }
   r.writeHead(200, { 'content-type': 'text/html' });
+  if (q.url === '/long')
+    return r.end('<!doctype html><title>l</title><meta name=viewport content="width=device-width"><body style="margin:0;background:#fff"><div style="height:9000px"></div>');
   r.end('<!doctype html><title>c</title><meta name=viewport content="width=device-width"><body style="margin:0;background:#fff"><div id=f style="height:300px;background:#fff">page</div>');
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -76,6 +79,42 @@ try {
   await sleep(2000);
   c = await corners();
   check('... after a new tab too', c.tips === 'xxxx' && !black(c.inside), JSON.stringify(c));
+  // every frame of folds and unfolds: the glass where the strip is (its left
+  // end, beside the name), never the white page there (the bar's view resized
+  // showed its last picture elsewhere for a few frames, up to 0.5.4)
+  // (blue: the warning sign that slides past there has none)
+  await bar(`api.send('nav', { a: 'go', url: '${base}/long' }); true`);
+  await sleep(1500);
+  const long = connect((await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((x) => x.url === `${base}/long`).webSocketDebuggerUrl);
+  await long.ready;
+  const file = readdirSync(frames).map((x) => join(frames, x)).sort((a, b) => statSync(b).size - statSync(a).size)[0];
+  const film = [];
+  let filming = true, seen = 0;
+  const filmed = (async () => {
+    while (filming) {
+      try {
+        const t = statSync(file).mtimeMs;
+        if (t !== seen) {
+          const b = readFileSync(file);
+          if (b.toString('latin1', b.length - 8, b.length - 4) === 'IEND') { seen = t; film.push(b); }
+        }
+      } catch (e) { /* being written */ }
+      await new Promise((r) => setImmediate(r));
+    }
+  })();
+  let folds = 0;
+  for (let i = 0; i < 3; i++) {
+    await evalIn(long, `new Promise((d) => { let n = 0; const f = () => { scrollBy(0, 12); ++n < 12 ? requestAnimationFrame(f) : d(1); }; f(); })`);
+    await sleep(900);
+    folds += await bar('folded') ? 1 : 0;
+    await bar(`api.send('do', { a: 'unfold' }); true`);
+    await sleep(700);
+  }
+  filming = false;
+  await filmed;
+  const strip = JSON.parse(await bar(`(() => { const w = parseFloat(document.body.style.getPropertyValue('--strip-w')); return JSON.stringify([Math.round((innerWidth - w) / 2 + 6), 16]); })()`));
+  const gone = film.filter((b) => { const p = pixels(b); return p.at(strip[0], p.h - strip[1])[2] > 200; }).length;
+  check('the floating bar folds and unfolds without a frame of it missing or out of place', folds === 3 && film.length > 60 && gone === 0, `${gone} of ${film.length} frames, ${folds} folds`);
   await bar(`api.send('nav', { a: 'go', url: '${base}/a.pdf' }); true`);
   await sleep(3500);
   c = await corners();

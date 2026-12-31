@@ -1600,6 +1600,11 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
     - Discourse: its loading screen no longer docks the bar; a topic opened from the list has
       its counter lifted at once. The bar's outline even all the way round.
     - Test: tools/settingstest.mjs (in CI).
+    - The bar jumped for a few frames as it folded and unfolded (phone, 0.5.4's test build;
+      so since M4.11): its view was resized to the strip, and showed its last picture at the
+      new place until it had drawn again. Now the view keeps its size, in a frame (a plain
+      View) that is as big as the strip: what shows and what takes taps. On the PC: every
+      frame looked at (tools/cornertest.mjs), taps beside the strip tried with a real pointer.
   - Issue #3 (Xperia 1 IV, Adreno 730), from the reporter's log of 0.5.3, two faults:
     - No picture: ANGLE hides BGRA on Qualcomm (bgraTexImageFormatsBroken), Chromium asks for
       it all the same for the tiles the GPU draws. Same on the PC with

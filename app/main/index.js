@@ -30,7 +30,7 @@
 // app-like pages and the folding cost more than they gave, so it went.)
 'use strict';
 
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, protocol, session, clipboard, screen, nativeTheme } = require('electron');
+const { app, BaseWindow, View, WebContentsView, Menu, ipcMain, protocol, session, clipboard, screen, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { log, plain, logSites, uptime, cfg, fixup, displayHost, frameOrigin, topOrigin, WEB, dropLauncherLock } = require('./util');
@@ -302,6 +302,7 @@ Menu.setApplicationMenu(null);
 let win = null;
 let corners = null;  // the window's rounded corners (main/corners.js)
 let bar = null;      // the bar's WebContentsView
+let barBox = null;   // ... in this frame: what shows of it and takes taps (placeBox)
 let tabs = null;
 // sfoshelper and the keyboard bridge; word prediction read at each field's focus
 // A private tab's fields (the page's and the address bar's): no suggestions and
@@ -496,7 +497,7 @@ function showPdf(t) {
   if (!win || !bar || !t || !t.pdf || t.wc.isDestroyed())
     return;
   reader.close();
-  pdf.show(t, win, t.view.getBounds(), [bar]);
+  pdf.show(t, win, t.view.getBounds(), [barBox]);
   layout();   // (the corners back over it)
 }
 const reader = new Reader({
@@ -792,11 +793,11 @@ function layout() {
     corners.place(W, H, L.fullscreen ? 0 : Math.round(16 * theme.unit() * cfg.zoom));
   if (L.fullscreen) {
     if (L.turn) {
-      bar.setBounds({ x: 0, y: 0, width: W, height: H });
+      placeBox({ x: 0, y: 0, width: W, height: H });
       bar.setVisible(true);
     } else if (L.turnShown) {
       const z = cfg.zoom, s = Math.round(TURN_CSS * z), m = Math.round(TURN_MARGIN * z);
-      bar.setBounds({ x: m, y: m, width: s, height: s });
+      placeBox({ x: m, y: m, width: s, height: s });
       bar.setVisible(true);
     } else {
       bar.setVisible(false);
@@ -805,15 +806,33 @@ function layout() {
   }
   bar.setVisible(true);
   const notice = !L.full && Date.now() < L.noticeUntil ? Math.round(noticeCss() * cfg.zoom) : 0;
-  // the bar and its margin; folded and stopped, just the strip (as wide as
-  // the bar says it is: the page beside it takes its own taps)
-  const strip = floating && L.foldView && !L.sel && !L.full;
-  const band = strip ? Math.min(H, Math.round(stripCss() * cfg.zoom)) : barH;
-  const top = L.full ? 0 : Math.max(0, H - band - notice);
-  const w = strip && L.stripCss > 0 ? Math.min(W, Math.round(L.stripCss * cfg.zoom)) : W;
-  const x = Math.round((W - w) / 2);
-  bar.setBounds({ x, y: top, width: w, height: H - top });
-  placeBar(H, top, x);
+  const top = L.full ? 0 : Math.max(0, H - barH - notice);
+  const all = { x: 0, y: top, width: W, height: H - top };
+  // folded, just the strip shows and takes taps (as wide as the bar says it
+  // is: the page beside it takes its own)
+  const strip = floating && L.foldView && !L.sel && !L.full && !notice;
+  if (strip) {
+    const h = Math.min(H, Math.round(stripCss() * cfg.zoom));
+    const w = L.stripCss > 0 ? Math.min(W, Math.round(L.stripCss * cfg.zoom)) : W;
+    placeBox({ x: Math.round((W - w) / 2), y: H - h, width: w, height: h }, all);
+  } else {
+    placeBox(all);
+  }
+  placeBar(H, top);
+}
+
+// The bar's view at `all`, seen and tapped only within `box`. The view keeps
+// its size and place as the bar folds: resized (up to 0.5.4), its last
+// picture showed at the new place until it had drawn a new one, so the strip
+// was gone for a few frames at the end of the fold and beside its place at
+// the start of the unfold (operator 2026-12-31).
+function placeBox(box, all = box) {
+  barBox.setBounds(box);
+  bar.setBounds({ x: all.x - box.x, y: all.y - box.y, width: all.width, height: all.height });
+  const k = `${box.x},${box.y} ${box.width}x${box.height}`;
+  if (cfg.verbose && k !== L.boxLogged)
+    log(`bar box ${k}`);
+  L.boxLogged = k;
 }
 
 // Where the bar's view is on the screen, in its CSS px: its glass samples
@@ -2395,7 +2414,7 @@ function setupIpc() {
         if (reader.isOpen(t)) {
           reader.close();
         } else {
-          reader.open(t, win, t.view.getBounds(), [bar]).then((ok) => {
+          reader.open(t, win, t.view.getBounds(), [barBox]).then((ok) => {
             if (!ok)
               toast('No article found on this page');
             layout();
@@ -2475,6 +2494,8 @@ function createWindow() {
     },
   });
   bar.setBackgroundColor('#00000000');  // see-through around the menu
+  barBox = new View();
+  barBox.addChildView(bar);
   const bwc = bar.webContents;
   bwc.on('will-navigate', (e) => e.preventDefault());
   bwc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -2555,7 +2576,7 @@ function createWindow() {
     L.fold = L.foldView = L.atEnd = false;
     t.view.setVisible(true);
     win.contentView.addChildView(t.view);
-    win.contentView.addChildView(bar);  // back on top
+    win.contentView.addChildView(barBox);  // back on top
     layout();
     t.wc.focus();
     if (t.reloadWhenShown) {

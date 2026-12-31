@@ -107,6 +107,8 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 
+#include "globals.h"
+
 #ifndef EGL_PLATFORM_GBM_KHR
 #define EGL_PLATFORM_GBM_KHR 0x31D7
 #endif
@@ -448,6 +450,13 @@ EGLAPI EGLSurface EGLAPIENTRY eglCreateWindowSurface(EGLDisplay dpy,
                                                      EGLConfig cfg,
                                                      EGLNativeWindowType win,
                                                      const EGLint* attribs) {
+  /* before the first window on a display (globals.h) */
+  static void* asked;
+  if (wl_dpy && asked != wl_dpy) {
+    asked = wl_dpy;
+    LOG("lipstick's globals before the first window: %s",
+        wayland_globals(wl_dpy) ? "all there" : "not asked");
+  }
   EGLSurface s = real_CreateWindowSurface
                      ? real_CreateWindowSurface(dpy, cfg, win, attribs)
                      : EGL_NO_SURFACE;

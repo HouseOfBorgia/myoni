@@ -12,7 +12,9 @@ EGLBoolean eglInitialize(EGLDisplay d, EGLint* a, EGLint* b) { (void)d; if (a) *
 const char* eglQueryString(EGLDisplay d, EGLint n) { (void)d; (void)n; return ""; }
 __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char* n) { (void)n; return NULL; }
 EGLContext eglCreateContext(EGLDisplay d, EGLConfig c, EGLContext s, const EGLint* a) { (void)d; (void)c; (void)s; (void)a; return (EGLContext)0x2000; }
-EGLSurface eglCreateWindowSurface(EGLDisplay d, EGLConfig c, EGLNativeWindowType w, const EGLint* a) { (void)d; (void)c; (void)w; (void)a; static long n = 0x3000; return (EGLSurface)(n += 0x100); }
+extern int fake_roundtrips __attribute__((weak));
+int fake_first_window = -1; /* roundtrips done by the first window */
+EGLSurface eglCreateWindowSurface(EGLDisplay d, EGLConfig c, EGLNativeWindowType w, const EGLint* a) { (void)d; (void)c; (void)w; (void)a; static long n = 0x3000; if (fake_first_window < 0) fake_first_window = &fake_roundtrips ? fake_roundtrips : 0; return (EGLSurface)(n += 0x100); }
 EGLBoolean eglMakeCurrent(EGLDisplay d, EGLSurface dr, EGLSurface rd, EGLContext c) { (void)d; (void)rd; (void)c; cur = dr; return EGL_TRUE; }
 EGLSurface eglGetCurrentSurface(EGLint w) { (void)w; return cur; }
 EGLint eglGetError(void) { return EGL_SUCCESS; }

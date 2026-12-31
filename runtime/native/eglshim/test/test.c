@@ -38,6 +38,11 @@ int main(int argc, char** argv) {
   swapInterval(d, 0);   /* what Chromium does */
   CHECK("Chromium's interval 0 reaches the driver", *interval == 0, "interval %d", *interval);
   for (int i = 0; i < 30; i++) swap(d, s);
+  if (wl) {
+    int* trips = dlsym(wl, "fake_roundtrips"); int* gone = dlsym(wl, "fake_queues_gone"); int* first = dlsym(fe, "fake_first_window");
+    createWin((EGLDisplay)0x1000, NULL, (EGLNativeWindowType)0, NULL);
+    CHECK("lipstick's globals asked for once, before the first window", *first == 1 && *trips == 1 && *gone == 1, "%d by the first window, %d by the second, queues gone %d", *first, *trips, *gone);
+  }
   CHECK("30 swaps done, no crash", *swaps == 30, "swaps %d", *swaps);
   if (!strcmp(mode, "off") || !strcmp(mode, "nowl")) {
     CHECK("off: interval still Chromium's 0", *interval == 0, "interval %d calls %d", *interval, *icalls);

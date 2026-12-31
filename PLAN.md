@@ -1596,6 +1596,10 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
     - The crash at start: the cover named a window surface that was gone
       (swapahead.c sfe_with_main_surface; runtime/native/test/test-window.c).
     - Neither tried on an Adreno phone yet.
+    - Firefish's patch 0010 (Firefox, same phone), pointed to by the reporter: its flicker came
+      from redrawing only the changed part, which Chromium doesn't do here. Taken from it:
+      lipstick's globals are all asked for before the first window (eglshim/globals.h), as
+      hybris looks for them only once (test-globals.c).
 - **After testing 0.5.0** (operator 2026-12-27), left:
   - Tab view thumbnails: only tabs loaded in this session have one. Either save the
     thumbnails, or show the tabs not active in this session in a compact list, as Firefox

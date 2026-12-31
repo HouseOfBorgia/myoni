@@ -17,6 +17,8 @@ b=$!
 d=$!
 (bash $T/test-window.sh > window.txt 2>&1 || { echo "FAIL window"; exit 1; }) >> window.txt &
 e=$!
-for p in $a $b $d $e; do wait $p || rc=1; done
-for f in cam cov helper window; do echo "== $f"; tail -25 $f.txt; done
+(bash $T/test-globals.sh > globals.txt 2>&1 || { echo "FAIL globals"; exit 1; }) >> globals.txt &
+f5=$!
+for p in $a $b $d $e $f5; do wait $p || rc=1; done
+for f in cam cov helper window globals; do echo "== $f"; tail -25 $f.txt; done
 exit $rc

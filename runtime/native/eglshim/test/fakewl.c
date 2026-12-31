@@ -17,6 +17,9 @@ static struct cb* pending;
 int fake_frames_requested, fake_callbacks_done, fake_wrappers, fake_wrappers_destroyed;
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 void* wl_display_create_queue(void* d) { (void)d; return malloc(8); }
+int fake_roundtrips, fake_queues_gone;
+int wl_display_roundtrip_queue(void* d, void* q) { (void)d; (void)q; fake_roundtrips++; return 0; }
+void wl_event_queue_destroy(void* q) { fake_queues_gone++; free(q); }
 void* wl_proxy_create_wrapper(void* p) { (void)p; fake_wrappers++; return malloc(8); }
 void wl_proxy_wrapper_destroy(void* p) { fake_wrappers_destroyed++; free(p); }
 void wl_proxy_set_queue(void* p, void* q) { (void)p; (void)q; }

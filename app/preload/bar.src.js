@@ -13,7 +13,7 @@ const SEND = new Set(['nav', 'tab', 'size', 'menu', 'kbd', 'do', 'cover']);
 const INVOKE = new Set(['tabs', 'get', 'pw']);
 const EVENTS = new Set(['state', 'toast', 'context', 'open', 'kbd-apply', 'kbd-closed', 'prompt', 'prompt-gone',
                         'downloads', 'found', 'theme', 'place', 'turn', 'vstate', 'selection', 'notice', 'files', 'files-gone',
-                        'choose', 'choose-gone',
+                        'choose', 'choose-gone', 'icons',
                         'cover', 'float', 'pw']);
 
 contextBridge.exposeInMainWorld('myoni', {

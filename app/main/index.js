@@ -30,7 +30,7 @@
 // app-like pages and the folding cost more than they gave, so it went.)
 'use strict';
 
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, clipboard, screen, nativeTheme } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, ipcMain, protocol, session, clipboard, screen, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { log, plain, logSites, uptime, cfg, fixup, displayHost, frameOrigin, topOrigin, WEB, dropLauncherLock } = require('./util');
@@ -58,8 +58,8 @@ const { Choices } = require('./choices');
 const { Lipstick } = require('./lipstick');
 const { Geo } = require('./geo');
 const { Notify } = require('./notify');
-const { Reader } = require('./reader');
-const { Pdf, registerScheme: registerPdfScheme } = require('./pdf');
+const { Reader, READER_SCHEME } = require('./reader');
+const { Pdf, PDF_SCHEME } = require('./pdf');
 const { Perf } = require('./perf');
 const { WebApps, keyOf } = require('./webapps');
 const { Dial } = require('./dial');
@@ -107,7 +107,19 @@ const PACKAGED = HOME === '/usr/share/harbour-myoni';
 // The file "debug" in Myoni's profile (touch ~/.config/myoni/debug, then
 // start Myoni): the log names sites, and Settings has the performance log
 // (main/perf.js). For looking into a problem; not something to leave on.
-const DEBUG = process.env.MYONI_DEBUG === '1' || fs.existsSync(path.join(app.getPath('appData'), 'myoni', 'debug'));
+const DEBUG_FILE = fs.existsSync(path.join(app.getPath('appData'), 'myoni', 'debug'));
+const DEBUG = process.env.MYONI_DEBUG === '1' || DEBUG_FILE;
+// Without that file the installed Myoni takes none of Chromium's debugging
+// switches: a DevTools port gives any program on the phone every page, its
+// cookies and what is typed in it. (--inspect: the binary's fuses.)
+// MYONI_PACKAGED=1: the same for a test on a PC.
+if (!DEBUG_FILE && (PACKAGED || process.env.MYONI_PACKAGED === '1'))
+  for (const s of ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address', 'remote-debugging-socket-name',
+                   'remote-allow-origins', 'wait-for-debugger', 'wait-for-debugger-children', 'js-flags'])
+    if (app.commandLine.hasSwitch(s)) {
+      app.commandLine.removeSwitch(s);
+      log(`--${s} refused: no debug file`);
+    }
 logSites(DEBUG || (!PACKAGED && process.env.MYONI_LOG_SITES !== '0'));
 // Logs that name sites (0.4.x's all did, private tabs' too) don't outlive
 // the debugging: emptied at the first start without it.
@@ -444,7 +456,7 @@ kbd.onOther = (ev) => {
 };
 
 // Myoni's PDF viewer (main/pdf.js): its scheme before the app is ready
-registerPdfScheme();
+protocol.registerSchemesAsPrivileged([PDF_SCHEME, READER_SCHEME]);   // (one call: a second replaces the first's)
 const pdf = new Pdf({
   zoom: cfg.zoom,
   look: () => ({ dark: nativeTheme.shouldUseDarkColors, hl: theme.colors.highlightColor }),
@@ -890,6 +902,34 @@ function goBack(t) {
     tabs.closeAsking(t, tabs.openerOf(t));
 }
 
+// The Back button held: the tab's pages, the oldest first, and the tab whose
+// link opened it (Back from its first page).
+function tabHistory(t) {
+  const h = t && t.history();
+  if (!h)
+    return null;
+  const o = tabs.openerOf(t);
+  return { id: t.id, index: h.index, opener: o ? { title: o.title, url: o.url } : null,
+           entries: h.entries.map((e) => ({ title: String(e.title || '').slice(0, 200), url: e.url })) };
+}
+function goTo(t, d) {
+  if (d.id !== t.id)
+    return;
+  if (d.opener) {
+    if (tabs.openerOf(t))
+      tabs.closeAsking(t, tabs.openerOf(t));
+    return;
+  }
+  const h = t.wc.navigationHistory, i = d.index | 0;
+  const e = h.getEntryAtIndex(i);
+  if (!e || e.url !== d.url)   // (the list changed since)
+    return;
+  if (i !== h.getActiveIndex())
+    t.nav(() => h.goToIndex(i));
+  else if (reader.isOpen(t))
+    reader.close();
+}
+
 // ------------------------------------------------------------------ bar state
 
 let statePending = false;
@@ -907,6 +947,7 @@ function pushState() {
     bar.webContents.send('ui:state', {
       tabs: tabs.tabs.filter((x) => !x.priv).length,
       privTabs: tabs.tabs.filter((x) => x.priv).length,
+      closed: tabs.closed.length,
       active: {
         id: t.id,
         url: t.pending || t.url,
@@ -1003,6 +1044,7 @@ function settingsView() {
     identity: st.identity, fpNoise: st.fpNoise, httpsUpgrade: st.httpsUpgrade, dns: st.dns,
     about: { version: app.getVersion(), chrome: process.versions.chrome, electron: process.versions.electron, repo: REPO },
     debug: DEBUG, perfLog: st.perfLog, autoplay: st.autoplay, sleepTabs: st.sleepTabs, earlyConnect: st.earlyConnect, tracing: perf.tracing,
+    askNotifications: st.askNotifications,
     swipeNav: st.swipeNav, kbdPredict: st.kbdPredict, floatBar: st.floatBar, barBlur: st.barBlur, turnButton: st.turnButton, oledFix: st.oledFix, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
     translateTo: st.translateTo, translateAuto: langName(trTarget()),
@@ -1846,6 +1888,7 @@ function setupIpc() {
     switch (d.a) {
       case 'back': goBack(t); break;
       case 'forward': if (h.canGoForward()) t.nav(() => h.goForward()); break;
+      case 'goto': goTo(t, d); break;
       case 'reload': t.crashed ? t.load(t.url) : t.nav(() => t.wc.reload()); break;
       case 'stop': t.wc.stop(); break;
       case 'go': {
@@ -1867,6 +1910,7 @@ function setupIpc() {
       // the tab view's close buttons: at once
       case 'close': if (d.id) tabs.close(tabs.byId(d.id)); else tabs.closeAsking(tabs.active); break;
       case 'activate': tabs.activate(tabs.byId(d.id)); break;
+      case 'reopen': tabs.reopen(d.id | 0); break;   // a recently closed one
       case 'pin': {           // the page menu's Pin tab / Unpin tab
         const t = d.id ? tabs.byId(d.id) : tabs.active;
         if (t) {
@@ -1935,6 +1979,8 @@ function setupIpc() {
       case 'suggest': return store.suggest(String(d.text || '').slice(0, 200), 6);
       case 'dial': return dial ? dial.list() : [];
       case 'icons': return tabs.tabs.map((t) => ({ id: t.id, icon: dial ? dial.icon(t) : '' }));   // the tab view's
+      case 'closed': return tabs.closedList();
+      case 'tabhistory': return tabHistory(tabs.active);
       case 'bookmarks': return store.bookmarks();
       case 'history': return store.history(200, Math.max(0, d.offset | 0));
       case 'downloads': return downloads.list();
@@ -2006,6 +2052,7 @@ function setupIpc() {
       }
       case 'forget':
         store.forget(String(d.url || ''));
+        tabs.forgetClosed(String(d.url || ''));
         break;
       case 'sharepage':       // the menu's Share: the page's address
         if (/^https?:/i.test(t.url)) {
@@ -2180,6 +2227,7 @@ function setupIpc() {
         if (d.what === 'history') {
           store.clearHistory();
           pdf.clearHistory();
+          tabs.forgetClosed();
           toast('History cleared');
         } else if (d.what === 'data') {
           const s = session.defaultSession;

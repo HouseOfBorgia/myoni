@@ -260,6 +260,9 @@ body.float.folded .site { color: var(--primary); }
 body.tabsleft #tabsbtn { order: -1; }
 /* the key: a login form is on the page (ui/passwords.js) */
 body:not(.haspw) .pwbtn { display: none; }
+/* Back with nowhere to go: not there, the site's name in its place */
+.barrow > #back { transition: opacity 0.15s var(--ease) 0.1s, transform 0.25s var(--ease), width 0.2s var(--ease), visibility 0s; }
+.barrow > #back:disabled { width: var(--pad-m); opacity: 0; visibility: hidden; transition: opacity 0.1s, width 0.2s var(--ease), visibility 0s 0.1s; }
 
 .btn {
   width: var(--icon-w);
@@ -555,7 +558,7 @@ body.menuopen .menu { display: flex; }
 .menulist .mic svg { margin: calc(var(--icon-m) * 0.19) 0; }
 .menulist .mic svg.th { margin: 0; }
 .menulist .mlabel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.menulist .mnote { flex: none; margin-left: var(--pad-m); font-size: var(--fs-s); color: var(--secondary); }
+.menulist .mnote { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: var(--pad-m); font-size: var(--fs-s); color: var(--secondary); }
 .menulist .gi { margin-right: calc(-1 * var(--pad-m)); }
 .menulist button:active .gi { --gc: var(--hl); }
 .menulist button:active .mnote { color: var(--hl2); }
@@ -570,6 +573,7 @@ body.menuopen .menu { display: flex; }
   border-top: 1px solid var(--edge);
   background: var(--tint);
 }
+.menufoot:empty { display: none; }
 .menufoot button { flex: 1; display: grid; place-items: center; position: relative; }
 .menufoot button:active { color: var(--hl); }
 .menufoot button:disabled { opacity: 0.4; }
@@ -582,8 +586,8 @@ body.menuopen .menu { display: flex; }
    the page fading out, its title, its site; on the cover background, the
    corners paddingMedium. The current tab under highlightBackgroundColor at
    opacityLow, a pressed one at highlightBackgroundOpacity. Press and hold:
-   close mode (covers at 0.9, a close button on each one's bottom edge, the
-   pull-down menu's Close all). */
+   close mode (covers at 0.9). A pull-down menu: Recently closed tabs, Close
+   all. */
 
 .grid {
   position: fixed;
@@ -596,6 +600,7 @@ body.menuopen .menu { display: flex; }
 body.gridopen .grid { display: flex; }
 
 .cards {
+  overflow-anchor: none;   /* (bar.js glide moves the covers itself) */
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
@@ -761,10 +766,9 @@ body.housekeeping .tile { transform: scale(0.9); }
   left: 0;
   right: 0;
   bottom: 100%;
-  height: calc(var(--item-s) + var(--item-xs) + var(--pad-l));
-  display: none;
+  height: calc(var(--item-s) + var(--n, 1) * var(--item-xs) + var(--pad-l));
 }
-body.housekeeping .pulley { display: block; }
+.pulley[hidden], .pitem[hidden] { display: none; }
 .pulley { background: none; }
 .cardsin.pulling .pulley {
   background: linear-gradient(color-mix(in srgb, var(--hlbg) 40%, transparent), color-mix(in srgb, var(--hlbg) 30%, transparent));
@@ -773,7 +777,7 @@ body.housekeeping .pulley { display: block; }
   position: absolute;
   left: var(--margin);
   right: var(--margin);
-  bottom: var(--pad-l);
+  bottom: calc(var(--pad-l) + var(--i, 0) * var(--item-xs));
   height: var(--item-xs);
   display: flex;
   align-items: center;

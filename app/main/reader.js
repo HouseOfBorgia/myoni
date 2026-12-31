@@ -7,6 +7,10 @@
 // page (ui/reader.html): sandboxed, its own in-memory session, no scripts of
 // the page's (removed, and the view's CSP allows only its own). Links in it
 // open in the tab. Back, a navigation or another tab closes it.
+//
+// The view's page comes from myoni-reader://view/, which only the reader's
+// own sessions know (as main/pdf.js): not from file://, whose pages may read
+// other files.
 'use strict';
 
 const fs = require('fs');
@@ -15,6 +19,28 @@ const { WebContentsView, session } = require('electron');
 const { log, displayHost, WEB } = require('./util');
 
 const WORLD = 1069;
+const SCHEME = 'myoni-reader';
+// For main/index.js to register before the app is ready. Not "secure": the
+// article's http pictures would be asked for over https only.
+const READER_SCHEME = { scheme: SCHEME, privileges: { standard: true } };
+const UI = path.join(__dirname, '..', 'ui');
+const FILES = { '/reader.html': 'text/html; charset=utf-8', '/reader.css': 'text/css', '/reader.js': 'text/javascript' };
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src https: http: data:; media-src https:; " +
+  "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+async function serve(req) {
+  let u = null;
+  try { u = new URL(req.url); } catch (e) { /* no address */ }
+  const type = u && u.host === 'view' && Object.hasOwn(FILES, u.pathname) && FILES[u.pathname];
+  if (!type)
+    return new Response('', { status: 404 });
+  try {
+    const body = await fs.promises.readFile(path.join(UI, u.pathname.slice(1)));
+    return new Response(body, { headers: { 'content-type': type, 'cache-control': 'no-store', 'content-security-policy': CSP } });
+  } catch (e) {
+    return new Response('', { status: 404 });
+  }
+}
+
 const MIN_TEXT = 250;  // characters: less is no article
 
 let source = null;
@@ -47,6 +73,8 @@ class Reader {
   // cache of one told a site about the other).
   partition(priv) {
     const s = session.fromPartition(priv ? 'myoni-reader-private' : 'myoni-reader');
+    if (!s.protocol.isProtocolHandled(SCHEME))
+      s.protocol.handle(SCHEME, serve);
     this.opts.session(s, () => this.article);
     return s;
   }
@@ -156,7 +184,7 @@ class Reader {
     win.contentView.addChildView(view);
     for (const v of above)
       win.contentView.addChildView(v);  // back on top
-    wc.loadFile(path.join(__dirname, '..', 'ui', 'reader.html'));
+    wc.loadURL(`${SCHEME}://view/reader.html`).catch(() => {});   // (did-fail-load says why)
     log(`reader view: ${displayHost(url)} (${a.length} characters)`);
     this.opts.changed();
     return true;
@@ -200,4 +228,4 @@ class Reader {
   }
 }
 
-module.exports = { Reader };
+module.exports = { Reader, READER_SCHEME };

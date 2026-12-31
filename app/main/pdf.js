@@ -25,7 +25,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { WebContentsView, protocol, session } = require('electron');
+const { WebContentsView, session } = require('electron');
 const { log, displayHost, WEB } = require('./util');
 
 const VALUES_MAX = 4e6;   // characters of filled-in form fields kept for a PDF, all together
@@ -48,12 +48,8 @@ const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-sr
   "img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-// Before the app is ready (main/index.js).
-function registerScheme() {
-  protocol.registerSchemesAsPrivileged([
-    { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
-  ]);
-}
+// For main/index.js to register before the app is ready.
+const PDF_SCHEME = { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } };
 
 // Is this response a PDF to show (main/privacy.js onHeadersReceived)? The
 // tab's own page (not a frame's: Chrome on Android shows none there), a GET
@@ -416,4 +412,4 @@ class Pdf {
   }
 }
 
-module.exports = { Pdf, registerScheme, isPdfResponse, SCHEME };
+module.exports = { Pdf, PDF_SCHEME, isPdfResponse, SCHEME };

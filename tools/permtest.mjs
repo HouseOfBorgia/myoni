@@ -191,15 +191,15 @@ try {
   await go(`${A}/read`);
   await sleep(700);
   await bar(`api.send('menu', { a: 'reader' }); true`);
-  const rt = await waitFor(async () => (await list()).find((t) => t.url.endsWith('ui/reader.html')), 5000);
+  const rt = await waitFor(async () => (await list()).find((t) => t.url.endsWith('reader.html')), 5000);
   if (rt) {
     const rc = connect(rt.webSocketDebuggerUrl);
     await rc.ready;
-    r = await evalIn(rc, `navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'camera ok', (e) => e.name)`);
+    r = await evalIn(rc, `navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'camera ok', (e) => e.name) : 'none'`);
   } else {
     r = 'no reader view';
   }
-  check('the reader view gets no camera', r === 'NotAllowedError', String(r));
+  check('the reader view gets no camera', r === 'none' || r === 'NotAllowedError', String(r));
   code = good === all ? 0 : 1;
 } catch (e) {
   console.log(`FAIL the test stopped: ${e.stack}`);

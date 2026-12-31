@@ -112,7 +112,7 @@ const open = async (url, match = (t) => t.url === url) => {
 const tab = async (a) => { await bar(`api.send('tab', { a: '${a}' }); true`); await sleep(700); await bar(`setMode('bar'); true`); };
 const reader = async () => {
   await bar(`api.send('menu', { a: 'reader' }); true`);
-  const t = await wait(async () => (await list()).find((x) => x.url.endsWith('ui/reader.html')), 4000);
+  const t = await wait(async () => (await list()).find((x) => x.url.endsWith('reader.html')), 4000);
   if (!t)
     return null;
   const c = connect(t.webSocketDebuggerUrl);
@@ -229,7 +229,7 @@ async function part2() {
   await bar(`api.send('menu', { a: 'reader' }); api.send('nav', { a: 'go', url: '${B}/slow' }); true`);
   await wait(() => bar(`st.active.url.endsWith('/slow') && !st.active.loading`), 6000);
   await sleep(800);
-  check('an article still being read as the page is left doesn\'t open over the next', !(await list()).some((t) => t.url.endsWith('ui/reader.html')));
+  check('an article still being read as the page is left doesn\'t open over the next', !(await list()).some((t) => t.url.endsWith('reader.html')));
 
 }
 

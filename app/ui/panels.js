@@ -397,6 +397,7 @@ function fillPanel() {
       body.append(modelsRow);
 
       body.append(section('Site permissions'));
+      sw('Sites may ask to send notifications', 'Off: refused without a question. Sites you have allowed can still send them', 'askNotifications');
       if (!perms.length)
         body.append(el('div', 'empty small', 'Sites ask before using your camera, microphone, location or notifications. Your answers show up here.'));
       const PN = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications', autoplay: 'Videos start on their own' };
@@ -434,6 +435,24 @@ function fillPanel() {
     });
   }
 }
+
+// Tabs closed since Myoni started (main/tabs.js keepClosed), from the tab
+// view's pull-down menu; back goes there.
+extraPanels.closed = {
+  title: () => 'Recently closed tabs',
+  back() { openGrid(); return true; },
+  fill(body) {
+    api.invoke('get', { what: 'closed' }).then((list) => {
+      if (panelKind !== 'closed')
+        return;
+      body.textContent = '';
+      for (const c of list || [])
+        body.append(row({ title: c.title || shortUrl(c.url), sub: shortUrl(c.url), url: c.url,
+          onTap: () => { api.send('tab', { a: 'reopen', id: c.id }); setMode('bar'); } }));
+      body.append(el('div', 'empty small', list && list.length ? 'Kept until Myoni closes. Private tabs are never listed.' : 'No recently closed tabs.'));
+    });
+  },
+};
 
 // The ad blocker's lists (main/adblock-worker.js LISTS), each with its own
 // switch, where it comes from and its age; the project's page on a tap.

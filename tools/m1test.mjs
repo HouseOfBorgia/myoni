@@ -1381,7 +1381,7 @@ try {
   await waitFor(async () => (await evalIn(pageC, 'document.title')) === 'Reader test article');
   await sleep(300);
   await menuItem('Reader view');
-  const readerT = await waitFor(async () => (await targets(run.port)).find((t) => t.url.endsWith('ui/reader.html')), 5000);
+  const readerT = await waitFor(async () => (await targets(run.port)).find((t) => t.url.endsWith('reader.html')), 5000);
   let readerOk = false, readerText = '';
   if (readerT) {
     const rc = connect(readerT.webSocketDebuggerUrl);
@@ -1397,7 +1397,7 @@ try {
   check('the bar knows the reader view is open', await bar('st.active.reader === true'));
   await bar(`nav('back'); true`);
   check('Back closes the reader view', await waitFor(async () => (await bar('st.active.reader === false')) &&
-    !(await targets(run.port)).some((t) => t.url.endsWith('ui/reader.html')), 3000) &&
+    !(await targets(run.port)).some((t) => t.url.endsWith('reader.html')), 3000) &&
     (await evalIn(pageC, 'document.title')) === 'Reader test article');
 
   // ---- translation on the phone (main/translate.js, shared/trdom.js): the

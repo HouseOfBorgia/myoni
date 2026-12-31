@@ -281,6 +281,8 @@ function render() {
   if (floatOn)
     foldGeom();
 }
+// (the Back button came or went: the site's name moved)
+$('back').addEventListener('transitionend', (e) => { if (e.propertyName === 'width' && floatOn) foldGeom(); });
 let tabsSeen = null;
 // A host is read from its end (the site it is): a long one is cut at its
 // start, never there (accounts.google.com.<look-alike>.test).
@@ -394,23 +396,41 @@ function staticIcons() {
 }
 staticIcons();
 
-$('back').addEventListener('click', () => nav('back'));
+// Back: a tap goes back a page, a hold lists the tab's pages. A second tap
+// just as the button goes (the first page reached) is not the address's.
+let backAt = 0;
+$('back').addEventListener('click', () => {
+  if ($('back').dataset.held) {
+    delete $('back').dataset.held;
+    return;
+  }
+  backAt = Date.now();
+  nav('back');
+});
+pressable($('back'), openTabHistory, 'down');
+// (let go, the click is the backdrop's, over the button by then: not a tap on it)
+for (const type of ['touchend', 'touchcancel', 'pointerup'])
+  $('back').addEventListener(type, () => setTimeout(() => { delete $('back').dataset.held; }, 100));
+$('back').addEventListener('contextmenu', (e) => e.preventDefault());
 $('tabsbtn').addEventListener('click', openGrid);
 $('menubtn').addEventListener('click', () => {
   if (mode === 'menu') {
     setMode('bar');
   } else {
+    tabPages = null;
     buildMenu();
     setMode('menu');
   }
 });
 $('site').addEventListener('click', () => {
+  if (Date.now() - backAt < 500)
+    return;
   if (st && st.active.crashed)
     nav('reload');
   else if (!(st && st.app))
     openEditor();
 });
-$('backdrop').addEventListener('click', () => setMode('bar'));
+$('backdrop').addEventListener('click', () => { if (!$('back').dataset.held) setMode('bar'); });
 
 // Swipes along the bar: left/right for the next/previous tab, up for the grid.
 (function () {
@@ -435,8 +455,12 @@ api.on('state', (s) => {
   if (s.fullscreen && FULL.has(mode))
     setMode('bar', true);
   render();
-  if (mode === 'menu')
+  if (mode === 'menu' && tabPages && tabPages.id !== st.active.id)
+    setMode('bar');
+  else if (mode === 'menu' && !tabPages)
     buildMenu();
+  if (mode === 'grid')
+    markActive();
 });
 
 api.on('toast', (text) => {
@@ -1021,19 +1045,46 @@ function menuButton(it, labelled) {
   return b;
 }
 
+// The Back button held: the menu lists the tab's pages (main/index.js
+// tabHistory) instead, the newest at the top, the shown one lit; last the tab
+// a link opened this one from (going there closes this one, as Back does).
+let tabPages = null;
+function openTabHistory() {
+  api.invoke('get', { what: 'tabhistory' }).then((h) => {
+    if (!h || mode !== 'bar' || h.id !== st.active.id)
+      return;
+    tabPages = h;
+    buildMenu();
+    setMode('menu');
+    const now = $('menulist').querySelector('.lit');
+    if (now)
+      now.scrollIntoView({ block: 'nearest' });
+  }).catch(() => {});
+}
+function historyRows({ id, index, opener, entries }) {
+  const go = (d) => () => api.send('nav', Object.assign({ a: 'goto', id }, d));
+  const rows = entries.map((e, i) => ({
+    icon: i > index ? 'forward' : i < index ? 'back' : 'clock', lit: i === index,
+    label: e.title || hostOf(e.url) || 'New tab', note: hostOf(e.url), go: go({ index: i, url: e.url }),
+  })).reverse();
+  if (opener)
+    rows.push({ icon: 'closetab', label: opener.title || hostOf(opener.url) || 'New tab', note: 'Closes this tab', go: go({ opener: true }) });
+  return rows;
+}
+
 function buildMenu() {
   const list = $('menulist');
   const foot = $('menufoot');
   list.textContent = '';
   foot.textContent = '';
-  for (const g of menuGroups()) {
+  for (const g of tabPages ? [historyRows(tabPages)] : menuGroups()) {
     const box = document.createElement('div');
     box.className = 'menugroup';
     for (const it of g)
       box.append(menuButton(it, true));
     list.append(box);
   }
-  for (const it of menuFooter())
+  for (const it of tabPages ? [] : menuFooter())
     foot.append(menuButton(it, false));
 }
 
@@ -1139,19 +1190,36 @@ function setHousekeeping(on) {
 }
 modeHooks.push((m) => { if (m !== 'grid') housekeeping = false; });
 
-function refreshGrid() {
+// Covers being closed: the tab manager may not have heard yet.
+const closing = new Set();
+let gridAsk = 0;
+
+// stay: a cover was closed: the view stays where it is scrolled to.
+function refreshGrid(stay) {
   $('gridpriv').innerHTML = svg(gridPriv ? 'privOn' : 'priv');
+  const ask = ++gridAsk;
   api.invoke('tabs').then((list) => {
+    if (ask !== gridAsk)
+      return;   // (a later one is on its way)
+    for (const id of closing)
+      if (!list.some((t) => t.id === id))
+        closing.delete(id);
     tabList = list;
     const box = $('tiles'), pins = $('pins');
-    box.textContent = '';
-    pins.textContent = '';
-    const all = list.filter((t) => t.priv === gridPriv);
+    for (const e of box.querySelectorAll('.nocards'))
+      e.remove();
+    const all = list.filter((t) => t.priv === gridPriv && !closing.has(t.id));
     const pinned = all.filter((t) => t.pinned), shown = all.filter((t) => !t.pinned);
-    gridLayout(shown.length);
-    for (const t of pinned)
-      pins.append(tileFor(t));
-    pins.hidden = !pinned.length;
+    const put = () => {
+      gridLayout(shown.length);
+      putTiles(pins, pinned);
+      putTiles(box, shown);
+      pins.hidden = !pinned.length;
+    };
+    if (stay)
+      glide(put);
+    else
+      put();
     if (!all.length) {
       const p = document.createElement('div');
       p.className = 'nocards';
@@ -1160,14 +1228,74 @@ function refreshGrid() {
       box.append(p);
       housekeeping = false;
     }
-    for (const t of shown)
-      box.append(tileFor(t));
     render();
+    pulleyItems();
     const a = $('cardsin').querySelector('.tile.active');
-    if (a)
+    if (a && !stay)
       a.scrollIntoView({ block: 'nearest' });
     gridFades();
   }).catch(() => {});
+}
+
+// The covers of list in box, in its order. One already there stays the same
+// element (redrawn if its tab changed), so that what moves it goes on.
+function putTiles(box, list) {
+  const have = new Map([...box.querySelectorAll('.tile')].map((e) => [+e.dataset.id, e]));
+  for (const [id, e] of have)
+    if (!list.some((t) => t.id === id) && !closing.has(id))
+      e.remove();
+  let at = box.firstElementChild;
+  for (const t of list) {
+    while (at && closing.has(+at.dataset.id))
+      at = at.nextElementSibling;
+    let e = have.get(t.id);
+    if (!e) {
+      e = tileFor(t);
+    } else {
+      e.classList.toggle('active', t.active);
+      e.classList.remove('pressed', 'closing');
+      if (['title', 'url', 'thumb', 'icon'].some((k) => e.tab[k] !== t[k]))
+        drawTile(e, t);
+    }
+    if (e === at)
+      at = at.nextElementSibling;
+    else
+      box.insertBefore(e, at);
+  }
+}
+
+// The covers glide from where they are to where change() puts them (a cover
+// closed: the ones after it move up; fewer tabs: larger covers).
+const GLIDE_MS = 280;
+function glide(change) {
+  const from = new Map();
+  if (!still.matches)
+    for (const e of $('cardsin').querySelectorAll('.tile:not(.closing)'))
+      from.set(e, e.getBoundingClientRect());
+  change();
+  for (const e of from.keys())
+    for (const a of e.getAnimations())
+      if (a.id === 'glide')
+        a.cancel();
+  const seen = (r) => r.bottom > 0 && r.top < innerHeight;
+  const moves = [];
+  for (const [e, a] of from) {
+    const b = e.getBoundingClientRect();
+    const x = a.left + a.width / 2 - b.left - b.width / 2, y = a.top + a.height / 2 - b.top - b.height / 2;
+    const s = b.width ? a.width / b.width : 1;
+    if (e.isConnected && (seen(a) || seen(b)) && (Math.hypot(x, y) > 0.5 || Math.abs(s - 1) > 0.005))
+      moves.push([e, x, y, s]);
+  }
+  for (const [e, x, y, s] of moves)
+    e.animate([{ translate: `${x}px ${y}px`, scale: String(s) }, { translate: '0px 0px', scale: '1' }],
+              { id: 'glide', duration: GLIDE_MS, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' });
+}
+
+// The shown tab closed: the one that takes its place is marked at once.
+function markActive() {
+  for (const e of $('cardsin').querySelectorAll('.tile'))
+    e.classList.toggle('active', +e.dataset.id === st.active.id);
+  pulleyItems();
 }
 
 // A tab as Myoni's cover draws a page (ui/cover.js): the top of the page,
@@ -1177,6 +1305,35 @@ function tileFor(t) {
   const tile = document.createElement('div');
   tile.className = 'tile' + (t.active ? ' active' : '') + (t.pinned ? ' pinned' : '');
   tile.dataset.id = t.id;
+  const x = document.createElement('button');
+  x.className = 'cx';
+  x.setAttribute('aria-label', 'Close tab');
+  x.innerHTML = svg('closeapp');
+  tile.append(x);
+  drawTile(tile, t);
+  pressable(tile, () => setHousekeeping(true));
+  pressable(x, null, 'down');
+  tile.addEventListener('click', (e) => {
+    if (tile.dataset.held) {
+      delete tile.dataset.held;
+      return;
+    }
+    if (e.target.closest('.cx')) {
+      closeTile(tile);
+      return;
+    }
+    if (housekeeping) {
+      setHousekeeping(false);
+      return;
+    }
+    api.send('tab', { a: 'activate', id: t.id });
+    setMode('bar');
+  });
+  tile.addEventListener('contextmenu', (e) => e.preventDefault());
+  return tile;
+}
+function drawTile(tile, t) {
+  tile.tab = t;
   const card = document.createElement('div');
   card.className = 'card';
   if (t.thumb && t.thumb.startsWith('data:image/')) {
@@ -1206,32 +1363,12 @@ function tileFor(t) {
     mark.innerHTML = svg('pin');
     card.append(mark);
   }
-  const x = document.createElement('button');
-  x.className = 'cx';
-  x.setAttribute('aria-label', 'Close tab');
-  x.innerHTML = svg('closeapp');
-  tile.append(card, x);
+  const old = tile.querySelector('.card');
+  if (old)
+    old.replaceWith(card);
+  else
+    tile.prepend(card);
   tileIcon(text, t.icon);
-  pressable(tile, () => setHousekeeping(true));
-  pressable(x, null, 'down');
-  tile.addEventListener('click', (e) => {
-    if (tile.dataset.held) {
-      delete tile.dataset.held;
-      return;
-    }
-    if (e.target.closest('.cx')) {
-      closeTile(tile);
-      return;
-    }
-    if (housekeeping) {
-      setHousekeeping(false);
-      return;
-    }
-    api.send('tab', { a: 'activate', id: t.id });
-    setMode('bar');
-  });
-  tile.addEventListener('contextmenu', (e) => e.preventDefault());
-  return tile;
 }
 
 // The site's icon (main/dial.js icons): before the site's name, on a pinned
@@ -1304,20 +1441,35 @@ function pressable(el, onHold, cls = 'pressed') {
 }
 
 // Closing: the cover fades and sinks a quarter of its height in 200 ms;
-// the tab goes at 170 ms (SwitcherItem closeAnimation).
-function closeTile(tile) {
-  if (tile.classList.contains('closing'))
+// the tab goes at 170 ms (SwitcherItem closeAnimation). Then the others
+// glide into its place, and only then is the list asked for again.
+// all: every one goes, so the others stay where they are.
+function closeTile(tile, all) {
+  const id = +tile.dataset.id;
+  if (closing.has(id))
     return;
+  closing.add(id);
   tile.classList.add('closing');
-  setTimeout(() => api.send('tab', { a: 'close', id: +tile.dataset.id }), 170);
+  setTimeout(() => api.send('tab', { a: 'close', id }), 170);
+  if (!all)
+    setTimeout(() => {
+      if (!tile.isConnected)
+        return;
+      glide(() => {
+        tile.remove();
+        $('pins').hidden = !$('pins').querySelector('.tile');
+        gridLayout($('tiles').querySelectorAll('.tile').length);
+      });
+      gridFades();
+    }, 200);
   clearTimeout(closeTile.refresh);
-  closeTile.refresh = setTimeout(refreshGrid, 450);
+  closeTile.refresh = setTimeout(() => { if (mode === 'grid') refreshGrid(true); }, 200 + GLIDE_MS + 40);
 }
 // Close all: the last first, one every 100 ms (Switcher closeAll). Pinned
 // tabs stay (#pins).
 function closeAllTiles() {
   const tiles = [...$('tiles').querySelectorAll('.tile')].reverse();
-  tiles.forEach((tile, k) => setTimeout(() => closeTile(tile), k * 100));
+  tiles.forEach((tile, k) => setTimeout(() => closeTile(tile, true), k * 100));
   setTimeout(() => setHousekeeping(false), tiles.length * 100 + 300);
 }
 
@@ -1329,19 +1481,41 @@ function gridFades() {
 }
 $('cards').addEventListener('scroll', gridFades, { passive: true });
 
-// The PullDownMenu (bar.css .pulley): pulled from the top in close mode.
-const pull = { id: null, y0: 0, on: false, hi: false };
+// The PullDownMenu (bar.css .pulley), pulled from the top: its items from
+// the content up, those there is something for.
+const PULLEY = [
+  ['closedtabs', () => !gridPriv && !!st && st.closed > 0, () => openPanel('closed')],
+  ['closeall', () => !!$('tiles').querySelector('.tile'), closeAllTiles],
+];
+let pulley = [];   // the ones shown: { el, go }
+function pulleyItems() {
+  if (pull.on)
+    return;
+  pulley = [];
+  for (const [id, has, go] of PULLEY) {
+    $(id).hidden = !has();
+    if ($(id).hidden)
+      continue;
+    $(id).style.setProperty('--i', pulley.length);
+    pulley.push({ el: $(id), go });
+  }
+  $('pulley').hidden = !pulley.length;
+  $('pulley').style.setProperty('--n', pulley.length);
+}
+const pull = { id: null, y0: 0, on: false, hi: null };
 function pullTo(d) {
   const u = unitPx(), item = 70 * u, bottom = 24 * u, top = 80 * u, pS = 6 * u;
-  const M = top + item + bottom;
+  const M = top + pulley.length * item + bottom;
   const shown = d <= M ? d : M + (d - M) * 0.3;
-  const cin = $('cardsin'), bar = $('pbar'), it = $('closeall');
+  const cin = $('cardsin'), bar = $('pbar');
   cin.style.transform = shown ? `translateY(${shown}px)` : '';
-  // lit from fully in view until pulled past it
-  pull.hi = shown >= item + bottom && shown <= 2 * item + bottom;
-  it.classList.toggle('hi', pull.hi);
+  // each lit from fully in view until pulled past it
+  const i = Math.floor((shown - bottom) / item) - 1;
+  pull.hi = pulley[i] || null;
+  for (const p of pulley)
+    p.el.classList.toggle('hi', p === pull.hi);
   if (pull.hi) {
-    bar.style.bottom = `${bottom}px`;
+    bar.style.bottom = `${bottom + i * item}px`;
     bar.style.opacity = '0.3';
   } else {
     bar.style.bottom = `${-pS + Math.min(1, shown / (item + bottom)) * (pS + bottom)}px`;
@@ -1354,12 +1528,13 @@ function pullBack() {
   cin.style.transform = '';
   bar.style.bottom = '';
   bar.style.opacity = '';
-  $('closeall').classList.remove('hi');
+  for (const p of pulley)
+    p.el.classList.remove('hi');
   setTimeout(() => cin.classList.remove('back', 'pulling'), 220);
 }
 $('cards').addEventListener('touchstart', (e) => {
   pull.id = null;
-  if (!housekeeping || e.touches.length !== 1 || $('cards').scrollTop > 0)
+  if ($('pulley').hidden || e.touches.length !== 1 || $('cards').scrollTop > 0)
     return;
   pull.id = e.touches[0].identifier;
   pull.y0 = e.touches[0].clientY;
@@ -1390,7 +1565,7 @@ $('cards').addEventListener('touchmove', (e) => {
 const pullEnd = (e) => {
   if (pull.id === null)
     return;
-  const was = pull.on, hi = pull.hi && e.type === 'touchend';
+  const was = pull.on, hi = e.type === 'touchend' && pull.hi;
   pull.id = null;
   pull.on = false;
   if (!was)
@@ -1399,7 +1574,7 @@ const pullEnd = (e) => {
     // the item flashes (110 + 55 ms), then it's done and the menu closes
     $('pbar').style.opacity = '0.15';
     setTimeout(() => { $('pbar').style.opacity = '0.3'; }, 110);
-    setTimeout(() => { pullBack(); closeAllTiles(); }, 165);
+    setTimeout(() => { pullBack(); hi.go(); }, 165);
   } else {
     pullBack();
   }

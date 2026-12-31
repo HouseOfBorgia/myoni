@@ -180,6 +180,11 @@ class Perms {
         this.given(tab, origin, top, p);
       return cb(known);
     }
+    // Settings, "Sites may ask to send notifications" off
+    if (p === 'notifications' && !this.store.settings.askNotifications) {
+      log(`permission ${p} for ${displayHost(origin)}: refused, sites may not ask`);
+      return cb(false);
+    }
     // One prompt per site and permission; repeated requests wait for it.
     let q = this.pending.find((x) => x.tab === tab && x.origin === origin && x.top === top && x.perm === p);
     if (q) {

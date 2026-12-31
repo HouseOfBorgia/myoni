@@ -391,7 +391,7 @@ class Privacy {
     };
     s.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, this.timed('reader', (d, cb) => {
       if (!/^(https?|wss?):/i.test(d.url))
-        return cb({});
+        return cb({ cancel: /^file:/i.test(d.url) });
       may(d.url).catch(() => false).then((ok) => {
         if (!ok) {
           log('reader: a picture from a local address refused');

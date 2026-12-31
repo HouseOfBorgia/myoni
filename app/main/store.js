@@ -61,6 +61,7 @@ const DEFAULTS = {
   perfLog: false,         // the performance log: [perf] lines, pages' frame timing (main/perf.js); only with the debug file (index.js)
   autoplay: 'auto',       // videos start: 'auto' (as the page wants) or 'tap' (after a tap; preload/page.js)
   earlyConnect: true,     // a connection to the site under a finger on a suggestion or dial tile (index.js preconnect; on since the phone A/B 2026-12-21)
+  askNotifications: true, // sites may ask to show notifications (main/perms.js); off: refused, but for the ones allowed
   sleepTabs: 'low',       // background tabs' pages closed: 'off', 'low' (when memory runs low), or after '5', '30', '120' minutes (index.js)
 };
 

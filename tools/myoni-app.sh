@@ -87,13 +87,16 @@ export MYONI_APP="$URL" MYONI_URL="" MYONI_ZOOM=2.5 MYONI_KBD=1
 export SFE_APP_DIR="$D/app" SFE_LOG="$L" SFE_APP_NAME=Myoni SFE_ORG=org.myoni SFE_OPEN_PATH=/browser
 if [ -z "$URL" ]; then export SFE_DBUS_NAME=org.myoni.browser; else export SFE_DBUS_NAME=""; fi
 export SFE_RUN_LINE="[run] ${URL:+web app }${URL:-myoni (App Grid)}${OPEN:+, a link from another app} $(date '+%Y-%m-%d %H:%M:%S') pid $$"
-# Debugging from the build PC: MYONI_DEBUG_PORT=9222 (sfe-run.sh)
-[ -n "${MYONI_DEBUG_PORT:-}" ] && export SFE_DEBUG_PORT="$MYONI_DEBUG_PORT"
+# Debugging from the build PC: MYONI_DEBUG_PORT=9222 (sfe-run.sh), only with
+# the file "debug" in the profile (app/main/index.js refuses it otherwise too)
+DEBUG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/myoni/debug"
+unset SFE_DEBUG_PORT
+[ -f "$DEBUG_FILE" ] && [ -n "${MYONI_DEBUG_PORT:-}" ] && export SFE_DEBUG_PORT="$MYONI_DEBUG_PORT"
 # the marker stays the last argument (above); the link goes before it
 set -- "myoni-entry:/$MARK"
 [ -n "$OPEN" ] && set -- "myoni-open:$OPEN" "$@"
 # Chromium's own lines (the runtime's --enable-logging) name the pages, their
 # console messages among them, past Myoni's filter (app/main/util.js): only
 # fatal ones, unless the file "debug" is in the profile (tools/privacytest.mjs)
-[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/myoni/debug" ] || set -- --log-level=3 "$@"
+[ -f "$DEBUG_FILE" ] || set -- --log-level=3 "$@"
 exec /bin/sh "$RUNTIME/sfe-run.sh" "$@"

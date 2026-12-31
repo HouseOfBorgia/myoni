@@ -279,7 +279,7 @@ async function round(home) {
   await newTab('/article');
   await sleep(300);
   if (!SKIP.has('reader') && await menuStarts('Reader view')) {
-    if (await waitFor(async () => (await list(run.port)).some((t) => t.url.endsWith('ui/reader.html')), 5000)) {
+    if (await waitFor(async () => (await list(run.port)).some((t) => t.url.endsWith('reader.html')), 5000)) {
       await sleep(400);
       await bar(`nav('back'); true`);
       await waitFor(async () => !(await bar('st.active.reader')), 3000);

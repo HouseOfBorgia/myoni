@@ -435,19 +435,26 @@ class Tab {
   // wake() restores the history, as Chrome brings back a discarded tab.
   sleep() {
     const old = this.view;
-    let entries, index;
-    try {
-      entries = old.webContents.navigationHistory.getAllEntries();
-      index = old.webContents.navigationHistory.getActiveIndex();
-    } catch (e) {
+    const h = this.history();
+    if (!h)
       return false;
-    }
-    if (!entries.length || index < 0 || index >= entries.length)
-      return false;
-    this.restore = { entries, index };
+    this.restore = h;
     this.makeView();
     old.webContents.close();
     return true;
+  }
+
+  // Its back/forward list, each page's state in it: { entries, index }, or null.
+  history() {
+    if (this.restore)
+      return this.restore;
+    try {
+      const h = this.wc.navigationHistory;
+      const entries = h.getAllEntries(), index = h.getActiveIndex();
+      return index >= 0 && index < entries.length ? { entries, index } : null;
+    } catch (e) {   // its page went
+      return null;
+    }
   }
 
   wake() {
@@ -477,6 +484,8 @@ class Tab {
   }
 }
 
+const CLOSED_MAX = 20;
+
 class TabManager extends EventEmitter {
   constructor(userData) {
     super();
@@ -485,6 +494,8 @@ class TabManager extends EventEmitter {
     this.file = path.join(userData, 'session.json');
     this.saveTimer = null;
     this.privSession = null;
+    this.closed = [];      // recently closed tabs, the last first (keepClosed)
+    this.closedId = 0;
   }
 
   // what the site at url is told (index.js sets identityOf)
@@ -526,16 +537,17 @@ class TabManager extends EventEmitter {
   // lazy: keep the address, load it only when the tab is first shown
   // (restored background tabs).
   // from: the page's address when a page chose this one, not the user
-  create({ url, priv, background, opener, lazy, pinned, from } = {}) {
+  // place: its place among the tabs (one brought back).
+  create({ url, priv, background, opener, lazy, pinned, from, place } = {}) {
     const t = new Tab(this, { url, priv });
     // Back on a tab a link opened, before its first page, closes it and
     // returns to the page that opened it (as on Android).
     t.opener = opener || null;
     t.pinned = !!pinned && !t.priv;
     const pins = this.pinnedCount();
-    let at = opener ? this.tabs.indexOf(opener) + 1 : this.tabs.length;
+    let at = opener ? this.tabs.indexOf(opener) + 1 : 0;
     if (at <= 0)
-      at = this.tabs.length;
+      at = Number.isInteger(place) ? Math.min(place, this.tabs.length) : this.tabs.length;
     this.tabs.splice(t.pinned ? Math.min(at, pins) : Math.max(at, pins), 0, t);
     log(`tab ${t.id} opened${priv ? ' (private)' : ''}${background ? ' in the background' : ''}`);
     if (background && this.active)
@@ -626,6 +638,7 @@ class TabManager extends EventEmitter {
       return;   // asking already
     const wc = t.wc;
     t.closeAsk = { to, at: Date.now() };
+    t.closeHistory = t.history();   // (its page is gone when close() comes)
     wc.once('destroyed', () => {
       if (t.closeAsk && t.wc === wc && this.tabs.includes(t)) {
         const back = t.closeAsk.to;
@@ -641,6 +654,7 @@ class TabManager extends EventEmitter {
     const i = this.tabs.indexOf(t);
     if (i < 0)
       return;
+    this.keepClosed(t, i);
     this.tabs.splice(i, 1);
     log(`tab ${t.id} closed${to ? `, back to tab ${to.id}` : ''}`);
     for (const x of this.tabs)
@@ -671,6 +685,39 @@ class TabManager extends EventEmitter {
     }
     this.changed(null);
     this.save();
+  }
+
+  // Recently closed tabs (the tab view's pull-down menu): in memory only,
+  // until Myoni closes or the history is cleared; private tabs never.
+  keepClosed(t, place) {
+    const url = t.pending || t.url;
+    if (t.priv || !/^https?:/i.test(url))
+      return;
+    this.closed.unshift({ id: ++this.closedId, url, title: t.title, pinned: t.pinned, place, at: Date.now(),
+                          history: t.history() || t.closeHistory || null });
+    this.closed.length = Math.min(this.closed.length, CLOSED_MAX);
+  }
+
+  closedList() {
+    return this.closed.map(({ id, url, title, at }) => ({ id, url, title, at }));
+  }
+
+  // url: only the tabs closed on that page
+  forgetClosed(url) {
+    this.closed = url === undefined ? [] : this.closed.filter((c) => c.url !== url);
+    this.changed(null);
+  }
+
+  // Brought back where it was, with its history (wake, as from sleep).
+  reopen(id) {
+    const i = this.closed.findIndex((c) => c.id === id);
+    if (i < 0)
+      return;
+    const c = this.closed.splice(i, 1)[0];
+    const t = this.create({ url: c.url, background: true, lazy: true, pinned: c.pinned, place: c.place });
+    t.title = c.title;
+    t.restore = c.history;
+    this.activate(t);
   }
 
   byWebContents(wc) {

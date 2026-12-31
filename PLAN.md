@@ -1484,8 +1484,7 @@ phone A/B wins. (From the 2026-12-18 plan; the notch stays out.)
 3. Smoothness: stutters (Reddit), the first minutes after a fresh install.
    **0.6.0: strict mode** (operator 2026-12-24), see "Strict mode" below.
 4. Tabs and everyday use: tab view as a list too (a choice beside the grid) and the sites'
-   icons on the tabs (both operator 2026-12-24), tab view menu with Close all and recently closed tabs, inactive
-   tabs, back button hidden when unused, page for sites without HTTPS, encrypted DNS
+   icons on the tabs (both operator 2026-12-24), inactive tabs, page for sites without HTTPS, encrypted DNS
    exceptions, WhatsApp links. Names and addresses in the vault. Filter lists: your own (by
    address, and own filters) and per country, as uBlock Origin has (operator 2026-12-24);
    a new list is one entry in adblock-worker.js LISTS, those not shipped need a first fetch.
@@ -1574,8 +1573,22 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
     The noise still doesn't reach workers, or a blank frame taken as window[0]; the camera
     fix is compiled and the fuzz tests pass, but gecko.cpp itself only runs on the phone.
   - Tests: tools/sitetest.mjs, tools/fptest.mjs, tools/cornertest.mjs (all in CI).
+- **0.5.4** (operator 2026-12-31; tested on the PC only so far):
+  - Back held: the tab's pages in the menu's place, the tab a link opened it from last. Back
+    isn't there when there is nowhere to go; the site's name takes its place.
+  - Tab view: a closed cover fades and the others glide into its place (each cover stays the
+    same element, so nothing is drawn anew); they used to jump. The pull-down menu is always
+    there: Recently closed tabs (20, in memory, with their pages and place; never private
+    ones; Clear history forgets them), Close all behind it.
+  - Settings, Site permissions: "Sites may ask to send notifications" (on); off, refused
+    without a question, the sites allowed before keep it.
+  - The reader view from myoni-reader://view/ instead of file:// (as the PDF viewer).
+  - The installed Myoni drops Chromium's debugging switches (DevTools port or pipe, js-flags,
+    ...) unless the file "debug" is in the profile; MYONI_DEBUG_PORT needs it too.
+  - Site icons that came while the tab view showed were never drawn (the bar's preload
+    didn't let the message through): fixed.
+  - Test: tools/tabviewtest.mjs (in CI).
 - **After testing 0.5.0** (operator 2026-12-27), left:
-  - Back button: a long press shows the tab's history.
   - Tab view thumbnails: only tabs loaded in this session have one. Either save the
     thumbnails, or show the tabs not active in this session in a compact list, as Firefox
     on Android does.
@@ -1916,7 +1929,7 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   and recently closed tabs.
 - **Recently closed tabs** (this session only, in memory): reopen from the pull-down menu.
   Electron's `navigationHistory` may restore a tab's back/forward list too (to check);
-  else the address alone.
+  else the address alone. **Both done in 0.5.4.**
 - **Inactive tabs:** tabs not used for 14 days go into a collapsed section at the end of the
   tab view (a dropdown). Needs each tab's last-use time kept with the saved tabs.
 - **Translations:** Chromium's page translation belongs to Chrome, not Electron. The
@@ -1924,6 +1937,7 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   page text leaves it, a model downloaded per language pair. Speed on the phone to check.
   (If this meant Myoni's own UI in other languages: a separate, smaller item.)
 - **Allow notifications** (Settings switch): off, sites can't ask (refused without a prompt).
+  **Done in 0.5.4.**
 - **HTTPS preferred; HTTP off by default** (Settings "Allow HTTP sites"): Chromium's
   HTTPS-First mode is Chrome's too, so Myoni's own: an http:// page is asked for over https
   first; a site without HTTPS gets Myoni's page with "Load over HTTP" (remembered per site),
@@ -1932,6 +1946,7 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   still to do: the warning page with "Load over HTTP" and the per-site memory.
 - **Back button only when there's somewhere to go back to:** hidden (not greyed) otherwise.
   Decide whether the site's name moves into its place or the row keeps its spacing.
+  **Done in 0.5.4:** the name moves.
 - **DNS over HTTPS** in Settings, with exceptions: Electron's `app.configureHostResolver`
   sets secure DNS app-wide (off / automatic, which falls back to the system's DNS / secure,
   with a chosen server). Per-site exceptions aren't in that API (to check: Chromium may

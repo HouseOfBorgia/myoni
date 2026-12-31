@@ -31,7 +31,7 @@
  *     $XDG_RUNTIME_DIR/sfe-cover-<pid>/cover.bin, which the main process
  *     writes (runtime/js/cover.js; "MYCV", width, height, straight BGRA);
  *   - on the app's own connection (the display and the window surface that
- *     libswapahead.so saw hybris draw to: sfe_main_surface()), sets the
+ *     libswapahead.so saw hybris draw to: sfe_with_main_surface()), sets the
  *     window's SAILFISH_COVER_WINDOW and _APP_COVER_ACTION (from "actions",
  *     also written by the main process) through its own event queue, as
  *     hybris shares that connection;
@@ -544,7 +544,17 @@ static void main_es_close(void* data, struct wl_proxy* es) {
 static void (*main_es_listener[])(void) = {(void (*)(void))main_es_visibility,
                                            (void (*)(void))es_set_prop, (void (*)(void))main_es_close};
 
-static int main_link(void* surface, struct wl_display* d) {
+/* libswapahead.so's: the window's surface, held while we name it */
+static int (*with_main_surface)(void (*)(void*, void*), void*);
+static void main_extend(void* surface, void* arg) {
+  (void)arg;
+  union wl_argument a[2];
+  a[0].o = NULL;
+  a[1].o = surface;
+  M.es = W.marshal(M.ext, 0, &qt_extended_surface, 1, 0, a);
+}
+
+static int main_link(struct wl_display* d) {
   M.d = d;
   M.q = W.create_queue(d);
   void* wrap = W.create_wrapper(d);
@@ -560,9 +570,13 @@ static int main_link(void* surface, struct wl_display* d) {
     LOG("no qt_surface_extension on the app's connection\n");
     return 0;
   }
-  a[0].o = NULL;
-  a[1].o = surface;
-  M.es = W.marshal(M.ext, 0, &qt_extended_surface, 1, 0, a);
+  /* (between two EGL windows there is none: the next one's then) */
+  for (int i = 0; i < 1000 && !with_main_surface(main_extend, NULL); i++)
+    usleep(10 * 1000);
+  if (!M.es) {
+    LOG("the app's window went: not linked to its cover\n");
+    return 0;
+  }
   W.add_listener(M.es, main_es_listener, NULL);
   char ref[32];
   snprintf(ref, sizeof ref, "__winref:%d", COVER_WINID);
@@ -706,24 +720,21 @@ static void update_actions(void) {
 
 static void* thread(void* arg) {
   (void)arg;
-  void* (*main_surface)(void) = NULL;
   void* (*main_display)(void) = NULL;
-  void* s = NULL;
   struct wl_display* md = NULL;
   /* the window exists once hybris draws to it */
-  for (int i = 0; i < 600 && !(s && md); i++) {
-    if (!main_surface) {
-      *(void**)&main_surface = dlsym(RTLD_DEFAULT, "sfe_main_surface");
-      *(void**)&main_display = dlsym(RTLD_DEFAULT, "sfe_main_display");
+  for (int i = 0; i < 600 && !md; i++) {
+    if (!main_display) {
+      *(void**)&with_main_surface = dlsym(RTLD_DEFAULT, "sfe_with_main_surface");
+      if (with_main_surface)
+        *(void**)&main_display = dlsym(RTLD_DEFAULT, "sfe_main_display");
     }
-    if (main_surface && main_display) {
-      s = main_surface();
+    if (main_display)
       md = main_display();
-    }
-    if (!(s && md))
+    if (!md)
       usleep(100 * 1000);
   }
-  if (!(s && md)) {
+  if (!md) {
     LOG("the app's window not seen (libswapahead.so missing?): no cover\n");
     return NULL;
   }
@@ -737,7 +748,7 @@ static void* thread(void* arg) {
   }
   if (!cover_connect())
     return NULL;
-  if (!main_link(s, md))
+  if (!main_link(md))
     return NULL;
   write_file("ready", "1\n");
   take_opens(); /* any written before we were ready */

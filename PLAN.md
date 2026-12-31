@@ -1588,6 +1588,14 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   - Site icons that came while the tab view showed were never drawn (the bar's preload
     didn't let the message through): fixed.
   - Test: tools/tabviewtest.mjs (in CI).
+  - Issue #3 (Xperia 1 IV, Adreno 730), from the reporter's log of 0.5.3, two faults:
+    - No picture: ANGLE hides BGRA on Qualcomm (bgraTexImageFormatsBroken), Chromium asks for
+      it all the same for the tiles the GPU draws. Same on the PC with
+      --enable-angle-features=bgraTexImageFormatsBroken. On Adreno the processor draws the
+      tiles now (sfe-run.sh, SFE_ADRENO); SFE_ADRENO=bgra is for the reporter to try.
+    - The crash at start: the cover named a window surface that was gone
+      (swapahead.c sfe_with_main_surface; runtime/native/test/test-window.c).
+    - Neither tried on an Adreno phone yet.
 - **After testing 0.5.0** (operator 2026-12-27), left:
   - Tab view thumbnails: only tabs loaded in this session have one. Either save the
     thumbnails, or show the tabs not active in this session in a compact list, as Firefox

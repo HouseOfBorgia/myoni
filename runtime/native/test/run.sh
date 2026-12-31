@@ -15,6 +15,8 @@ a=$!
 b=$!
 (python3 -I $T/fuzz-helper.py > helper.txt 2>&1 || { echo "FAIL helper"; exit 1; }) >> helper.txt &
 d=$!
-for p in $a $b $d; do wait $p || rc=1; done
-for f in cam cov helper; do echo "== $f"; tail -25 $f.txt; done
+(bash $T/test-window.sh > window.txt 2>&1 || { echo "FAIL window"; exit 1; }) >> window.txt &
+e=$!
+for p in $a $b $d $e; do wait $p || rc=1; done
+for f in cam cov helper window; do echo "== $f"; tail -25 $f.txt; done
 exit $rc

@@ -27,6 +27,14 @@
 #   SFE_DEBUG_PORT  Chromium's DevTools port on the phone's own loopback
 #                   address, reached through an SSH tunnel (ssh -L
 #                   9222:127.0.0.1:9222); by hand only, never the launcher
+#   SFE_ADRENO      Qualcomm's graphics (Adreno), where ANGLE hides the BGRA
+#                   pixel format of the driver but Chromium still asks for it
+#                   for the page tiles the GPU draws, and shows none of them
+#                   (issue #3, Xperia 1 IV). Unset: on such a phone the
+#                   processor draws the tiles (the GPU still puts the page
+#                   together). To try on a phone: "bgra" = the GPU draws them
+#                   and ANGLE offers the format after all; "cpu" = as unset, on
+#                   any phone; "off" = nothing changed
 # POSIX sh (BusyBox). Myoni's tools/myoni.sh (the phone test runs) has the
 # same setup as its default arm (std, swap-ahead): keep the two in step.
 D=$(cd "$(dirname "$0")" && pwd)
@@ -66,6 +74,17 @@ case "${SFE_DEBUG_PORT:-}" in
      echo "DevTools on 127.0.0.1:$SFE_DEBUG_PORT" >&2 ;;
 esac
 GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
+ADRENO="${SFE_ADRENO:-}"
+if [ -z "$ADRENO" ]; then
+  for f in /dev/kgsl-3d0 /sys/class/kgsl /vendor/lib64/egl/libEGL_adreno.so /vendor/lib64/egl/libGLESv2_adreno.so; do
+    [ -e "$f" ] && ADRENO=cpu && break
+  done
+fi
+case "$ADRENO" in
+  cpu) GFX="$GFX --disable-gpu-rasterization" ;;
+  bgra) GFX="$GFX --disable-angle-features=bgraTexImageFormatsBroken" ;;
+esac
+[ -n "$ADRENO" ] && SFE_RUN_LINE="${SFE_RUN_LINE:-[run]}, Adreno: $ADRENO"
 PRE="$D/libcrashtrace.so $D/libgtkhide.so $D/libswapahead.so"
 [ -f "$D/libsfecover.so" ] && PRE="$PRE $D/libsfecover.so"
 [ -f "$D/libsfecam.so" ] && PRE="$PRE $D/libsfecam.so"

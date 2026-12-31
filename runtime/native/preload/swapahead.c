@@ -100,6 +100,7 @@ static int (*real_display_flush)(struct wl_display*);
 static void (*real_proxy_destroy)(struct wl_proxy*);
 static void (*real_wrapper_destroy)(void*);
 static struct wl_display* (*real_get_display)(struct wl_proxy*);
+static uint32_t (*real_get_id)(struct wl_proxy*);
 static int (*real_sync_wait)(int, int);
 
 struct find_lib {
@@ -150,6 +151,7 @@ static void load_wayland(void) {
   real_wrapper_destroy = (void (*)(void*))real_sym(WAYLAND, "wl_proxy_wrapper_destroy");
   real_get_display =
       (struct wl_display * (*)(struct wl_proxy*)) real_sym(WAYLAND, "wl_proxy_get_display");
+  real_get_id = (uint32_t (*)(struct wl_proxy*))real_sym(WAYLAND, "wl_proxy_get_id");
   __atomic_store_n(&real_marshal_array,
                    (MarshalArrayFn)real_sym(WAYLAND, "wl_proxy_marshal_array_flags"),
                    __ATOMIC_RELEASE);
@@ -416,10 +418,50 @@ static int args_from_va(const char* sig, union wl_argument* args, va_list ap) {
 
 /* The app's window surface and display (Chromium's connection), as hybris
  * uses them: libsfecover.so adds the cover's window properties there. */
-static void* g_main_surface;
+static pthread_mutex_t main_mu = PTHREAD_MUTEX_INITIALIZER;
+static void* g_main_surface; /* hybris's wrapper of it, which goes with each EGL window */
 static void* g_main_display;
-void* sfe_main_surface(void) { return __atomic_load_n(&g_main_surface, __ATOMIC_ACQUIRE); }
-void* sfe_main_display(void) { return sfe_main_surface() ? g_main_display : NULL; }
+static uint32_t g_main_id; /* the surface under it (0: none yet) */
+void* sfe_main_display(void) {
+  return __atomic_load_n(&g_main_surface, __ATOMIC_ACQUIRE) ? g_main_display : NULL;
+}
+/* fn(surface) with the surface kept from going meanwhile (so fn does little:
+ * no roundtrip); 0: there is none right now. (Issue #3: on a phone where
+ * Chromium makes its EGL window anew, the one remembered was gone, and
+ * lipstick ends a connection for a request with an object it doesn't know.) */
+int sfe_with_main_surface(void (*fn)(void* surface, void* arg), void* arg) {
+  pthread_mutex_lock(&main_mu);
+  void* s = g_main_surface;
+  if (s)
+    fn(s, arg);
+  pthread_mutex_unlock(&main_mu);
+  return !!s;
+}
+/* hybris draws to a surface: the app's, if it is the first, or the same one
+ * again through another wrapper */
+static void main_seen(struct wl_proxy* p) {
+  uint32_t id = real_get_id ? real_get_id(p) : 0;
+  pthread_mutex_lock(&main_mu);
+  if (!g_main_surface && (!g_main_id || id == g_main_id)) {
+    g_main_id = id;
+    g_main_display = real_get_display ? real_get_display(p) : NULL;
+    __atomic_store_n(&g_main_surface, (void*)p, __ATOMIC_RELEASE);
+  }
+  pthread_mutex_unlock(&main_mu);
+}
+/* p goes. surface: the surface itself, not a wrapper of it. */
+static void main_gone(void* p, int surface) {
+  if (!surface && p != __atomic_load_n(&g_main_surface, __ATOMIC_ACQUIRE))
+    return;
+  pthread_mutex_lock(&main_mu);
+  if (surface && real_get_id && g_main_id && real_get_id(p) == g_main_id) {
+    g_main_id = 0;
+    __atomic_store_n(&g_main_surface, NULL, __ATOMIC_RELEASE);
+  }
+  if (p == g_main_surface)
+    __atomic_store_n(&g_main_surface, NULL, __ATOMIC_RELEASE);
+  pthread_mutex_unlock(&main_mu);
+}
 
 struct wl_proxy* wl_proxy_marshal_flags(struct wl_proxy* proxy, uint32_t opcode,
                                         const struct wl_interface* iface,
@@ -441,10 +483,11 @@ struct wl_proxy* wl_proxy_marshal_flags(struct wl_proxy* proxy, uint32_t opcode,
   va_end(ap);
 
   /* the window surface hybris draws to, for libsfecover.so */
-  if (!g_main_surface && opcode == ATTACH && !strcmp(pi->name, "wl_surface") && args[0].o) {
-    g_main_display = real_get_display ? real_get_display(proxy) : NULL;
-    __atomic_store_n(&g_main_surface, (void*)proxy, __ATOMIC_RELEASE);
-  }
+  if (opcode == ATTACH && !__atomic_load_n(&g_main_surface, __ATOMIC_ACQUIRE) &&
+      !strcmp(pi->name, "wl_surface") && args[0].o)
+    main_seen(proxy);
+  else if ((flags & MARSHAL_FLAG_DESTROY) && !strcmp(pi->name, "wl_surface"))
+    main_gone(proxy, 1);
 
   if (in_swap && !strcmp(pi->name, "wl_surface")) {
     int held = opcode == ATTACH || opcode == DAMAGE || opcode == DAMAGE_BUFFER ||
@@ -493,6 +536,7 @@ void wl_proxy_destroy(struct wl_proxy* p) {
   if (!real_proxy_destroy)
     load_wayland();
   drain_for(p);
+  main_gone(p, 0);
   real_proxy_destroy(p);
 }
 
@@ -500,5 +544,6 @@ void wl_proxy_wrapper_destroy(void* p) {
   if (!real_wrapper_destroy)
     load_wayland();
   drain_for(p);
+  main_gone(p, 0);
   real_wrapper_destroy(p);
 }

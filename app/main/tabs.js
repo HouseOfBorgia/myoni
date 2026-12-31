@@ -95,7 +95,7 @@ class Tab {
         // (main/index.js page:dialog).
         disableDialogs: true,
         navigateOnDragDrop: false,
-        zoomFactor: cfg.zoom,
+        zoomFactor: this.zoom(),
       },
     });
     this.view.setBackgroundColor('#ffffffff');
@@ -121,7 +121,9 @@ class Tab {
   }
 
   zoom() {
-    return this.desktop ? 1 : cfg.zoom;
+    // the window's own scale (none for a desktop site), times the page zoom
+    // (the setting, the site's own: main/index.js pageZoom)
+    return (this.desktop ? 1 : cfg.zoom) * (this.mgr.pageZoom ? this.mgr.pageZoom(this.url, this.priv) / 100 : 1);
   }
 
   ensureZoom() {
@@ -246,6 +248,7 @@ class Tab {
       this.status = code;
       this.crashed = false;
       this.theme = null;
+      this.dropBlank();
       this.ensureZoom();
       changed();
       this.mgr.save();
@@ -442,6 +445,16 @@ class Tab {
     this.makeView();
     old.webContents.close();
     return true;
+  }
+
+  // A new tab's empty page, once a page is over it (the speed dial, the
+  // address bar): not a page to go back to.
+  dropBlank() {
+    try {
+      const h = this.wc.navigationHistory;
+      if (h.getActiveIndex() > 0 && (h.getEntryAtIndex(0) || {}).url === 'about:blank')
+        h.removeEntryAtIndex(0);
+    } catch (e) { /* stays */ }
   }
 
   // Its back/forward list, each page's state in it: { entries, index }, or null.

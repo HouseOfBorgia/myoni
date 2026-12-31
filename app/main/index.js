@@ -47,7 +47,7 @@ const { TabManager } = require('./tabs');
 const { seedDefaultZoom } = require('./zoomprefs');
 const { Helper, Theme, setLog } = require('electron-sailfish');   // the runtime's JS (runtime/js)
 setLog(log);   // the runtime's lines in Myoni's log
-const { Store } = require('./store');
+const { Store, ZOOMS } = require('./store');
 const { Privacy } = require('./privacy');
 const { Perms, refuseAll } = require('./perms');
 const { Downloads } = require('./downloads');
@@ -68,10 +68,11 @@ const { Translations, normLang, langName } = require('./translate');
 
 // Search engines the settings offer (%s = the words).
 const SEARCH = [
+  ['Ecosia', 'https://www.ecosia.org/search?q=%s'],
   ['DuckDuckGo', 'https://duckduckgo.com/?q=%s'],
+  ['Qwant', 'https://www.qwant.com/?q=%s'],
   ['Startpage', 'https://www.startpage.com/do/search?q=%s'],
   ['Brave Search', 'https://search.brave.com/search?q=%s'],
-  ['Ecosia', 'https://www.ecosia.org/search?q=%s'],
   ['Google', 'https://www.google.com/search?q=%s'],
   ['Bing', 'https://www.bing.com/search?q=%s'],
 ];
@@ -198,7 +199,7 @@ const UI_ICONS = [
   'icon-l-play', 'icon-l-pause', 'icon-m-answer', 'icon-m-share', 'icon-m-input-remove', 'icon-close-app', 'icon-m-keys',
   'icon-s-outline-secure', 'icon-s-warning', 'icon-s-filled-warning',
 ];
-seedDefaultZoom(app.getPath('userData'), cfg.zoom, log);
+seedDefaultZoom(app.getPath('userData'), cfg.zoom * store.settings.zoom / 100, log);
 
 // The bar's height in CSS px: Atlantic's toolbar, 108 Silica units (the bar
 // sets its own CSS from the same theme).
@@ -362,6 +363,15 @@ function seesChoice(url, priv) {
   const site = identity.siteOf(url);
   return site ? (priv && privSees.get(site)) || store.siteIdentity(site) || 'auto' : 'auto';
 }
+// The page zoom, per cent: the site's own (the page menu; a private tab's
+// goes with the last private tab), else the setting. Kept per registered
+// domain, as "Seen as".
+const privZooms = new Map();
+function siteZoom(url, priv) {
+  const site = identity.siteOf(url);
+  return site ? (priv && privZooms.get(site)) || store.siteZoom(site) : 0;
+}
+const pageZoom = (url, priv) => siteZoom(url, priv) || store.settings.zoom;
 const identityOf = (url, priv) => identity.kindOf(url, store.settings.identity, seesChoice(url, priv));
 const privacy = new Privacy({ store, tabOf, perf, identityOf, onPdf: (t, url) => pdf.caught(t, url) });
 const consent = new Consent({ on: () => !!store.settings.cookiePopups });
@@ -490,7 +500,7 @@ function showPdf(t) {
   layout();   // (the corners back over it)
 }
 const reader = new Reader({
-  zoom: cfg.zoom,
+  get zoom() { return cfg.zoom * store.settings.zoom / 100; },
   look: () => ({ dark: nativeTheme.shouldUseDarkColors, hl: theme.colors.highlightColor }),
   changed: () => { pushState(); layout(); },   // the reader view docks the bar
   open: (url, from) => { if (tabs) tabs.create({ url, priv: !!(reader.tab && reader.tab.priv), from }); },
@@ -964,6 +974,7 @@ function pushState() {
         desktop: t.desktop,
         sees: seesChoice(t.url, t.priv),   // the menu's "Seen as", and what it comes to
         seesNow: t.identity === 'linux' ? 'linux' : t.identity === 'android' ? 'android' : '',
+        zoom: pageZoom(t.url, t.priv), zoomOwn: !!siteZoom(t.url, t.priv),   // the menu's "Page zoom"
         reader: reader.isOpen(t),
         pdf: !!t.pdf,
         pdfContents: !!(t.pdf && t.pdf.contents && pdf.isOpen(t)),
@@ -980,7 +991,6 @@ function pushState() {
       app: !!cfg.app,
       webApps: cfg.webApps,
       tabsLeft: store.settings.tabsSide === 'left',
-      barBlur: !!store.settings.barBlur,
       adblock: !!store.settings.adblock,   // the menu's switch
       adblockReady: privacy.ready(),
     });
@@ -1045,7 +1055,8 @@ function settingsView() {
     about: { version: app.getVersion(), chrome: process.versions.chrome, electron: process.versions.electron, repo: REPO },
     debug: DEBUG, perfLog: st.perfLog, autoplay: st.autoplay, sleepTabs: st.sleepTabs, earlyConnect: st.earlyConnect, tracing: perf.tracing,
     askNotifications: st.askNotifications,
-    swipeNav: st.swipeNav, kbdPredict: st.kbdPredict, floatBar: st.floatBar, barBlur: st.barBlur, turnButton: st.turnButton, oledFix: st.oledFix, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
+    zoom: st.zoom,
+    swipeNav: st.swipeNav, kbdPredict: st.kbdPredict, floatBar: st.floatBar, turnButton: st.turnButton, oledFix: st.oledFix, tabsSide: st.tabsSide, search: st.search, pageColors: st.pageColors, darkenAll: st.darkenAll,
     ambienceLight: theme.light,
     translateTo: st.translateTo, translateAuto: langName(trTarget()),
     languages: translations.languages(), trUsage: translations.usage(),
@@ -1300,6 +1311,93 @@ function setSees(t, choice) {
       x.reloadWhenShown = true;
   }
   pushState();
+}
+// A setting has a new value: what it changes, at once.
+function settingChanged(key) {
+  const value = store.settings[key];
+  // (switches and choices with their new value: the performance log's
+  // runs are told apart by them; not the search address)
+  const shown = typeof value === 'boolean' || (typeof value === 'string' && /^[a-z][a-z0-9]{0,11}$/.test(value)) ? ` to ${value}` : '';
+  log(`setting ${key} changed${shown}`);
+  if (key === 'search')
+    cfg.search = value;
+  if (key === 'swipeNav')
+    for (const x of tabs.tabs) pageNav(x);
+  if (key === 'floatBar') {
+    for (const x of tabs.tabs) sendFloatCfg(x);
+    setFold(false);
+    layout();
+  }
+  if (key === 'turnButton' && !value && L.fullscreen && !L.turn && L.turnShown)
+    hideTurn();
+  if (key === 'oledFix')
+    writeLift();
+  if (key === 'thirdPartyCookies')
+    toast('Fully applied after a restart');
+  if (key === 'pageColors')
+    applyPageColors();
+  if (key === 'darkenAll')
+    toast('Applied after a restart');
+  // A page's fingerprint answers are set as it starts (preload
+  // page:fp): the shown tab reloads now, the other loaded tabs when
+  // next shown (all at once would load every tab together).
+  if (key === 'identity' || key === 'fpNoise') {
+    if (key === 'identity')
+      app.userAgentFallback = identity.UA[value] || identity.UA.android;
+    for (const x of tabs.tabs) {
+      if (x.wc.isDestroyed())
+        continue;
+      if (key === 'identity')
+        x.applyIdentity();
+      if (x === tabs.active)
+        x.wc.reload();
+      else if (!x.pending && !x.restore)   // (lazy and sleeping tabs load anew anyway)
+        x.reloadWhenShown = true;
+    }
+  }
+  if (key === 'dns')
+    applyDns();
+  if (key === 'perfLog')
+    perf.set(perfOn());
+  if (key === 'perfLog' && perfOn())
+    logCacheSize();
+  if (key === 'passwords' && !value)
+    passwords.lock('turned off');
+  if (key === 'perfLog' || key === 'autoplay' || key === 'passwords')
+    sendPageCfg();   // pages loaded from now on (and frames: at their next load)
+  if (key === 'adblock' || key === 'cookiePopups')
+    for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
+  if (key === 'adblockOff')
+    privacy.load();
+  if (key === 'zoom')
+    zoomPages();
+  pushState();
+}
+
+// The page menu's "Page zoom": a step (-1, 1) from what the page has, or
+// back to the setting (0); every tab of the site.
+function stepZoom(t, step) {
+  const site = identity.siteOf(t.url);
+  if (!site || reader.isOpen(t))
+    return;
+  const now = pageZoom(t.url, t.priv);
+  const next = step > 0 ? ZOOMS.find((z) => z > now) : step < 0 ? ZOOMS.filter((z) => z < now).pop() : store.settings.zoom;
+  if (!next)
+    return;
+  const own = next === store.settings.zoom ? 0 : next;
+  if (!t.priv)
+    store.setSiteZoom(site, own);
+  else if (own || store.siteZoom(site))
+    privZooms.set(site, next);
+  else
+    privZooms.delete(site);
+  zoomPages();
+  pushState();
+}
+function zoomPages() {
+  for (const x of tabs.tabs)
+    if (!x.wc.isDestroyed())
+      x.ensureZoom();
 }
 // A site that refuses Myoni as Android (403, or Cloudflare's check still
 // there after a while): offered as Linux, once a site and session, only where
@@ -2129,7 +2227,11 @@ function setupIpc() {
           break;
         if (key === 'identity' && !identity.CHOICES.includes(d.value))
           break;
-        if (key === 'dns' && !(d.value in DOH))
+        if (key === 'dns' && !Object.hasOwn(DOH, String(d.value)))
+          break;
+        if (key === 'zoom' && !ZOOMS.includes(d.value))
+          break;
+        if (key === 'pageColors' && !['ambience', 'light', 'dark'].includes(d.value))
           break;
         if (key === 'autoplay' && d.value !== 'auto' && d.value !== 'tap')
           break;
@@ -2139,63 +2241,22 @@ function setupIpc() {
           break;
         if (key === 'translateTo' && d.value !== '' && !translations.languages().some((x) => x.code === d.value))
           break;
-        if (store.set(key, d.value)) {
-          // (switches and choices with their new value: the performance log's
-          // runs are told apart by them; not the search address)
-          const shown = typeof d.value === 'boolean' || (typeof d.value === 'string' && /^[a-z][a-z0-9]{0,11}$/.test(d.value)) ? ` to ${d.value}` : '';
-          log(`setting ${key} changed${shown}`);
-          if (key === 'search')
-            cfg.search = d.value;
-          if (key === 'swipeNav')
-            for (const x of tabs.tabs) pageNav(x);
-          if (key === 'floatBar') {
-            for (const x of tabs.tabs) sendFloatCfg(x);
-            setFold(false);
-            layout();
-          }
-          if (key === 'turnButton' && !d.value && L.fullscreen && !L.turn && L.turnShown)
-            hideTurn();
-          if (key === 'oledFix')
-            writeLift();
-          if (key === 'thirdPartyCookies')
-            toast('Fully applied after a restart');
-          if (key === 'pageColors')
-            applyPageColors();
-          if (key === 'darkenAll')
-            toast('Applied after a restart');
-          // A page's fingerprint answers are set as it starts (preload
-          // page:fp): the shown tab reloads now, the other loaded tabs when
-          // next shown (all at once would load every tab together).
-          if (key === 'identity' || key === 'fpNoise') {
-            if (key === 'identity')
-              app.userAgentFallback = identity.UA[d.value] || identity.UA.android;
-            for (const x of tabs.tabs) {
-              if (x.wc.isDestroyed())
-                continue;
-              if (key === 'identity')
-                x.applyIdentity();
-              if (x === tabs.active)
-                x.wc.reload();
-              else if (!x.pending && !x.restore)   // (lazy and sleeping tabs load anew anyway)
-                x.reloadWhenShown = true;
-            }
-          }
-          if (key === 'dns')
-            applyDns();
-          if (key === 'perfLog')
-            perf.set(perfOn());
-          if (key === 'perfLog' && perfOn())
-            logCacheSize();
-          if (key === 'passwords' && !d.value)
-            passwords.lock('turned off');
-          if (key === 'perfLog' || key === 'autoplay' || key === 'passwords')
-            sendPageCfg();   // pages loaded from now on (and frames: at their next load)
-          if (key === 'adblock' || key === 'cookiePopups')
-            for (const x of tabs.tabs) if (!x.wc.isDestroyed() && x === tabs.active) x.wc.reload();
-          pushState();
-        }
+        if (store.set(key, d.value))
+          settingChanged(key);
         break;
       }
+      case 'resetSettings': { // Settings, at the bottom
+        const keys = store.resetSettings();
+        log(`settings reset: ${keys.join(', ') || 'nothing had changed'}`);
+        for (const key of keys)
+          settingChanged(key);
+        // (one word for the two that need it, not a toast each)
+        toast(keys.some((k) => k === 'thirdPartyCookies' || k === 'darkenAll') ? 'Settings reset; restart Myoni for all of them' : 'Settings reset');
+        break;
+      }
+      case 'zoom':            // the page menu's "Page zoom"
+        stepZoom(t, Math.sign(d.step | 0));
+        break;
       case 'list':            // Settings, Filter lists: one list on or off
         // (the shown page isn't loaded again for each: the lists apply to
         // pages opened from now on)
@@ -2437,6 +2498,7 @@ function createWindow() {
                             close: () => app.quit() });
   tabs.outsideTest = (url) => lipstick.outside(url);
   tabs.identityOf = identityOf;
+  tabs.pageZoom = pageZoom;
   tabs.httpsFailed = (t, url, code) => privacy.upgradeFailed(t.wc.id, url, code);
   // what a tab shows, for its pictures: Myoni's PDF view when it has one
   tabs.shown = (t) => (pdf.isOpen(t) && pdf.view && !pdf.view.webContents.isDestroyed() ? pdf.view.webContents : null);
@@ -2473,6 +2535,7 @@ function createWindow() {
     perms.clearPrivate();
     reader.clear(true);
     privSees.clear();
+    privZooms.clear();
     for (const k of [...seesOffered])
       if (k.startsWith('p '))
         seesOffered.delete(k);

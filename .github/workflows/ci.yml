@@ -92,6 +92,8 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/tabviewtest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/tabview"
           xvfb-run -a -s '-screen 0 1280x1024x24' \
+            node tools/settingstest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/settings"
+          xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/faketap.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/faketap"
           xvfb-run -a -s '-screen 0 1280x1024x24' \
             node tools/tracetest.mjs "$RUNNER_TEMP/dl/dl-electron-$EV/host-x64/electron" "$PWD/app" "$RUNNER_TEMP/trace"

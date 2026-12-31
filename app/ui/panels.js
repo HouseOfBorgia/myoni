@@ -231,6 +231,7 @@ function openPanel(kind) {
                                    files: pick && pick.multiple ? 'Choose files' : 'Choose a file',
                                    choose: (choice && choice.title) || 'Choose' }[kind] || (extraPanels[kind] ? extraPanels[kind].title() : '');
   $('panelbody').textContent = '';
+  $('panelbody').classList.toggle('settings', kind === 'settings');
   setMode('panel');
   fillPanel();
 }
@@ -356,13 +357,14 @@ function fillPanel() {
         { value: 'dark', text: 'Dark' },
         { value: 'light', text: 'Light' },
       ], 'For sites that have both a light and a dark look');
+      pickOne('Page zoom', 'zoom', [75, 80, 90, 100, 110, 125, 150, 175, 200].map((z) => ({ value: z, text: `${z}%` })),
+        'For all sites. One site\'s own zoom is in the page menu');
       sw('Darken all pages', 'Also pages with no dark look of their own; after a restart', 'darkenAll');
       sw('Black/white OLED fix', 'Black slightly lifted, so white text stays clear while scrolling', 'oledFix');
       sw('Floating toolbar', 'Over the page, folding away as you scroll down', 'floatBar');
-      sw('Blur behind the toolbar', 'Uses more power while scrolling', 'barBlur');
       pickOne('Tabs button', 'tabsSide', [
-        { value: 'right', text: 'On the right' },
         { value: 'left', text: 'On the left' },
+        { value: 'right', text: 'On the right' },
       ]);
 
       body.append(section('Browsing'));
@@ -432,6 +434,10 @@ function fillPanel() {
           trace.classList.add('dis');
         body.append(trace);
       }
+
+      body.append(section('Reset'));
+      body.append(row({ title: 'Reset settings', sub: 'Everything on this page as it came. Keeps bookmarks, history, passwords and your choices for single sites',
+        onTap: () => remorsePopup('Resetting settings', () => { api.send('do', { a: 'resetSettings' }); setTimeout(fillPanel, 300); }) }));
     });
   }
 }

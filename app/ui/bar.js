@@ -38,6 +38,7 @@ const ICONS = {
   power: '<path d="M12 4v7"/><path d="M7.5 6.8a7 7 0 1 0 9 0"/>',
   star: '<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>',
   starOn: '<path fill="currentColor" d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>',
+  zoom: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5M10.5 8v5M8 10.5h5"/>',
   find: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/>',
   books: '<path d="M7 4.5h10v15l-5-3.5-5 3.5z"/>',
   clock: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.5l3 2"/>',
@@ -254,7 +255,6 @@ function render() {
     floats && !atEnd && folded ? 'folded' : '',
     floats && atEnd ? 'atend' : '',
     st && st.tabsLeft ? 'tabsleft' : '',
-    st && st.barBlur ? 'blur' : '',
     a && a.pw ? 'haspw' : '',
     a && a.priv ? 'priv' : '',
     a && a.loading ? 'loading' : '',
@@ -927,6 +927,8 @@ function menuGroups() {
       choices: [['auto', 'Auto'], ['android', 'Android'], ['linux', 'Linux']],
       pick: (v) => api.send('do', { a: 'sees', value: v }) },
     { icon: 'find', label: 'Find in page', on: web, go: openFind },
+    // this site's zoom (main/index.js stepZoom; every site's: Settings)
+    { icon: 'zoom', label: 'Page zoom', on: web && !a.reader, zoom: a.zoom | 0, own: !!a.zoomOwn },
     // Sailfish's share sheet with the page's address and title
     { icon: 'share', label: 'Share', on: web, go: () => api.send('do', { a: 'sharepage' }) },
   ];
@@ -947,9 +949,6 @@ function menuGroups() {
 }
 function libraryGroups() {
   return [
-    [
-      { icon: 'mask', label: 'Private tab', go: () => api.send('tab', { a: 'newPrivate' }) },
-    ],
     [
       { icon: 'books', label: 'Bookmarks', go: () => openPanel('bookmarks') },
       { icon: 'clock', label: 'History', go: () => openPanel('history') },
@@ -1008,11 +1007,34 @@ function menuChoice(it) {
   }
   return r;
 }
+// The page zoom's row: smaller, the zoom (a tap: back to the setting's),
+// larger. The menu stays, the page changes behind it.
+function menuZoom(it) {
+  const r = document.createElement('div');
+  r.className = 'mrow mzoom' + (it.on === false ? ' dis' : '');
+  r.innerHTML = `<span class="mic">${svg(it.icon)}</span>`;
+  const l = document.createElement('span');
+  l.className = 'mlabel';
+  l.textContent = it.label;
+  r.append(l);
+  for (const [step, text, label] of [[-1, '\u2212', 'Smaller'], [0, `${it.zoom}%`, 'As in Settings'], [1, '+', 'Larger']]) {
+    const b = document.createElement('button');
+    b.className = step ? 'mstep' : 'mper' + (it.own ? ' on' : '');
+    b.textContent = text;
+    b.setAttribute('aria-label', step ? label : `${text}, ${label}`);
+    b.disabled = it.on === false || (step < 0 && it.zoom <= 50) || (step > 0 && it.zoom >= 300) || (!step && !it.own);
+    b.addEventListener('click', () => api.send('do', { a: 'zoom', step }));
+    r.append(b);
+  }
+  return r;
+}
 function menuButton(it, labelled) {
+  if (it.zoom !== undefined)
+    return menuZoom(it);
   if (it.choices)
     return menuChoice(it);
   const b = document.createElement('button');
-  b.innerHTML = labelled ? `<span class="mic">${svg(it.icon)}</span>` : svg(it.icon);
+  b.innerHTML = labelled ? `<span class="mic">${it.icon ? svg(it.icon) : ''}</span>` : svg(it.icon);
   const l = document.createElement('span');
   l.className = labelled ? 'mlabel' : 'vh';
   l.textContent = it.label;
@@ -1046,7 +1068,7 @@ function menuButton(it, labelled) {
 }
 
 // The Back button held: the menu lists the tab's pages (main/index.js
-// tabHistory) instead, the newest at the top, the shown one lit; last the tab
+// tabHistory) instead, the newest at the top (the icon: a history), the shown one lit; last the tab
 // a link opened this one from (going there closes this one, as Back does).
 let tabPages = null;
 function openTabHistory() {
@@ -1064,11 +1086,13 @@ function openTabHistory() {
 function historyRows({ id, index, opener, entries }) {
   const go = (d) => () => api.send('nav', Object.assign({ a: 'goto', id }, d));
   const rows = entries.map((e, i) => ({
-    icon: i > index ? 'forward' : i < index ? 'back' : 'clock', lit: i === index,
+    lit: i === index,
     label: e.title || hostOf(e.url) || 'New tab', note: hostOf(e.url), go: go({ index: i, url: e.url }),
   })).reverse();
   if (opener)
-    rows.push({ icon: 'closetab', label: opener.title || hostOf(opener.url) || 'New tab', note: 'Closes this tab', go: go({ opener: true }) });
+    rows.push({ label: opener.title || hostOf(opener.url) || 'New tab', note: 'Closes this tab', go: go({ opener: true }) });
+  if (rows[0])
+    rows[0].icon = 'clock';
   return rows;
 }
 

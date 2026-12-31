@@ -6,6 +6,7 @@
 'use strict';
 
 const { DatabaseSync } = require('node:sqlite');
+const fs = require('fs');
 const path = require('path');
 const { log } = require('./util');
 
@@ -20,6 +21,7 @@ create table if not exists perms (
   origin text not null, perm text not null, allow integer not null,
   primary key (origin, perm));
 create table if not exists sites (site text primary key, identity text not null);
+create table if not exists zooms (site text primary key, zoom integer not null);
 create table if not exists downloads (
   id integer primary key autoincrement, url text not null, path text not null,
   mime text not null default '', total integer not null default 0,
@@ -38,21 +40,21 @@ create table if not exists dial (
 const DEFAULTS = {
   adblock: true,          // Ghostery's blocker (the menu's switch, settings)
   adblockOff: '',         // ... the lists turned off, by id: 'a,b' (main/adblock-worker.js LISTS; privacy.js setList)
-  cookiePopups: true,     // cookie pop-ups answered "reject" (main/consent.js)
-  thirdPartyCookies: false,
+  cookiePopups: false,    // cookie pop-ups answered "reject" (main/consent.js)
+  thirdPartyCookies: true,
   swipeNav: true,         // swipe from the middle of the page: back / forward
   floatBar: true,         // the bar floats over the page and folds while scrolling down (index.js)
-  barBlur: false,         // ... with the page under it blurred (ui/bar.css; costs a blur each frame)
   kbdPredict: true,       // the keyboard's word prediction in text fields and the address bar (runtime/js/helper.js, index.js bar:kbd; never in passwords)
   turnButton: true,       // fullscreen video: the button that turns the picture sideways (index.js)
   oledFix: true,          // black lifted to 10/255: this panel lights fully black pixels slowly (eglshim, index.js)
   translateTo: '',        // translations into: a language code; '' the system's (main/translate.js, index.js trTarget)
-  tabsSide: 'right',      // the bar's tabs button: 'right' (before the menu) or 'left' (first)
+  tabsSide: 'left',       // the bar's tabs button: 'left' (first) or 'right' (before the menu)
+  zoom: 100,              // every page's zoom, per cent (ZOOMS; a site's own: siteZoom, the page menu)
   pageColors: 'ambience', // pages' prefers-color-scheme: 'ambience', 'light' or 'dark'
   darkenAll: false,       // Chromium's auto dark mode for pages with no dark look (next start)
   passwords: true,        // logins filled and saved, once there is a vault (main/passwords.js)
   passwordsLock: '5',     // ... locked after so many minutes unused: '1', '5', '15', '60'
-  search: 'https://duckduckgo.com/?q=%s',
+  search: 'https://www.ecosia.org/search?q=%s',
   identity: 'auto',       // what sites are told Myoni is: 'auto', 'android' or 'linux' (main/identity.js)
   fpNoise: false,         // canvas, WebGL and audio readouts noised per site (preload/page.js)
   httpsUpgrade: true,     // http addresses tried over https first (main/index.js)
@@ -64,6 +66,15 @@ const DEFAULTS = {
   askNotifications: true, // sites may ask to show notifications (main/perms.js); off: refused, but for the ones allowed
   sleepTabs: 'low',       // background tabs' pages closed: 'off', 'low' (when memory runs low), or after '5', '30', '120' minutes (index.js)
 };
+
+// The zooms offered, per cent, as Chrome's
+const ZOOMS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+
+// The defaults that changed in 0.5.4 (operator 2026-12-31), as they were: a
+// profile from before keeps them where nothing else was chosen, so that an
+// update changes no one's search engine or cookies. "Reset settings" gives
+// the new ones.
+const BEFORE_054 = { cookiePopups: true, thirdPartyCookies: false, tabsSide: 'right', search: 'https://duckduckgo.com/?q=%s' };
 
 // Up to 0.4.x the ad blocker had three switches: what each held, by the
 // lists' ids of now.
@@ -79,12 +90,19 @@ const now = () => Date.now();
 class Store {
   constructor(userData) {
     this.file = path.join(userData, 'myoni.db');
+    const old = fs.existsSync(this.file);
     this.db = new DatabaseSync(this.file);
     // (secure_delete: what is deleted is overwritten, not left in the file)
     this.db.exec('pragma journal_mode = wal; pragma synchronous = normal; pragma secure_delete = on;');
     this.db.exec(SCHEMA);
     this.q = {};
     this.settings = Object.assign({}, DEFAULTS);
+    if (!this.db.prepare("select 1 from settings where key = 'defaultsOf'").get()) {
+      if (old)
+        for (const [k, v] of Object.entries(BEFORE_054))
+          this.db.prepare('insert or ignore into settings (key, value) values (?, ?)').run(k, JSON.stringify(v));
+      this.db.prepare("insert into settings (key, value) values ('defaultsOf', '\"0.5.4\"')").run();
+    }
     for (const r of this.db.prepare('select key, value from settings').all()) {
       if (r.key in DEFAULTS) {
         try {
@@ -123,6 +141,16 @@ class Store {
     this.settings[key] = value;
     this.st('insert or replace into settings (key, value) values (?, ?)').run(key, JSON.stringify(value));
     return true;
+  }
+
+  // Settings, "Reset settings": every setting as it comes; the keys that
+  // changed. Not what the user keeps here (sites' permissions, identities and
+  // zooms, bookmarks, history).
+  resetSettings() {
+    const changed = Object.keys(DEFAULTS).filter((k) => this.settings[k] !== DEFAULTS[k]);
+    this.db.exec("delete from settings where key != 'defaultsOf'");
+    this.settings = Object.assign({}, DEFAULTS);
+    return changed;
   }
 
   // ---- history
@@ -293,6 +321,19 @@ class Store {
     return this.st('select site, identity from sites order by site').all();
   }
 
+  // ---- a site's own page zoom, per cent (the page menu); 0 = as the setting
+  siteZoom(site) {
+    const r = this.st('select zoom from zooms where site = ?').get(site);
+    return r && ZOOMS.includes(r.zoom) ? r.zoom : 0;
+  }
+
+  setSiteZoom(site, zoom) {
+    if (zoom)
+      this.st('insert or replace into zooms (site, zoom) values (?, ?)').run(site, zoom);
+    else
+      this.st('delete from zooms where site = ?').run(site);
+  }
+
   // ---- downloads
 
   addDownload(d) {
@@ -323,4 +364,4 @@ class Store {
   }
 }
 
-module.exports = { Store, DEFAULTS };
+module.exports = { Store, DEFAULTS, ZOOMS };

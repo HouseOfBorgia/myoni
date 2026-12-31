@@ -40,7 +40,7 @@ try {
   if (has('nofloat'))
     await evalIn(barC, `api.send('do', { a: 'set', key: 'floatBar', value: false }); true`);
   if (has('noblur'))
-    await evalIn(barC, `api.send('do', { a: 'set', key: 'barBlur', value: false }); true`);
+
   await sleep(1500);
 
   const events = [];

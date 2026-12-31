@@ -1588,6 +1588,18 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
   - Site icons that came while the tab view showed were never drawn (the bar's preload
     didn't let the message through): fixed.
   - Test: tools/tabviewtest.mjs (in CI).
+  - Second round (operator 2026-12-31, after the first phone test):
+    - Page zoom: every site's in Settings, a site's own in the page menu (in Private tab's
+      place; private tabs from the tab view). Reset settings at the bottom of Settings.
+    - New defaults: Ecosia, cookie pop-ups not answered, third-party cookies allowed, tabs
+      button left. A profile from before keeps the old ones (store.js BEFORE_054). Qwant
+      added; the blur setting gone, the floating bar always blurs.
+    - Settings and the glass show the wallpaper again: Sailjail hid it since 0.3.0. The
+      profile lets Myoni read ~/.cache/ambienced/com/jolla/components/bgimages.
+    - Back held: an icon on the first page only. No Back to a new tab's empty page.
+    - Discourse: its loading screen no longer docks the bar; a topic opened from the list has
+      its counter lifted at once. The bar's outline even all the way round.
+    - Test: tools/settingstest.mjs (in CI).
   - Issue #3 (Xperia 1 IV, Adreno 730), from the reporter's log of 0.5.3, two faults:
     - No picture: ANGLE hides BGRA on Qualcomm (bgraTexImageFormatsBroken), Chromium asks for
       it all the same for the tiles the GPU draws. Same on the PC with

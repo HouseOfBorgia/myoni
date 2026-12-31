@@ -138,6 +138,7 @@ svg.th {
   isolation: isolate;
   background-color: #10141a;
   background-image: linear-gradient(var(--tint), var(--tint)), var(--wall);
+  background-origin: border-box;   /* the tint under the outline too: along the straight sides it had none */
   background-size: auto, var(--scr-w) var(--scr-h);
   background-position: 0 0, calc(-1 * var(--view-left)) calc(-1 * var(--view-top));
   background-repeat: no-repeat;
@@ -185,14 +186,11 @@ body.light .glass::before { opacity: 0.05; }
   transition: left 0.25s var(--ease), right 0.25s var(--ease), bottom 0.25s var(--ease),
               height 0.25s var(--ease), border-radius 0.25s var(--ease);
 }
-/* over the page (floating, folded, static at its end): ever so slightly
-   see-through; docked pages end above it, so it stays solid there */
-body.float .barbg, body.atend .barbg { opacity: 0.95; }
-/* blur (the setting barBlur): the page under the bar blurred, as Silica's
-   panels over an app, with the deep tint alone over it (no wallpaper). The
-   bar's view is composited with the page's: the filter sees the page. */
-body.blur.float .barbg, body.blur.atend .barbg {
-  opacity: 1;
+/* over the page (floating, folded, static at its end): the page under the
+   bar blurred, as Silica's panels over an app, with the deep tint alone over
+   it (no wallpaper). The bar's view is composited with the page's: the
+   filter sees the page. Docked pages end above it: the glass there. */
+body.float .barbg, body.atend .barbg {
   background-color: transparent;
   background-image: linear-gradient(var(--tint-deep), var(--tint-deep));
   -webkit-backdrop-filter: blur(calc(20 * var(--u)));
@@ -544,6 +542,12 @@ body.menuopen .menu { display: flex; }
 .menulist .mrow button { width: auto; flex: none; padding: 0 var(--pad-m); font-size: var(--fs-s); color: var(--secondary); }
 .menulist .mrow button.now { text-decoration: underline; text-underline-offset: 0.3em; }
 .menulist .mrow button.on { color: var(--hl); }
+/* the page zoom's steps: a square tap area each, the zoom between them in one place */
+.menulist .mzoom .mstep { width: var(--item-s); padding: 0; justify-content: center; font-size: var(--fs-l); color: var(--primary); }
+.menulist .mzoom .mper { width: calc(3.2 * var(--fs-m)); padding: 0; justify-content: center; }
+.menulist .mzoom .mper:disabled { opacity: 1; }
+.menulist .mzoom.dis .mper { opacity: 0.4; }
+.menulist .mzoom .mstep:active { color: var(--hl); }
 .menulist button {
   display: flex;
   align-items: center;
@@ -882,6 +886,10 @@ body.panelopen .backdrop, body.gridopen .backdrop { display: none; }
   font-size: var(--fs-s);
   color: var(--hl);
 }
+/* the settings page: room between its items (operator 2026-12-31) */
+.panelbody.settings > :is(.tswitch, .combo, .row) { margin-bottom: var(--pad-l); }
+.panelbody.settings > .section { padding: var(--pad-l) var(--margin) var(--pad-l); }
+.panelbody.settings > .cmenu { margin: calc(-1 * var(--pad-m)) 0 var(--pad-l); }
 /* ListItem */
 .row {
   display: flex;

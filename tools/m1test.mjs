@@ -677,6 +677,8 @@ try {
 
   // ---- cookie pop-ups answered "reject" (main/consent.js)
   check('settings offer rejecting cookie pop-ups', /Reject cookie pop-ups/.test(settingsText));
+  await bar(`api.send('do', { a: 'set', key: 'cookiePopups', value: true }); true`);   // (off as it comes)
+  await sleep(800);
   check('settings offer the ad blocker and its lists', /Ad blocker[^]*Filter lists\s*12 of 12 on/.test(settingsText), settingsText.slice(0, 300));
   check('settings: nothing for debugging without the debug file', !/Performance log|Record a trace|Debugging/.test(settingsText));
   await bar(`openPanel('lists'); true`);
@@ -1263,17 +1265,14 @@ try {
     const left = await waitFor(async () => bar(`$('tabsbtn').getBoundingClientRect().x < $('back').getBoundingClientRect().x`), 2000);
     await bar(`api.send('do', { a: 'set', key: 'tabsSide', value: 'right' }); true`);
     const right = await waitFor(async () => bar(`$('tabsbtn').getBoundingClientRect().x > $('site').getBoundingClientRect().x`), 2000);
-    // blur behind the bar (setting): a backdrop filter on its glass, none without
-    await bar(`api.send('do', { a: 'set', key: 'barBlur', value: true }); true`);
-    const blurOn = await waitFor(async () => (await cls('blur')) && /blur/.test(await bar(`getComputedStyle($('barbg')).backdropFilter`)), 2000);
-    await bar(`api.send('do', { a: 'set', key: 'barBlur', value: false }); true`);
-    const blurOff = await waitFor(async () => !(await cls('blur')) && (await bar(`getComputedStyle($('barbg')).backdropFilter`)) === 'none', 2000);
+    // the page behind the floating bar blurred
+    const blur = /blur/.test(await bar(`getComputedStyle($('barbg')).backdropFilter`));
     check('floating bar: over the page with room at its end, folds down/unfolds up, strip tap, shown at the end; small controls lifted above it; docked for a fixed bottom bar and with the setting off',
-      floating && parseFloat(room) > 0 && fold && shrunk && stripW < 60 && viewW === stripW && hostIn && unfold && tapped && refold && endShown && upFloat && seeThrough === '0.95' && lastAbove && absEnd && absClear && absFloat && docked && backAt === backDocked &&
-      shell && headFloat && counter && counterAbove && bubble && bubbleOpen && bubbleBack && again && off && roomOff === 'auto' && on && left && right && blurOn && blurOff,
+      floating && parseFloat(room) > 0 && fold && shrunk && stripW < 60 && viewW === stripW && hostIn && unfold && tapped && refold && endShown && upFloat && seeThrough === '1' && lastAbove && absEnd && absClear && absFloat && docked && backAt === backDocked &&
+      shell && headFloat && counter && counterAbove && bubble && bubbleOpen && bubbleBack && again && off && roomOff === 'auto' && on && left && right && blur,
       `float ${floating} (page ${hFloat} px, room ${room}), folded ${fold}, view ${bFull} -> ${bStrip} px (${shrunk}), strip ${stripW}% wide (view ${viewW}%, site inside ${hostIn}), unfolded ${unfold}, strip tap ${tapped} then folds again ${refold}, ` +
       `at the end static ${endShown} (floating again going up ${upFloat}, opacity ${seeThrough}), last line clear ${lastAbove}, out of flow: static at the end ${absEnd} last link clear ${absClear}, fixed bottom docked ${docked} (page ${hDock} px; back button ${backAt} floating, ${backDocked} docked), ` +
-      `app-like page docked ${shell}, sticky header floating ${headFloat}, Discourse-like counter floating ${counter} (above the bar ${counterAbove}), chat bubble floating and lifted ${bubble} (in a shadow root ${shadowUp}; opened: down ${bubbleOpen}, closed: up ${bubbleBack}), floating again ${again}, setting off ${off} (room ${roomOff}), on ${on}, tabs button left ${left} right ${right}, blur on ${blurOn} off ${blurOff}`);
+      `app-like page docked ${shell}, sticky header floating ${headFloat}, Discourse-like counter floating ${counter} (above the bar ${counterAbove}), chat bubble floating and lifted ${bubble} (in a shadow root ${shadowUp}; opened: down ${bubbleOpen}, closed: up ${bubbleBack}), floating again ${again}, setting off ${off} (room ${roomOff}), on ${on}, tabs button left ${left} right ${right}, blurred ${blur}`);
     await evalIn(pageC, `scrollTo(0, 0); true`);
   }
 

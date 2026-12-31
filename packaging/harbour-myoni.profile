@@ -27,6 +27,12 @@ whitelist ${HOME}/.cache/myoni
 mkdir ${HOME}/.cache/harbour-myoni
 whitelist ${HOME}/.cache/harbour-myoni
 
+# The ambience's background as apps show it (a small texture Sailfish makes
+# from the wallpaper), behind the toolbar and Myoni's own pages. This folder
+# only, to read; without it they were plain black in the sandbox.
+whitelist ${HOME}/.cache/ambienced/com/jolla/components/bgimages
+read-only ${HOME}/.cache/ambienced
+
 # No write access to ~/.local/share/applications (read-only from Base): an
 # entry written there could start a program outside the sandbox. Web apps
 # needed it and are parked (PLAN.md, 2026-12-24).

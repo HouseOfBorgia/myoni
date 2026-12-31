@@ -75,7 +75,7 @@ const cfg = {
   kbdPredict: envb('MYONI_KBD_PREDICT', false),
   verbose: envb('MYONI_VERBOSE', false),
   window: env('MYONI_WINDOW', ''),                 // WxH, for runs on a PC
-  search: env('MYONI_SEARCH', 'https://duckduckgo.com/?q=%s'),
+  search: env('MYONI_SEARCH', 'https://www.ecosia.org/search?q=%s'),
   mouse: envb('MYONI_MOUSE', false),               // let real mouse events reach pages
 };
 

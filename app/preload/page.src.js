@@ -1753,6 +1753,19 @@ if (isTop) {
     // bottom; any width, as iOS Safari keeps its toolbar fixed under it:
     // Discourse's post counter)? Hit tests across the bar's band (cheap);
     // a control inside a fixed strip that ignores taps counts as the strip.
+    // Overflow hidden while the page comes up may be its loading screen
+    // (Discourse's splash): taken for an app-like page only with what one
+    // has, a tall scroller of its own, or once the page has settled. The bar
+    // went wide and then floated on every visit to a forum (operator
+    // 2026-12-31).
+    let loadAt = 0;
+    const settling = () => !loadAt || performance.now() - loadAt < 2800;
+    const innerScroller = () => {
+      for (let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); el && el !== document.body && el !== document.documentElement; el = el.parentElement)
+        if (el.clientHeight >= innerHeight * 0.4 && el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+          return true;
+      return false;
+    };
     const look = (why) => {
       lookT = Date.now();
       if (!fl.enabled || !document.body)
@@ -1762,6 +1775,8 @@ if (isTop) {
       if (ov === 'visible')
         ov = getComputedStyle(document.body).overflowY;
       const scrolls = !/hidden|clip/.test(ov);
+      if (!scrolls && settling() && !innerScroller())
+        return;   // (looked at again below)
       const band = Math.max(24, Math.round((fl.band || 0) / (devicePixelRatio || 1)));
       // each fixed (or bottom-sticky) container in the band, with how wide
       // what was hit in it is (a strip that ignores taps counts as its
@@ -1846,10 +1861,37 @@ if (isTop) {
     addEventListener('touchstart', () => { early = false; }, { capture: true, passive: true });
     document.addEventListener('DOMContentLoaded', () => look('ready'));
     addEventListener('load', () => {
+      loadAt = performance.now();
       look('load');
       setTimeout(() => look('load+1.5s'), 1500);
+      setTimeout(() => look('load+3s'), 3000);
       setTimeout(() => { look('load+5s'); early = false; }, 5000);
     });
+    // A new page without a load (a forum's topic opened from its list): its
+    // own small controls come with it, a while later when the network is
+    // slow. Looked for as things are added, for 10 s, a dozen looks at most;
+    // else they'd be under the bar until the next scroll had ended.
+    let fresh = null;
+    const freshPage = () => {
+      if (fresh)
+        fresh();
+      let looks = 0, timer = 0;
+      const again = () => {
+        if (!timer && looks < 12)
+          timer = setTimeout(() => { timer = 0; looks++; look('new page'); }, looks < 4 ? 120 : 600);
+      };
+      const mo = new MutationObserver(again);
+      const end = setTimeout(() => fresh(), 10000);
+      fresh = () => { mo.disconnect(); clearTimeout(timer); clearTimeout(end); fresh = null; };
+      if (document.body)
+        mo.observe(document.body, { childList: true, subtree: true });
+      again();
+    };
+    if (window.navigation)
+      window.navigation.addEventListener('currententrychange', (e) => {
+        if (fl.enabled && (e.navigationType === 'push' || e.navigationType === 'traverse'))
+          freshPage();
+      });
     ipcRenderer.on('page:float', (e, c) => {
       if (!c || typeof c !== 'object')
         return;

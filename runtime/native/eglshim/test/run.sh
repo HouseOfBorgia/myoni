@@ -14,7 +14,7 @@ set -e -o pipefail
 T=$(cd "$(dirname "$0")" && pwd)
 W="${1:?an empty work folder}"
 cd "$W"
-gcc -shared -fPIC -O1 -o libfakeegl.so "$T/fakeegl.c"
+gcc -shared -fPIC -O1 -o libfakeegl.so "$T/fakeegl.c" -lm
 gcc -shared -fPIC -O1 -o libwayland-client.so.0 -Wl,-soname,libwayland-client.so.0 "$T/fakewl.c" -lpthread
 gcc -shared -fPIC -O2 -o libeglshim.so "$T/../eglshim.c" -ldl -lm -lpthread
 gcc -O1 -o eglshim-test "$T/test.c" -ldl
@@ -23,6 +23,9 @@ export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 rc=0
 echo "== off (the default)"; ./eglshim-test off 2>&1 | grep -v '^\[' || rc=1
 echo "== off, no libwayland"; ./eglshim-test nowl 2>&1 | grep -v '^\[' || rc=1
+for hz in 60 90 120; do
+  echo "== a $hz Hz screen"; FAKE_HZ=$hz ./eglshim-test rate 2>&1 | grep -v '^\[' || rc=1
+done
 echo 2 > "$W/ahead"
 echo "== on (the setting's file says 2)"; EGLSHIM_AHEAD_FILE="$W/ahead" ./eglshim-test on 2>&1 | grep -v '^\[' || rc=1
 exit $rc

@@ -2046,8 +2046,10 @@ function setupIpc() {
       case 'reload': t.crashed ? t.load(t.url) : t.nav(() => t.wc.reload()); break;
       case 'stop': t.wc.stop(); break;
       case 'go': {
+        // (Chromium's page about the graphics, for a report: typed by hand,
+        // only while debugging; no other chrome: page, and none from a page)
         const url = d.search ? cfg.search.replace('%s', encodeURIComponent(String(d.url || '')))
-                             : fixup(d.url);
+          : DEBUG && /^\s*chrome:\/\/gpu\/?\s*$/i.test(d.url) ? 'chrome://gpu' : fixup(d.url);
         if (url)
           t.load(url);
         break;

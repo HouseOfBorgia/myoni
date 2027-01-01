@@ -1649,7 +1649,14 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
       tiles now (sfe-run.sh, SFE_ADRENO); SFE_ADRENO=bgra is for the reporter to try.
     - The crash at start: the cover named a window surface that was gone
       (swapahead.c sfe_with_main_surface; runtime/native/test/test-window.c).
-    - Neither tried on an Adreno phone yet.
+    - Reporter, 2027-01-01 (test-0.5.4-1): the flicker is gone, with and without
+      SFE_ADRENO=bgra; less CPU with it, no errors in its log. So bgra is the default on Adreno
+      now and "cpu" the way out (one phone seen).
+    - That phone composites 60 times a second and the frame clock said 90 (sfe-run.sh): the
+      clock now finds the screen's rate from the moments lipstick asks for a frame
+      (eglshim/ratefind.h; test/test-rate.c, eglshim/test "rate"). Starts at 90; 60, 90, 120.
+    - Left: no glide after the finger lifts on that phone? Asked for a log with [drag]/[fling].
+    - chrome://gpu opens when typed, with the debug file only.
     - Firefish's patch 0010 (Firefox, same phone), pointed to by the reporter: its flicker came
       from redrawing only the changed part, which Chromium doesn't do here. Taken from it:
       lipstick's globals are all asked for before the first window (eglshim/globals.h), as

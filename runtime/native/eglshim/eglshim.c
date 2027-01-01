@@ -73,7 +73,8 @@
  * display-present and first-composition-start times are then the first grid
  * point after its swap (EGL_TIMESTAMP_PENDING_ANDROID until that point has
  * passed), which Chromium reports with the vsync flag, so viz's frame clock
- * follows lipstick's cadence instead of free-running.
+ * follows lipstick's cadence instead of free-running. The same return times
+ * show when the rate itself is another (ratefind.h): the clock changes to it.
  *
  * One frame ahead (EGLSHIM_AHEAD=2, or the number in the file
  * EGLSHIM_AHEAD_FILE names, re-read every 2 s; 1, the default, is off): up
@@ -108,6 +109,7 @@
 #include <EGL/eglext.h>
 
 #include "globals.h"
+#include "ratefind.h"
 
 #ifndef EGL_PLATFORM_GBM_KHR
 #define EGL_PLATFORM_GBM_KHR 0x31D7
@@ -181,7 +183,7 @@ static SwapIntervalFn real_SwapInterval;
 static SwapFn real_DestroySurface;   /* (EGLDisplay, EGLSurface): the same shape */
 static SwapDamageFn real_SwapDamageKHR, real_SwapDamageEXT;
 static SurfaceAttribFn real_SurfaceAttrib;
-static int64_t frame_interval_ns; /* EGLSHIM_FRAME_HZ; 0 = off */
+static _Atomic int64_t frame_interval_ns; /* EGLSHIM_FRAME_HZ, or what ratefind.h found; 0 = off */
 static int frame_lock;            /* EGLSHIM_FRAME_LOCK */
 static CreateContextFn real_CreateContext;
 static CreateWindowSurfaceFn real_CreateWindowSurface;
@@ -545,7 +547,22 @@ static struct Surf* surf(EGLSurface s) {
   return victim;
 }
 
+/* lipstick composited at t: is the clock's rate the screen's? (from the
+ * swapping thread, or the one-frame-ahead thread) */
+static void rate_update(double t) {
+  static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+  static struct RateFind rf;
+  pthread_mutex_lock(&mu);
+  double iv = rate_moment(&rf, frame_interval_ns / 1e6, t);
+  if (iv > 0) {
+    LOG("frame clock: the screen runs at %.0f Hz, not %.0f; following it", 1000 / iv, 1e9 / frame_interval_ns);
+    frame_interval_ns = (int64_t)(iv * 1e6 + 0.5);
+  }
+  pthread_mutex_unlock(&mu);
+}
+
 static void lock_update(struct Surf* f, double t) {
+  rate_update(t);
   double iv = frame_interval_ns / 1e6;
   if (!f->tb) {
     f->tb = t;
@@ -1054,6 +1071,7 @@ static void ahead_done(void* data, struct wl_proxy* cb, uint32_t time) {
     if (a->last_done && t - a->last_done < 2.0) {
       a->replaced++;   /* two at one composite: the earlier commit unshown */
     } else if (frame_lock && frame_interval_ns) {
+      rate_update(t);
       double iv = frame_interval_ns / 1e6;
       if (!a->tb) {
         a->tb = t;

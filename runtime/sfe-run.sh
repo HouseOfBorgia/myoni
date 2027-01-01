@@ -30,11 +30,11 @@
 #   SFE_ADRENO      Qualcomm's graphics (Adreno), where ANGLE hides the BGRA
 #                   pixel format of the driver but Chromium still asks for it
 #                   for the page tiles the GPU draws, and shows none of them
-#                   (issue #3, Xperia 1 IV). Unset: on such a phone the
-#                   processor draws the tiles (the GPU still puts the page
-#                   together). To try on a phone: "bgra" = the GPU draws them
-#                   and ANGLE offers the format after all; "cpu" = as unset, on
-#                   any phone; "off" = nothing changed
+#                   (issue #3, Xperia 1 IV). Unset: on such a phone ANGLE
+#                   offers the format after all ("bgra"; right on that phone,
+#                   2027-01-01). For one that still shows no pages: "cpu" =
+#                   the processor draws the tiles (the GPU still puts the
+#                   page together), slower; "off" = nothing changed
 # POSIX sh (BusyBox). Myoni's tools/myoni.sh (the phone test runs) has the
 # same setup as its default arm (std, swap-ahead): keep the two in step.
 D=$(cd "$(dirname "$0")" && pwd)
@@ -53,6 +53,7 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-../../display/wayland-0}"
 export QT_QPA_PLATFORM=wayland
 export NO_AT_BRIDGE=1
+# (90 to begin with; another screen's rate is found as it runs: ratefind.h)
 export EGLSHIM_FRAME_HZ=90 EGLSHIM_FRAME_LOCK=1
 # The languages pages see (navigator.languages, Accept-Language): from LANG
 # alone Chromium lists each twice ("en-GB, en, en"), which no phone's
@@ -77,7 +78,7 @@ GFX="--ozone-platform=wayland --in-process-gpu --use-gl=angle --use-angle=gles"
 ADRENO="${SFE_ADRENO:-}"
 if [ -z "$ADRENO" ]; then
   for f in /dev/kgsl-3d0 /sys/class/kgsl /vendor/lib64/egl/libEGL_adreno.so /vendor/lib64/egl/libGLESv2_adreno.so; do
-    [ -e "$f" ] && ADRENO=cpu && break
+    [ -e "$f" ] && ADRENO=bgra && break
   done
 fi
 case "$ADRENO" in

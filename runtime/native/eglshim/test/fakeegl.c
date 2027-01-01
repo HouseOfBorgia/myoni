@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 /* a stand-in for hybris's libEGL: records swaps and intervals */
 #include <EGL/egl.h>
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 static EGLSurface cur;
@@ -21,7 +23,16 @@ EGLint eglGetError(void) { return EGL_SUCCESS; }
 EGLBoolean eglSwapInterval(EGLDisplay d, EGLint i) { (void)d; fake_interval = i; fake_interval_calls++; return EGL_TRUE; }
 EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface s) {
   (void)d; (void)s; fake_swaps++;
-  struct timespec ts = {0, 2000000}; nanosleep(&ts, NULL);
+  struct timespec ts = {0, 2000000};
+  if (getenv("FAKE_HZ")) { /* as hybris: back at the screen's next beat */
+    double beat = 1e9 / atof(getenv("FAKE_HZ"));
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    double t = (ceil((ts.tv_sec * 1e9 + ts.tv_nsec + 2e6) / beat)) * beat;
+    ts.tv_sec = (time_t)(t / 1e9); ts.tv_nsec = (long)(t - ts.tv_sec * 1e9);
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+  } else {
+    nanosleep(&ts, NULL);
+  }
   extern void fake_commit(void) __attribute__((weak));
   if (fake_commit) fake_commit();
   return EGL_TRUE;

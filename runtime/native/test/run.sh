@@ -19,6 +19,8 @@ d=$!
 e=$!
 (bash $T/test-globals.sh > globals.txt 2>&1 || { echo "FAIL globals"; exit 1; }) >> globals.txt &
 f5=$!
-for p in $a $b $d $e $f5; do wait $p || rc=1; done
-for f in cam cov helper window globals; do echo "== $f"; tail -25 $f.txt; done
+(gcc $S -o rate $T/test-rate.c -lm && timeout 60 ./rate > rate.txt 2>&1 || { echo "FAIL rate"; exit 1; }) >> rate.txt 2>&1 &
+g=$!
+for p in $a $b $d $e $f5 $g; do wait $p || rc=1; done
+for f in cam cov helper window globals rate; do echo "== $f"; tail -25 $f.txt; done
 exit $rc

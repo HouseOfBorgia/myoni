@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The Myoni authors
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -42,6 +43,20 @@ int main(int argc, char** argv) {
     int* trips = dlsym(wl, "fake_roundtrips"); int* gone = dlsym(wl, "fake_queues_gone"); int* first = dlsym(fe, "fake_first_window");
     createWin((EGLDisplay)0x1000, NULL, (EGLNativeWindowType)0, NULL);
     CHECK("lipstick's globals asked for once, before the first window", *first == 1 && *trips == 1 && *gone == 1, "%d by the first window, %d by the second, queues gone %d", *first, *trips, *gone);
+  }
+  if (!strcmp(mode, "rate")) {
+    /* the interval Chromium is told, before and after 5 s on the screen of FAKE_HZ */
+    void* (*proc)(const char*) = dlsym(sh, "eglGetProcAddress");
+    EGLBoolean (*timing)(EGLDisplay, EGLSurface, EGLint, const EGLint*, int64_t*) = proc("eglGetCompositorTimingANDROID");
+    const EGLint what = EGL_COMPOSITE_INTERVAL_ANDROID;
+    int64_t first = 0, then = 0, want = (int64_t)(1e9 / atof(getenv("FAKE_HZ")));
+    timing(d, s, 1, &what, &first);
+    for (int i = 0; i < 400; i++) swap(d, s);
+    timing(d, s, 1, &what, &then);
+    CHECK("the clock starts at 90 Hz", first == 11111111, "%lld ns", (long long)first);
+    CHECK("... and follows the screen", llabs(then - want) < 20000, "%s Hz: %lld ns", getenv("FAKE_HZ"), (long long)then);
+    printf(fails ? "SOME FAILED\n" : "ALL OK\n");
+    return fails != 0;
   }
   CHECK("30 swaps done, no crash", *swaps == 30, "swaps %d", *swaps);
   if (!strcmp(mode, "off") || !strcmp(mode, "nowl")) {

@@ -86,6 +86,16 @@ try {
   check('no USB, HID, serial, Bluetooth, XR, advertising or model features in pages', !said.there.length, said.there.join());
   check('no WebGPU', said.gpu === 'none', said.gpu);
   check('MIDI, the screen, the phone\'s fonts and reading the clipboard: refused without asking', Object.values(said.asked).every((v) => v === 'refused'), JSON.stringify(said.asked));
+  // Chromium's own pages: none from a page, none typed (chrome://gpu only
+  // with the debug file, for a report: main/index.js 'go')
+  const barT = (await targets(PORT)).find((t) => t.url.endsWith('ui/bar.html'));
+  const bar = connect(barT.webSocketDebuggerUrl);
+  await bar.ready;
+  for (const u of ['chrome://gpu', 'chrome://settings', 'file:///etc/passwd'])
+    await evalIn(bar, `api.send('nav', { a: 'go', url: '${u}' }); true`);
+  await sleep(1500);
+  const own = (await targets(PORT)).filter((t) => /^(chrome|file):/.test(t.url) && !/\/ui\/[a-z]+\.html/.test(t.url)).map((t) => t.url);
+  check('Chromium\'s own pages and files don\'t open from the address field', !own.length, own.join());
 } catch (e) {
   check('the test ran', false, `${e.message}\n${run.log().slice(-2000)}`);
 }

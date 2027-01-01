@@ -262,6 +262,10 @@ function render() {
   ].filter(Boolean).join(' ');
   if (!a)
     return;
+  if (a.under)
+    b.style.setProperty('--under', a.under);
+  else
+    b.style.removeProperty('--under');
   $('back').disabled = !a.canBack;
   $('count').textContent = String(a.priv ? st.privTabs : st.tabs);
   if (!toastTimer) {

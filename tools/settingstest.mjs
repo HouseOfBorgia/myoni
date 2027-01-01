@@ -6,14 +6,15 @@
 // speed dial, the settings page over the wallpaper, and the floating toolbar
 // on a forum like Discourse (its loading screen, its post counter).
 //
-//   node tools/settingstest.mjs <electron> <app dir> <out dir>
+//   node tools/settingstest.mjs <electron> <app dir> <out dir> [settings|toolbar]
+// (one half only: the two can run side by side)
 import http from 'node:http';
 import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { sleep, launch, targets, connect, evalIn, shot } from './cdp.mjs';
+import { sleep, launch, targets, connect, evalIn, shot, tap } from './cdp.mjs';
 
-const [electron, appDir, out] = process.argv.slice(2);
+const [electron, appDir, out, part] = process.argv.slice(2);
 if (!electron || !appDir || !out) {
   console.log('usage: node tools/settingstest.mjs <electron> <app dir> <out dir>');
   process.exit(2);
@@ -45,10 +46,30 @@ const forum = `<!doctype html><title>Forum</title><meta name=viewport content="w
   <script>addEventListener('load', () => setTimeout(() => splash.remove(), 900));
   topic.onclick = (e) => { e.preventDefault(); history.pushState({}, '', '/t/1'); main.innerHTML = ''; setTimeout(() => {
     main.innerHTML = '<h1>Topic</h1>' + '<p>post</p>'.repeat(200) + '<div id=c>1 / 200</div>'; }, 700); };</script>`;
+// a page with a counter that opens a wide sheet along the bottom edge, gone
+// again without a tap (a scrubber let go); and one with a bottom navigation
+// that hides as the page scrolls down
+const sheet = `<!doctype html><title>Sheet</title><meta name=viewport content="width=device-width">
+  <style>body{margin:0;font:20px sans-serif;background:rgb(200, 220, 240)}#s{position:fixed;left:0;right:0;bottom:0;overflow:hidden;max-height:0;background:#08c;transition:max-height .5s}#s.show{max-height:300px}#s div{height:250px}</style>
+  <button id=open style="position:fixed;top:20px;left:20px;width:200px;height:60px">open</button><div id=s><div></div></div>${'<p>line</p>'.repeat(200)}
+  <script>document.getElementById('open').onclick = () => s.classList.add('show');</script>`;
+const hidingNav = `<!doctype html><title>Nav</title><meta name=viewport content="width=device-width">
+  <style>body{margin:0;font:20px sans-serif}#n{position:fixed;left:0;right:0;bottom:0;height:56px;background:#08c;transition:transform .2s}#n.off{transform:translateY(100%)}</style>
+  <div id=n></div>${'<p>line</p>'.repeat(300)}<script>let y = 0; onscroll = () => { n.classList.toggle('off', scrollY > y); y = scrollY; };</script>`;
 const server = http.createServer((req, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   if (req.url === '/forum')
     return res.end(forum);
+  if (req.url === '/sheet')
+    return res.end(sheet);
+  if (req.url === '/nav')
+    return res.end(hidingNav);
+  if (req.url === '/banner')   // a cookie banner there from the start, answered without a tap after 7 s (past the looks after the load)
+    return res.end(`<!doctype html><title>Banner</title><meta name=viewport content="width=device-width"><body style="margin:0"><div id=ck style="position:fixed;left:0;right:0;bottom:0;height:200px;background:#08c"></div>${'<p>line</p>'.repeat(200)}<script>setTimeout(() => { ck.style.display = 'none'; }, 7000);</script>`);
+  if (req.url === '/late')   // one that isn't ready for a resize until 250 ms after going fullscreen (YouTube's on the phone)
+    return res.end(`<!doctype html><title>Late</title><meta name=viewport content="width=device-width"><body style="margin:0"><div id=box style="position:relative;height:200px;background:#000"><video id=pic style="position:absolute;top:0;left:0;width:100%;height:200px;background:#08c"></video></div><div style="height:3000px"></div>
+      <script>let at = 0; window.took = 0; document.onfullscreenchange = () => { at = performance.now(); if (!document.fullscreenElement) pic.style.top = 0; };
+      onresize = () => { if (document.fullscreenElement && performance.now() - at > 250 && !took) { took = Math.round(performance.now() - at); pic.style.top = (innerHeight - 200) / 2 + 'px'; } };</script>`);
   if (req.url === '/player')   // a player that centres its picture only as the window is resized
     return res.end(`<!doctype html><title>Player</title><meta name=viewport content="width=device-width"><body style="margin:0"><div id=box style="position:relative;height:200px;background:#000"><div id=pic style="position:absolute;top:0;width:100%;height:200px;background:#08c"></div></div><div style="height:3000px"></div>
       <script>onresize = () => { pic.style.top = (document.fullscreenElement ? (innerHeight - 200) / 2 : 0) + 'px'; };</script>`);
@@ -73,7 +94,7 @@ const start = async (dir, url, env = {}, port = PORT) => {
     const t = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((x) => x.type === 'page' && x.url === u));
     const c = connect(t.webSocketDebuggerUrl);
     await c.ready;
-    return Object.assign((x) => evalIn(c, x), { tapped: (expression) => c.send('Runtime.evaluate', { expression, userGesture: true, awaitPromise: true }) });
+    return Object.assign((x) => evalIn(c, x), { tap: (x, y) => tap(c, x, y), tapped: (expression) => c.send('Runtime.evaluate', { expression, userGesture: true, awaitPromise: true }) });
   };
   const go = async (u) => {
     await bar(`api.send('nav', { a: 'go', url: '${u}' }); true`);
@@ -96,11 +117,14 @@ let code = 1;
 try {
   const newDir = join(out, 'new'), oldDir = join(out, 'old');
   mkdirSync(newDir, { recursive: true });
+  mkdirSync(join(out, 'bar'), { recursive: true });
   mkdirSync(join(oldDir, 'config', 'myoni'), { recursive: true });
 
+  let m, s;
+  if (part !== 'toolbar') {
   // ---- a new profile
-  let m = await start(newDir, `${A}/one`);
-  let s = await m.settings();
+  m = await start(newDir, `${A}/one`);
+  s = await m.settings();
   check('a new profile has the defaults', pick(s) === WANT, pick(s));
   check('Ecosia is first, Qwant is offered, no blur setting', s.engines[0].name === 'Ecosia' && s.engines.some((e) => e.name === 'Qwant' && e.url.startsWith('https://www.qwant.com/')) && !('barBlur' in s),
     s.engines.map((e) => e.name).join());
@@ -172,7 +196,11 @@ try {
   const h = JSON.parse(await m.bar(`api.invoke('get', { what: 'tabhistory' }).then((h) => { tabPages = h; buildMenu(); const o = JSON.stringify([h.entries.length, [...$('menulist').children].flatMap((g) => [...g.querySelectorAll('.mic')]).map((e) => e.innerHTML ? 1 : 0)]); tabPages = null; return o; })`));
   check('Back held: an icon on the first page only', h[0] === 2 && h[1].join() === '1,0', JSON.stringify(h));
 
+  await stop();
+  }
+  if (part !== 'settings') {
   // ---- the floating toolbar on a forum
+  m = await start(join(out, 'bar'), `${A}/one`, {}, PORT + 2);
   const logAt = run.log().length;
   await m.bar(`window.floats = []; new MutationObserver(() => { const f = document.body.classList.contains('float') || document.body.classList.contains('atend'); if (floats[floats.length - 1] !== f) floats.push(f); }).observe(document.body, { attributes: true, attributeFilter: ['class'] }); true`);
   await m.go(`${A}/forum`);
@@ -186,6 +214,48 @@ try {
   await sleep(500);
   const gapUnder = await f(`innerHeight - document.getElementById('c').getBoundingClientRect().bottom`);
   check('a topic opened from the list: its counter above the toolbar before any scrolling', gapUnder >= barH - 1, `${Math.round(gapUnder)} px above the edge, toolbar ${barH}`);
+
+  // ---- what docks the toolbar for a while
+  await m.go(`${B}/sheet`);
+  const sh = await m.page(`${B}/sheet`);
+  const floating = () => m.bar(`document.body.classList.contains('float') || document.body.classList.contains('atend')`);
+  await sleep(5600);
+  const rounds = [];
+  // opened and closed in quick succession, closing slowly, with no scrolling
+  // or with some while it is open (a scrubber dragged)
+  for (const [n, rest] of [[0, 0], [1, 100], [2, 700], [3, 0], [4, 1300], [5, 300]]) {
+    rounds.push(await floating());
+    await sh.tap(100, 50);
+    rounds.push(!!(await waitFor(async () => !(await floating()), 2500)));
+    if (n === 0) {
+      await sleep(400);   // (its way there from the strip)
+      const bg = JSON.parse(await m.bar(`JSON.stringify((() => { const c = getComputedStyle($('barbg')); return [c.backgroundColor, c.backgroundImage]; })())`));
+      check('the docked toolbar: the page\'s colour under the same tint, no wallpaper', bg[0] === 'rgb(0, 136, 204)' && !/url|deg/.test(bg[1]), bg.join(' '));
+      await shot(m.barC, join(out, 'docked.png'), false);
+    }
+    if (n % 2)
+      await sh(`scrollTo(0, ${300 + n * 200}); true`);
+    await sleep(rest);
+    await sh(`s.classList.remove('show'); true`);
+    rounds.push(!!(await waitFor(floating, 3000)));
+  }
+  check('a sheet opened by a tap docks the toolbar, and it floats again once the sheet has gone (6 times)', rounds.every(Boolean), rounds.map(Number).join(''));
+  await m.go(`${B}/one`);
+  check('... and the site\'s next page floats', await floating());
+  await m.go(`${B}/banner`);
+  const docked = await waitFor(async () => !(await floating()), 2000);
+  const banner = await m.page(`${B}/banner`);
+  await banner.tap(200, 300);   // (touched: past the page's first moments)
+  check('a cookie banner answered without a tap: docked, then floating', docked && !!(await waitFor(floating, 9500)));
+  await m.go(`${A}/nav`);
+  const nv = await m.page(`${A}/nav`);
+  await sleep(5600);
+  await m.bar(`floats.length = 0; true`);
+  for (const y of [500, 1000, 700, 1500, 1200]) {
+    await nv(`scrollTo(0, ${y}); true`);
+    await sleep(3400);
+  }
+  check('a bottom navigation that hides with scrolling: docked throughout', !(await floating()) && !(await m.bar('floats.includes(true)')), await m.bar('floats.join()'));
   await m.go(`${A}/player`);
   const pl = await m.page(`${A}/player`);
   await pl.tapped(`history.pushState({}, '', '#full'); box.requestFullscreen()`);
@@ -194,10 +264,19 @@ try {
   await pl.tapped('document.exitFullscreen()');
   const after = await waitFor(() => m.bar(`document.body.classList.contains('float')`), 2000) && await waitFor(() => pl('pic.getBoundingClientRect().top < 1'), 2000);
   check('fullscreen: a player told of it by a resize centres its picture, and the toolbar floats again after', !!mid && !!after, `${mid}, after ${after}`);
+  await m.go(`${A}/late`);
+  const lt = await m.page(`${A}/late`);
+  await lt.tapped('box.requestFullscreen()');
+  const took = await waitFor(() => lt('took'), 2500);
+  await lt.tapped('document.exitFullscreen()');
+  await sleep(300);
+  check('... and one that is ready only a while later, at once then', took > 0 && took < 450, `${took} ms`);
   await m.go(`${A}/shell`);
   check('an app-like page is still docked', !!(await waitFor(() => m.bar(`!document.body.classList.contains('float')`), 3000)));
   await stop();
 
+  }
+  if (part !== 'toolbar') {
   // ---- a profile from before 0.5.4
   const db = new DatabaseSync(join(oldDir, 'config', 'myoni', 'myoni.db'));
   db.exec(`create table settings (key text primary key, value text not null); insert into settings values ('search', '"https://www.startpage.com/do/search?q=%s"'), ('barBlur', 'false')`);
@@ -206,6 +285,7 @@ try {
   s = await m.settings();
   check('an update keeps an old profile\'s choices and its old defaults', s.searchName === 'Startpage' && s.cookiePopups === true && s.thirdPartyCookies === false && s.tabsSide === 'right', [s.searchName, s.cookiePopups, s.thirdPartyCookies, s.tabsSide].join());
   await stop();
+  }
   code = good === all ? 0 : 1;
 } catch (e) {
   console.log('FAIL', e && e.stack || e);

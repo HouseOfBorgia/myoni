@@ -44,7 +44,7 @@ const seen = [];   // { host, path, ua, h }
 let port = 0;
 const server = https.createServer({ key: readFileSync(join(out, 'key.pem')), cert: readFileSync(join(out, 'cert.pem')) }, (q, r) => {
   const host = String(q.headers.host).split(':')[0], path = q.url.split('?')[0], ua = q.headers['user-agent'] || '';
-  seen.push({ host, path, ua, h: q.headers });
+  seen.push({ host, path, ua, h: q.headers, order: q.rawHeaders.filter((x, i) => i % 2 === 0).join().toLowerCase() });
   const html = (s, code = 200, more = {}) => { r.writeHead(code, Object.assign({ 'content-type': 'text/html' }, more)); r.end('<!doctype html><meta name=viewport content="width=device-width">' + s); };
   if (path === '/favicon.ico') { r.writeHead(200, { 'content-type': 'image/x-icon' }); return r.end(icoFile()); }
   if (path === '/to-wa') { r.writeHead(302, { location: `https://web.whatsapp.com:${port}/p` }); return r.end(); }
@@ -67,7 +67,7 @@ const at = (host, path = '/p') => `https://${host}:${port}${path}`;
 const kindOf = (s) => (/Android/.test(s) ? 'android' : /X11/.test(s) ? 'linux' : '?');
 
 const run = launch(electron, appDir, out, at('plain.test'), { SFE_APP_DIR: appDir, MYONI_TEST_LOCAL: '1' }, PORT, [],
-  ['--host-resolver-rules=MAP *.test 127.0.0.1, MAP web.whatsapp.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--ignore-certificate-errors']);
+  ['--host-resolver-rules=MAP *.test 127.0.0.1, MAP web.whatsapp.com 127.0.0.1, MAP js.datadome.co 127.0.0.1, MAP fpnpmcdn.net 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--ignore-certificate-errors']);
 let barC, pageC = null;
 const bar = (js) => evalIn(barC, js), page = (js) => evalIn(pageC, js);
 // the shown page once it is at url (its target can change with the site)
@@ -259,6 +259,34 @@ try {
   await shot(barC, join(out, 'dial.png'), true);
   check('the speed dial: from the window\'s top, 20 tiles, the pinned ones under a line next to the field',
     dl && dl.n === 17 && dl.dialTop === 0 && dl.gap >= 0 && dl.gap <= 2 && dl.line === '1px' && dl.lastAbove >= 0 && dl.lastAbove < 40 && dl.rows === 5, JSON.stringify(dl));
+
+  // ---- what bot checks compare: the order of the headers, whose functions
+  // answer, and their own scripts through the ad blocker (the setting)
+  await go(at('order.test'));
+  const od = seen.find((x) => x.host === 'order.test' && x.path === '/p');
+  check('a page\'s request has its headers in Chrome\'s order', od && od.order.replace(/^host,connection,(cache-control,)?/, '') ===
+    'sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,accept-encoding,accept-language', od && od.order);
+  const src = await page(`(() => { const d = (o, k, g = 'get') => Object.getOwnPropertyDescriptor(o, k)[g]; const f = {
+    sw: d(Screen.prototype, 'width'), sh: d(Screen.prototype, 'availHeight'), ow: d(window, 'outerWidth'), pl: d(Navigator.prototype, 'plugins'), pv: d(Navigator.prototype, 'pdfViewerEnabled'),
+    gp: WebGLRenderingContext.prototype.getParameter, or: d(window, 'orientation'), oc: d(window, 'onorientationchange'), os: d(window, 'onorientationchange', 'set'), cw: d(HTMLIFrameElement.prototype, 'contentWindow') };
+    const bad = Object.keys(f).filter((k) => !/^function [^{]*\\{ \\[native code\\] \\}$/.test(Function.prototype.toString.call(f[k])));
+    let threw = 0; try { f.sw.call({}); } catch (e) { threw = e instanceof TypeError ? 1 : 2; }
+    onorientationchange = () => 7; const kept = onorientationchange(); onorientationchange = null;
+    // traps and a Proxy of the page's own get nothing
+    let got = 0; const P = window.Proxy; Object.prototype.get = Object.prototype.getPrototypeOf = function () { got++; }; window.Proxy = function (t) { got++; return new P(t, {}); };
+    const fr = document.createElement('iframe'); document.body.append(fr); const n = fr.contentWindow.navigator.plugins.length; void f.pl.name;
+    delete Object.prototype.get; delete Object.prototype.getPrototypeOf; window.Proxy = P;
+    return JSON.stringify({ bad, threw, kept, got, n, name: f.sw.name, angle: window.orientation, w: screen.width }); })()`);
+  check('the values Myoni gives come through the browser\'s own functions', /^\{"bad":\[\],"threw":1,"kept":7,"got":0,"n":0,"name":"get width","angle":0,/.test(src), src);
+  const loads = (u) => page(`new Promise((r) => { const e = document.createElement('script'); e.onload = () => r('came'); e.onerror = () => r('blocked'); e.src = '${u}?' + Math.random(); document.head.append(e); })`);
+  const dd = `https://js.datadome.co:${port}/sub.js`, fpjs = `https://fpnpmcdn.net:${port}/sub.js`;
+  await wait(() => bar('st.adblockReady'));
+  const wasOn = [await loads(dd), await loads(fpjs)].join();
+  await bar(`api.send('do', { a: 'set', key: 'botChecks', value: false }); true`);
+  await sleep(300);
+  const wasOff = [await loads(dd), await loads(fpjs)].join();
+  await bar(`api.send('do', { a: 'set', key: 'botChecks', value: true }); true`);
+  check('bot checks pass the ad blocker, a fingerprinting service doesn\'t; with the setting off neither', wasOn === 'came,blocked' && wasOff === 'blocked,blocked', `${wasOn}; off ${wasOff}`);
 } catch (e) {
   check('the test itself', false, e.stack + '\n' + run.log().slice(-1500));
 } finally {

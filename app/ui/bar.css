@@ -189,7 +189,16 @@ body.light .glass::before { opacity: 0.05; }
 /* over the page (floating, folded, static at its end): the page under the
    bar blurred, as Silica's panels over an app, with the deep tint alone over
    it (no wallpaper). The bar's view is composited with the page's: the
-   filter sees the page. Docked pages end above it: the glass there. */
+   filter sees the page. Docked pages end above it: the same tint there, over
+   the colour the page has at its lower edge (preload/page.js tellUnder). */
+.barbg {
+  background-color: var(--under, #10141a);
+  background-image: linear-gradient(var(--tint-deep), var(--tint-deep));
+  background-size: auto;
+  background-position: 0 0;
+  background-attachment: scroll;
+}
+body.light .barbg { background-color: var(--under, #fff); }
 body.float .barbg, body.atend .barbg {
   background-color: transparent;
   background-image: linear-gradient(var(--tint-deep), var(--tint-deep));

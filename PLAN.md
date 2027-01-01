@@ -1616,6 +1616,32 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
       closed with its x (close_app). sfoshelper asks ngfd on the system bus ("Play", as
       libngf-qt); Base.permission allows it already; the user's vibration settings hold.
       Silica has none for buttons, switches, list menus or going back.
+    - Fourth round (operator 2027-01-01; first five of that round's phone tests OK): the docked
+      toolbar has the floating one's tint over the page's own colour at its lower edge, no
+      wallpaper. Docked by something that goes away again, it floats again: opened or closed by
+      a tap (Discourse's post scrubber; not kept for the site's next visit), or hidden or taken
+      out of the page (a cookie banner Myoni answers). preload/page.js: a quick look after each
+      tap, and every 0.4 s while it is open. A navigation that hides with scrolling stays docked.
+    - YouTube's fullscreen video upright was at the top, the floating toolbar on or off: only
+      when presented with Linux (centred as Android, seen on the PC in one visit, and in the
+      phone's log). Its player measures itself as the resize comes, 3 to 24 ms before the page
+      is told it is fullscreen, and nothing tells it after. So the page gets a resize message
+      at 30 to 1300 ms while the picture isn't in the middle. outerWidth/outerHeight are never
+      less than the page's size (its player on Android centres in them).
+    - tools/settingstest.mjs covers these with local pages, in two halves.
+    - Fewer bot checks (operator 2027-01-01). Checks compare one readout with another; a probe of
+      what a page can learn found contradictions of our own. Fixed: the request headers' order
+      (rewritten ones came last: main/privacy.js inOrder); the values Myoni gives (screen size,
+      plugins, graphics chip, orientation, noise) go through a Proxy of Chromium's own function,
+      no source of ours to print, and a page's traps get nothing; the ad blocker stopped
+      DataDome's and part of PerimeterX's scripts: the setting "Let bot checks through"
+      (botChecks, on; BOT_CHECKS), fingerprinting services stay blocked; document
+      picture-in-picture and the font list off. Left: device-width media queries and the page's
+      styles see device pixels (needs a real 2.5x scale); desktop-only keyboard and window
+      controls APIs; permissions not asked yet read "denied", not "prompt" (Electron's check
+      knows yes or no only). Not done on purpose: the Google Chrome brand, made-up Android
+      APIs. The user agent should not change during a visit (Cloudflare): "Seen as" does.
+      tools/sitetest.mjs. Whether real sites ask less: phone.
   - Issue #3 (Xperia 1 IV, Adreno 730), from the reporter's log of 0.5.3, two faults:
     - No picture: ANGLE hides BGRA on Qualcomm (bgraTexImageFormatsBroken), Chromium asks for
       it all the same for the tiles the GPU draws. Same on the PC with

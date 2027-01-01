@@ -40,6 +40,7 @@ create table if not exists dial (
 const DEFAULTS = {
   adblock: true,          // Ghostery's blocker (the menu's switch, settings)
   adblockOff: '',         // ... the lists turned off, by id: 'a,b' (main/adblock-worker.js LISTS; privacy.js setList)
+  botChecks: true,        // ... lets the services that tell people from bots through (main/privacy.js BOT_CHECKS)
   cookiePopups: false,    // cookie pop-ups answered "reject" (main/consent.js)
   thirdPartyCookies: true,
   swipeNav: true,         // swipe from the middle of the page: back / forward

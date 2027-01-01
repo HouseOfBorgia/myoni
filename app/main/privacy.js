@@ -70,6 +70,45 @@ function site(url) {
   }
 }
 
+// The services sites ask whether a visitor is a bot, by domain (the setting
+// botChecks). The lists block some (DataDome's, part of PerimeterX's), and a
+// check that never answers counts as a bot's visit. They do look at the
+// browser closely, so it is a setting; services that only tell visitors
+// apart (fingerprint.com's) aren't among them.
+const BOT_CHECKS = new Set(['datadome.co', 'captcha-delivery.com', 'perimeterx.net', 'px-cloud.net', 'px-cdn.net', 'px-client.net',
+  'challenges.cloudflare.com', 'hcaptcha.com', 'recaptcha.net', 'arkoselabs.com', 'funcaptcha.com', 'awswaf.com', 'kasada.io',
+  'geetest.com', 'friendlycaptcha.com']);
+function botCheck(url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return false; }
+  for (let h = u.hostname; h.includes('.'); h = h.slice(h.indexOf('.') + 1))
+    if (BOT_CHECKS.has(h))
+      return true;
+  return /^(www\.google\.com|www\.gstatic\.com)$/.test(u.hostname) && u.pathname.startsWith('/recaptcha/');
+}
+
+// A request's headers with the identity's, each where Chrome has it: the
+// server sees the order, and one no browser has stands out. (Taken out and
+// put back they all came last, up to 0.5.3; the language comes early by the
+// DevTools agent's override.) h is changed in place.
+function inOrder(h, ua, ch) {
+  const all = Object.entries(h).filter(([k]) => !/^(user-agent|sec-ch-ua(-.*)?)$/i.test(k));
+  const at = (name) => all.findIndex(([k]) => k.toLowerCase() === name);
+  const lang = at('accept-language');
+  if (lang >= 0) {
+    const [l] = all.splice(lang, 1);
+    const enc = at('accept-encoding'), cookie = at('cookie');
+    all.splice(enc >= 0 ? enc + 1 : cookie >= 0 ? cookie : all.length, 0, l);
+  }
+  const up = at('upgrade-insecure-requests'), accept = at('accept');
+  all.splice(up >= 0 ? up + 1 : accept >= 0 ? accept : all.length, 0, ['User-Agent', ua]);
+  all.splice(up >= 0 ? up : at('user-agent'), 0, ...Object.entries(ch));
+  for (const k of Object.keys(h))
+    delete h[k];
+  for (const [k, v] of all)
+    h[k] = v;
+}
+
 class Privacy {
   // opts: store (settings), tabOf(webContents) -> tab or null,
   // identityOf(url, priv) -> what the site at url is told (main/identity.js)
@@ -298,7 +337,7 @@ class Privacy {
         return cb({ redirectURL: up });
       if (d.resourceType === 'mainFrame' && d.webContentsId)
         this.blocked.set(d.webContentsId, 0);
-      if (!this.on() || !/^(https?|wss?):/i.test(d.url))
+      if (!this.on() || !/^(https?|wss?):/i.test(d.url) || (this.store.settings.botChecks && botCheck(d.url)))
         return cb({});
       this.blocker.onBeforeRequest(d, (r) => {
         if (r && (r.cancel || r.redirectURL) && d.webContentsId)
@@ -318,17 +357,14 @@ class Privacy {
         const page = d.resourceType === 'mainFrame';
         const get = (name) => h[Object.keys(h).find((k) => k.toLowerCase() === name)] || '';
         const kind = t ? (page ? t.identityAt(d.url) : t.identity) : this.identityOf(get('referer') || get('origin') || d.url, !!priv);
-        // (the header Chromium has, not one a page set for itself)
-        for (const k of Object.keys(h))
-          if (/^(user-agent|sec-ch-ua(-.*)?)$/i.test(k))
-            delete h[k];
-        h['User-Agent'] = identity.UA[kind];
         // Chrome's three low-entropy client hints, which Electron never
         // sends, to every https site; and those the site asked for
+        const ch = {};
         if (/^(https|wss):/i.test(d.url)) {
-          Object.assign(h, identity.HINTS[kind]);
-          hints.add(h, d.url, page ? '' : t ? t.url : get('referer') || get('origin'), kind);
+          Object.assign(ch, identity.HINTS[kind]);
+          hints.add(ch, d.url, page ? '' : t ? t.url : get('referer') || get('origin'), kind);
         }
+        inOrder(h, identity.UA[kind], ch);
       }
       if (this.thirdParty(d, t)) {
         for (const k of Object.keys(h))

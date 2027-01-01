@@ -332,6 +332,10 @@ function fillPanel() {
       if (!s.adblock || !s.adblockReady)
         lists.classList.add('dis');
       body.append(lists);
+      const checks = textSwitch('Let bot checks through', 'Fewer "are you a robot" pages. The services that ask look closely at your browser', s.botChecks, (v) => set('botChecks', v));
+      if (!s.adblock || !s.adblockReady)
+        checks.classList.add('dis');
+      body.append(checks);
       sw('Reject cookie pop-ups', 'Answers them for you on sites whose pop-up it knows', 'cookiePopups');
       sw('Allow third-party cookies', 'Lets sites follow you through other sites\' frames and ads', 'thirdPartyCookies');
       sw('HTTPS first', 'Tries the encrypted address first; plain http only if a site has nothing else', 'httpsUpgrade');

@@ -68,18 +68,26 @@ function themeIcon(name) {
 // screen and the window's outer size in device pixels whatever the zoom:
 // 1032 px wide for a 413 px wide page. Pages that size things from the
 // screen got them 2.5x too big (YouTube's fullscreen put the video below the
-// bottom edge). devicePixelRatio includes the zoom. (CSS device-width media
-// queries still see device pixels.)
+// bottom edge). devicePixelRatio includes the zoom. The window's outer size
+// is never less than the page's, as in any browser: YouTube's player centres
+// a fullscreen video in it, and leaves it at the top when it is 0. (CSS
+// device-width media queries still see device pixels.)
 try {
   contextBridge.executeInMainWorld({
     func: () => {
-      const css = (get) => function () { return Math.round(get.call(this) / (window.devicePixelRatio || 1)); };
+      // (a Proxy of Chromium's own function, as all replaced ones below: its
+      // name, its errors, and no source of ours in a page that prints it)
+      const ap = Reflect.apply;
+      const css = (get, k) => new Proxy(get, { __proto__: null, apply(f, self, a) {
+        const v = Math.round(ap(f, self, a) / (window.devicePixelRatio || 1));
+        return window !== window.top ? v : k === 'outerWidth' ? Math.max(v, window.innerWidth) : k === 'outerHeight' ? Math.max(v, window.innerHeight) : v;
+      } });
       for (const [o, keys] of [[Screen.prototype, ['width', 'height', 'availWidth', 'availHeight']],
                                [window, ['outerWidth', 'outerHeight']]]) {
         for (const k of keys) {
           const d = Object.getOwnPropertyDescriptor(o, k);
           if (d && d.get)
-            Object.defineProperty(o, k, { get: css(d.get), set: d.set, enumerable: d.enumerable, configurable: true });
+            Object.defineProperty(o, k, { get: css(d.get, k), set: d.set, enumerable: d.enumerable, configurable: true });
         }
       }
     },
@@ -129,7 +137,11 @@ try {
       // its functions were the real ones there (its answers too: a bot check
       // that asks both saw plugins in the frame and none in the page).
       const ap = Reflect.apply;
-      const source = Function.prototype.toString;
+      // called through the real one (Proxy taken here, and a handler without
+      // a prototype: a page's own traps would be handed the real function)
+      const P = Proxy;
+      const through = (real, apply) => new P(real, { __proto__: null, apply });
+      const ours = new WeakSet(), known = WeakSet.prototype.has, keep = WeakSet.prototype.add;   // the getters of windows done
       const install = (window) => {
       const { Navigator, Document, ImageData, screen, document, Event, OffscreenCanvas,
               CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D, HTMLCanvasElement, HTMLIFrameElement } = window;
@@ -138,7 +150,7 @@ try {
         if (!d || !d.get)
           return;
         const real = d.get;
-        Object.defineProperty(proto, key, Object.assign({}, d, { get: { [key]() { return wrap(ap(real, this, [])); } }[key] }));
+        Object.defineProperty(proto, key, Object.assign({}, d, { get: through(real, (f, self, a) => wrap(ap(f, self, a))) }));
       };
       // (Reflect.apply, taken here: a page's own Function.prototype.call or
       // apply would be handed the real method)
@@ -149,7 +161,7 @@ try {
           return;
         if (key === 'getImageData')
           REAL.set(proto, real);
-        Object.defineProperty(proto, key, { value: { [key](...a) { return ap(wrap, this, [real, a]); } }[key], writable: true, configurable: true, enumerable: true });
+        Object.defineProperty(proto, key, { value: through(real, (f, self, a) => ap(wrap, self, [f, a])), writable: true, configurable: true, enumerable: true });
       };
       if (F.android) {
         // an empty PluginArray / MimeTypeArray: the real one, seen empty
@@ -160,7 +172,8 @@ try {
           let p = seen.get(arr);
           if (!p) {
             const proto = Object.getPrototypeOf(arr);
-            p = new Proxy(arr, {
+            p = new P(arr, {
+              __proto__: null,
               get(t, k) {
                 if (k === 'length')
                   return 0;
@@ -193,11 +206,11 @@ try {
           const so = screen.orientation;
           if (so && !('orientation' in window)) {
             const angle = () => { const a = so.angle | 0; return a === 270 ? -90 : a; };
-            Object.defineProperty(window, 'orientation', { get: { orientation() { return angle(); } }.orientation, configurable: true, enumerable: true });
+            Object.defineProperty(window, 'orientation', { get: through(Object.getOwnPropertyDescriptor(window.Screen.prototype, 'orientation').get, () => angle()), configurable: true, enumerable: true });
             let handler = null;
             Object.defineProperty(window, 'onorientationchange', {
-              get: { onorientationchange() { return handler; } }.onorientationchange,
-              set: { onorientationchange(f) { handler = typeof f === 'function' ? f : null; } }.onorientationchange,
+              get: through(Object.getOwnPropertyDescriptor(window, 'onresize').get, () => handler),
+              set: through(Object.getOwnPropertyDescriptor(window, 'onresize').set, (s, self, a) => { handler = typeof a[0] === 'function' ? a[0] : null; }),
               configurable: true, enumerable: true,
             });
             so.addEventListener('change', () => {
@@ -348,12 +361,14 @@ try {
       const into = (w) => {
         try {   // (another site's frame throws; one with its own preload has them)
           const f = w && w.document && w.HTMLIFrameElement && Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'contentWindow').get;
-          if (f && w !== window && ap(source, f, []).includes('[native code]'))
+          if (f && w !== window && !ap(known, ours, [f]))
             install(w);
         } catch (e) { /* not ours to touch */ }
       };
       getter(HTMLIFrameElement && HTMLIFrameElement.prototype, 'contentWindow', (w) => { into(w); return w; });
       getter(HTMLIFrameElement && HTMLIFrameElement.prototype, 'contentDocument', (d) => { into(d && d.defaultView); return d; });
+      if (HTMLIFrameElement)
+        ap(keep, ours, [Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow').get]);
       };
       install(window);
     } });
@@ -1253,16 +1268,26 @@ document.addEventListener('fullscreenchange', () => {
 // bars go), and some players put their picture in the middle only then. Under
 // the floating bar a page has the whole window already and isn't resized: the
 // picture stayed at the top (operator 2027-01-01). Told so here, unless a
-// resize came by itself.
+// resize came by itself; and again while the picture isn't in the middle, for
+// a player that wasn't ready for the first (YouTube's, presented with Linux: the
+// resize comes some ms before the page is told it is fullscreen).
 {
   let resized = 0;
-  addEventListener('resize', () => { resized = performance.now(); }, true);
+  const low = () => {   // the picture not in the middle
+    const v = turnVideo();
+    if (!v)
+      return false;
+    const r = v.getBoundingClientRect();
+    return r.height > 1 && r.height < innerHeight * 0.9 && Math.abs(r.top + r.height / 2 - innerHeight / 2) > innerHeight * 0.03;
+  };
+  addEventListener('resize', (e) => { if (e.isTrusted) resized = performance.now(); }, true);
   document.addEventListener('fullscreenchange', () => {
-    const at = performance.now();
-    setTimeout(() => {
-      if (resized < at - 100)
-        window.dispatchEvent(new Event('resize'));
-    }, 120);
+    const at = performance.now(), on = !!document.fullscreenElement;
+    for (const ms of [30, 120, 200, 300, 450, 600, 900, 1300])
+      setTimeout(() => {
+        if (on === !!document.fullscreenElement && ((ms === 120 && resized < at - 100) || (on && low())))
+          window.dispatchEvent(new Event('resize'));
+      }, ms);
   }, true);
 }
 addEventListener('touchstart', (e) => {
@@ -1782,15 +1807,102 @@ if (isTop) {
           return true;
       return false;
     };
-    const look = (why) => {
-      lookT = Date.now();
-      if (!fl.enabled || !document.body || document.fullscreenElement)
-        return;   // (in fullscreen all of it would look like a bar at the bottom)
-      const de = document.documentElement;
-      let ov = getComputedStyle(de).overflowY;
+    // What docked the page may be there for a while only: a sheet or a menu
+    // a tap opened (Discourse's post scrubber), a banner a tap closes. Once
+    // it has gone the bar floats again; it used to stay docked until the page
+    // was loaded again (operator 2027-01-01). Not for what comes and goes
+    // with the scrolling (a bottom navigation that hides): the page would
+    // change its height at every turn. Such a one is there from the start, or
+    // comes back without a tap.
+    let clickAt = 0, clearAt = 0, blocked = false, opened = false, watchT = 0;
+    // A quick look: what is on top at a few points across the bar's band, is
+    // it (mostly) something fixed? One hit test a point.
+    const wideThere = () => {
+      const y = innerHeight - Math.max(12, Math.round((fl.band || 0) / (devicePixelRatio || 1) / 2));
+      let n = 0;
+      for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+        for (let el = document.elementFromPoint(innerWidth * fx, y); el && el !== document.body && el !== document.documentElement;
+          el = el.parentElement || (el.parentNode && el.parentNode.host) || null) {
+          const cs = getComputedStyle(el);
+          if (cs.position === 'fixed' || (cs.position === 'sticky' && cs.bottom !== 'auto')) {
+            n++;
+            break;
+          }
+        }
+      }
+      return n >= 3;
+    };
+    const pageScrolls = () => {
+      let ov = getComputedStyle(document.documentElement).overflowY;
       if (ov === 'visible')
         ov = getComputedStyle(document.body).overflowY;
-      const scrolls = !/hidden|clip/.test(ov);
+      return !/hidden|clip/.test(ov);
+    };
+    // Or taken out of the page or hidden outright, without a tap (a cookie
+    // banner Myoni answered: main/consent.js). Three times a page at most
+    // without a tap in between, for a navigation that comes and goes so.
+    let blockers = [], free = 3;
+    const leftPage = () => blockers.length > 0 && blockers.every((el) => !el.isConnected ||
+      !el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    setInterval(() => {
+      if (blocked && !opened && !document.hidden && !document.fullscreenElement && leftPage())
+        look('left');
+    }, 1000);
+    // While something a tap opened docks the page: has it gone?
+    const watch = () => {
+      clearTimeout(watchT);
+      let misses = 0;
+      const step = () => {
+        if (!blocked || !opened)
+          return;
+        if (!document.hidden && !document.fullscreenElement && !wideThere() && pageScrolls()) {
+          look('gone?');
+          if (blocked && ++misses > 5)
+            return;   // (the two don't agree: the looks after scrolling do)
+        }
+        watchT = setTimeout(step, 400);
+      };
+      watchT = setTimeout(step, 400);
+    };
+    addEventListener('click', (e) => {
+      if (!e.isTrusted || !fl.enabled)
+        return;
+      const at = clickAt = performance.now();
+      free = 3;
+      // a sheet opened, or a banner closed, a while after the tap
+      for (const ms of [200, 500, 1000])
+        setTimeout(() => {
+          if (clickAt === at && document.body && !document.fullscreenElement && (blocked ? !opened && !wideThere() : wideThere()))
+            look('tap');
+        }, ms);
+    }, { capture: true, passive: true });
+    // The colour the page has where it meets the docked bar, for the bar to
+    // look as it does over the page.
+    let underSent = '';
+    const tellUnder = () => {
+      let c = '';
+      for (const el of document.elementsFromPoint(innerWidth / 2, innerHeight - 2)) {
+        const m = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(getComputedStyle(el).backgroundColor);
+        if (m && (m[4] === undefined || +m[4] > 0.9)) {
+          c = `rgb(${m[1]}, ${m[2]}, ${m[3]})`;
+          break;
+        }
+      }
+      if (!c)   // the browser's own page colour: white, or Chromium's dark one
+        c = /dark/.test(getComputedStyle(document.documentElement).colorScheme) && matchMedia('(prefers-color-scheme: dark)').matches
+          ? 'rgb(18, 18, 18)' : 'rgb(255, 255, 255)';
+      if (c !== underSent)
+        ipcRenderer.send('page:under', underSent = c);
+    };
+    const look = (why) => {
+      lookT = Date.now();
+      if (!document.body || document.fullscreenElement)
+        return;   // (in fullscreen all of it would look like a bar at the bottom)
+      tellUnder();
+      if (!fl.enabled)
+        return;
+      const de = document.documentElement;
+      const scrolls = pageScrolls();
       if (!scrolls && settling() && !innerScroller())
         return;   // (looked at again below)
       const band = Math.max(24, Math.round((fl.band || 0) / (devicePixelRatio || 1)));
@@ -1863,15 +1975,32 @@ if (isTop) {
         }
       }
       let fixed = 0, lift = 0;
+      const wide = [];
       for (const b of found.values()) {
         if (b.rt - b.l >= innerWidth * 0.4 || b.r.height >= innerHeight * 0.5) {
           fixed++;
+          wide.push(b.el);
         } else if (fl.on) {
           liftUp(b.el, b.sticky);
           lift++;
         }
       }
-      ipcRenderer.send('page:fold', { look: { scrolls, fixed, lifted: lift, early, why } });
+      const now = performance.now();
+      let gone = false;
+      if (!scrolls || fixed) {
+        // (a look may have come between the tap and what it opened)
+        if (!blocked && fl.on)
+          opened = clickAt > 0 && clickAt > clearAt - 1200;
+        if (opened && !blocked)
+          watch();
+        blocked = true;
+      } else {
+        gone = blocked && (opened || now - clickAt < 1500 || (leftPage() && free-- > 0));
+        blocked = opened = false;
+        clearAt = now;
+      }
+      blockers = wide;
+      ipcRenderer.send('page:fold', { look: { scrolls, fixed, lifted: lift, early, opened, gone, why } });
       placeRoom();
     };
     addEventListener('touchstart', () => { early = false; }, { capture: true, passive: true });
@@ -1898,15 +2027,19 @@ if (isTop) {
       };
       const mo = new MutationObserver(again);
       const end = setTimeout(() => fresh(), 10000);
-      fresh = () => { mo.disconnect(); clearTimeout(timer); clearTimeout(end); fresh = null; };
+      fresh = () => { mo.disconnect(); clearTimeout(timer); clearTimeout(end); fresh = null; early = false; };
       if (document.body)
         mo.observe(document.body, { childList: true, subtree: true });
       again();
     };
     if (window.navigation)
       window.navigation.addEventListener('currententrychange', (e) => {
-        if (fl.enabled && (e.navigationType === 'push' || e.navigationType === 'traverse'))
-          freshPage();
+        if (e.navigationType !== 'push' && e.navigationType !== 'traverse')
+          return;
+        freshPage();
+        // (as after a load: back to floating until touched; not a feed that
+        // changes its address while it scrolls)
+        early = e.navigationType === 'traverse' || performance.now() - clickAt < 3000;
       });
     ipcRenderer.on('page:float', (e, c) => {
       if (!c || typeof c !== 'object')

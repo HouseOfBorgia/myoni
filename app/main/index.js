@@ -290,6 +290,9 @@ if (!store.settings.thirdPartyCookies)
     'PrivateAggregationApi', 'ConversionMeasurement', 'FencedFrames'].filter(Boolean).join(','));
   app.commandLine.appendSwitch('disable-blink-features', [app.commandLine.getSwitchValue('disable-blink-features'),
     'WebUSB', 'WebHID', 'Serial', 'WebXR', 'EyeDropperAPI', 'AdInterestGroupAPI', 'Fledge', 'TopicsAPI', 'AttributionReporting', 'FencedFrames',
+    // a page's own floating window and the list of the computer's fonts:
+    // neither is here, and no phone browser has them
+    'DocumentPictureInPictureAPI', 'FontAccess',
     'AIPromptAPI', 'AISummarizationAPI', 'TranslationAPI', 'LanguageDetectionAPI'].filter(Boolean).join(','));
 }
 app.enableSandbox();  // every renderer, whatever its webPreferences say
@@ -655,17 +658,22 @@ function foldViewSoon() {
 }
 // The page's layout (preload/page.js look): docked when it won't scroll
 // or has something fixed along the bottom edge. Back to floating
-// only in the page's first seconds, before a touch (no jumps while reading).
+// in the page's first seconds, before a touch (no jumps while reading), and
+// when what docked it was opened or closed by a tap and has gone (a sheet, a
+// banner). One a tap opened isn't how the site is: not kept for the next visit.
 function pageLook(t, d) {
   const dock = !d.scrolls || (d.fixed | 0) > 0;
   const host = displayHost(t.url);
-  if (dock === !!t.dock || (!dock && !d.early)) {
-    if (host && dock === !!t.dock)
+  const keep = host && !(dock && d.opened);
+  if (dock === !!t.dock) {
+    if (keep)
       dockHosts.set(host, dock);
     return;
   }
+  if (!dock && !d.early && !d.gone)
+    return;
   t.dock = dock;
-  if (host)
+  if (keep)
     dockHosts.set(host, dock);
   log(`page layout tab=${t.id} ${host}: scrolls=${d.scrolls ? 1 : 0} fixed at bottom=${d.fixed | 0} lifted=${d.lifted | 0} ` +
       `(${String(d.why || '').slice(0, 20)}) -> ${dock ? 'docked' : 'floating'}`);
@@ -1015,6 +1023,7 @@ function pushState() {
         pdfFilled: !!(t.pdf && t.pdf.values && t.pdf.values.size),
         tr: trView(t),
         theme: t.theme,
+        under: t.under && !t.pdf && !reader.isOpen(t) ? t.under : '',
         bookmarked: !t.priv && /^https?:/i.test(t.url) && store.bookmarked(t.url),
         blocked: privacy.on() ? privacy.blockedOn(t.wc) : -1,
         // "Videos start here" in the page menu, with "After a tap" (privacy.js autoplayHere)
@@ -1084,7 +1093,7 @@ function settingsView() {
   return {
     adblock: st.adblock, adblockReady: privacy.ready(), thirdPartyCookies: st.thirdPartyCookies,
     lists: privacy.listsView(),
-    cookiePopups: st.cookiePopups,
+    cookiePopups: st.cookiePopups, botChecks: st.botChecks,
     identity: st.identity, fpNoise: st.fpNoise, httpsUpgrade: st.httpsUpgrade, dns: st.dns,
     about: { version: app.getVersion(), chrome: process.versions.chrome, electron: process.versions.electron, repo: REPO },
     debug: DEBUG, perfLog: st.perfLog, autoplay: st.autoplay, sleepTabs: st.sleepTabs, earlyConnect: st.earlyConnect, tracing: perf.tracing,
@@ -1662,6 +1671,15 @@ function setupIpc() {
   ipcMain.on('page:float', (e) => {
     const t = tabs && tabs.byWebContents(e.sender);
     e.returnValue = t && e.senderFrame === e.sender.mainFrame ? floatCfg(t) : { enabled: false, on: false, band: 0 };
+  });
+  // the page's colour above the docked bar (ui/bar.css .barbg)
+  ipcMain.on('page:under', (e, c) => {
+    const t = tabs.byWebContents(e.sender);
+    if (!t || e.senderFrame !== e.sender.mainFrame || !/^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(String(c)) || t.under === c)
+      return;
+    t.under = String(c);
+    if (t === tabs.active)
+      pushState();
   });
   ipcMain.on('page:fold', (e, d) => {
     const t = activePage(e);

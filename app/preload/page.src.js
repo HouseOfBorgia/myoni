@@ -967,7 +967,7 @@ const selCaretMoved = () => kf.moved();
 // site's frame is another process, with its own preload).
 window.__myoniPre = true;
 {
-  const SEND = new Set(['page:context', 'page:copy', 'page:sel-gone', 'page:raf']);
+  const SEND = new Set(['page:context', 'page:copy', 'page:sel-gone', 'page:raf', 'page:buzz']);
   const ON = new Set(['page:sel-clear', 'page:cfg']);
   const hooks = new Map();   // channel -> the written frames' listeners
   window.__myoniKit = Object.freeze({
@@ -1249,6 +1249,22 @@ document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && turn.v)
     turnTo(null, 0);
 }, true);
+// Going fullscreen always resizes the page on other phone browsers (their
+// bars go), and some players put their picture in the middle only then. Under
+// the floating bar a page has the whole window already and isn't resized: the
+// picture stayed at the top (operator 2027-01-01). Told so here, unless a
+// resize came by itself.
+{
+  let resized = 0;
+  addEventListener('resize', () => { resized = performance.now(); }, true);
+  document.addEventListener('fullscreenchange', () => {
+    const at = performance.now();
+    setTimeout(() => {
+      if (resized < at - 100)
+        window.dispatchEvent(new Event('resize'));
+    }, 120);
+  }, true);
+}
 addEventListener('touchstart', (e) => {
   if (e.isTrusted && document.fullscreenElement && Date.now() - turn.touched > 500) {
     turn.touched = Date.now();
@@ -1768,8 +1784,8 @@ if (isTop) {
     };
     const look = (why) => {
       lookT = Date.now();
-      if (!fl.enabled || !document.body)
-        return;
+      if (!fl.enabled || !document.body || document.fullscreenElement)
+        return;   // (in fullscreen all of it would look like a bar at the bottom)
       const de = document.documentElement;
       let ov = getComputedStyle(de).overflowY;
       if (ov === 'visible')

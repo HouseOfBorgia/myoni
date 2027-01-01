@@ -56,7 +56,7 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const run = launch(electron, appDir, out, `${base}/p1`, { SFE_APP_DIR: appDir }, PORT);
+const run = launch(electron, appDir, out, `${base}/p1`, { SFE_APP_DIR: appDir, MYONI_VERBOSE: '1' }, PORT);
 const list = async () => (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
 let code = 1;
 try {
@@ -210,6 +210,14 @@ try {
   await pic('pull-far');
   await barC.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   await sleep(400);
+  // haptics as Silica's: onto each item, then at the fully open point
+  const felt = (from) => (run.log().slice(from).match(/buzz \w+/g) || []).map((x) => x.slice(5)).join();
+  let at = run.log().length;
+  await pull(290);
+  await barC.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await sleep(400);
+  const pulled = felt(at);
+  check('haptics: a pulled menu\'s items, its end, a closed cover', pulled === 'pulldown_highlight,pulldown_highlight,pulldown_lock' && /buzz close_app/.test(run.log()), pulled);
   const near = await pull(130);
   await pic('pull-near');
   await letGo();

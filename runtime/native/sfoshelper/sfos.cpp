@@ -401,6 +401,20 @@ void handle(const QString& op, const QJsonObject& o) {
     notify(o);
   } else if (op == "notify-close") {
     notifyClose(o.value("id").toInt());
+  } else if (op == "buzz") {
+    // A short vibration by its event's name, as Silica's own (Nemo.Ngf's
+    // NonGraphicalFeedback, QtFeedback's ThemeEffect: both are this call,
+    // libngf-qt's clientprivate.cpp). ngfd knows the phone's motor and the
+    // user's settings; not answered for, and not started if it isn't there.
+    static const QStringList kEvents{"pulldown_highlight", "pulldown_lock", "feedback_press_weak", "close_app"};
+    const QString event = o.value("event").toString();
+    if (!kEvents.contains(event))
+      return;
+    QDBusMessage m = QDBusMessage::createMethodCall("com.nokia.NonGraphicFeedback1.Backend", "/com/nokia/NonGraphicFeedback1",
+                                                    "com.nokia.NonGraphicFeedback1", "Play");
+    m << event << QVariantMap();
+    m.setAutoStartService(false);
+    QDBusConnection::systemBus().send(m);
   } else if (op == "share") {
     // Sailfish's share sheet: sailfish-share's org.sailfishos.share
     // share(a{sv}), with the configuration Sailfish.Share's ShareAction

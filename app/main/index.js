@@ -684,6 +684,21 @@ function sendFloat() {
   }
 }
 
+// Haptics, where Silica has them and nowhere else: moving onto an item of a
+// pull-down menu and its fully open point, text selected by a hold, a cover
+// closed. Through Sailfish's feedback service (runtime: sfoshelper "buzz"),
+// which goes by the user's own vibration settings.
+const BUZZ = new Set(['pulldown_highlight', 'pulldown_lock', 'feedback_press_weak', 'close_app']);
+let buzzed = 0;
+function buzz(event) {
+  if (!BUZZ.has(event) || Date.now() - buzzed < 25)
+    return;
+  buzzed = Date.now();
+  if (cfg.verbose)
+    log(`buzz ${event}`);
+  kbd.send({ op: 'buzz', event });
+}
+
 // "Copied to clipboard" (bar.css .notice): the bar's view taller for it.
 function showNotice() {
   L.noticeUntil = Date.now() + NOTICE_MS + 300;
@@ -1900,6 +1915,10 @@ function setupIpc() {
     if (t === tabs.active)
       pushState();
   });
+  ipcMain.on('page:buzz', (e) => {
+    if (activePage(e) && !L.fullscreen)
+      buzz('feedback_press_weak');
+  });
   ipcMain.on('page:sel-gone', (e) => {
     if (L.sel && L.sel.frame === e.senderFrame)
       endSel(false);
@@ -2332,6 +2351,9 @@ function setupIpc() {
           pdf.find(d.stop ? { stop: true } : { text: String(d.text || '').slice(0, 200), back: d.back === true, next: !!d.next });
         break;
       }
+      case 'buzz':
+        buzz(d.event);
+        break;
       case 'turn':            // the fullscreen video's picture: a quarter clockwise, the next tap back
         if (L.fullscreen) {
           L.turn = L.turn ? 0 : 90;

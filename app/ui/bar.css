@@ -239,7 +239,7 @@ body.priv .barbg::after, body.priv .editrow::after, body.priv .findrow::after {
 .barrow > .btn { transition: opacity 0.15s var(--ease) 0.1s, transform 0.25s var(--ease); }
 body.float.folded .barrow > .btn {
   opacity: 0;
-  transform: scale(0.4);
+  transform: translateY(var(--fold-dy, 0)) scale(0.4);   /* down with the glass, to the strip's middle */
   pointer-events: none;
   transition: opacity 0.1s var(--ease), transform 0.25s var(--ease);
 }
@@ -260,6 +260,8 @@ body.tabsleft #tabsbtn { order: -1; }
 body:not(.haspw) .pwbtn { display: none; }
 /* Back with nowhere to go: not there, the site's name in its place */
 .barrow > #back { transition: opacity 0.15s var(--ease) 0.1s, transform 0.25s var(--ease), width 0.2s var(--ease), visibility 0s; }
+/* (folding: out as quickly as the other buttons; that rule is the weaker one here) */
+body.float.folded .barrow > #back { transition: opacity 0.1s var(--ease), transform 0.25s var(--ease), width 0.2s var(--ease), visibility 0s; }
 .barrow > #back:disabled { width: var(--pad-m); opacity: 0; visibility: hidden; transition: opacity 0.1s, width 0.2s var(--ease), visibility 0s 0.1s; }
 
 .btn {

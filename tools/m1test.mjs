@@ -809,6 +809,7 @@ try {
       return seen;
     };
     const paraA = await evalIn(pageC, `document.getElementById('a').textContent`);
+    const buzzes = () => (run.log().match(/buzz feedback_press_weak/g) || []).length, bz0 = buzzes();
     const st4 = await holdAt(await ptOf('a', 7, 9), [800, 800, 800, 900]);   // in "paragraph"
     const shown = await bar(`['selecting', 'noticeup'].every((c) => document.body.classList.contains(c)) && !document.body.classList.contains('selphone')`);
     const stagesOk = st4[0] === 'paragraph' && st4[1].startsWith('First paragraph') && st4[1].length > 9 && st4[1].length < paraA.length &&
@@ -817,6 +818,7 @@ try {
       `${JSON.stringify(st4.map((x) => x.slice(0, 40)))}, bar ${shown}`);
     await bar(`$('selclear').click(); true`);
     const cleared = await waitFor(async () => (await selNow()) === '' && !(await bar(`document.body.classList.contains('selecting')`)), 2000);
+    check('haptics: one each time the hold selects more', buzzes() - bz0 === 4, String(buzzes() - bz0));
     await holdAt(await ptOf('b', 7, 9), [700]);   // the phone number
     const phone = await bar(`document.body.classList.contains('selphone') && getComputedStyle($('selcall')).display !== 'none'`);
     await bar(`$('selcall').click(); true`);

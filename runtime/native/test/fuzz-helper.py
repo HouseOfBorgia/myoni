@@ -74,9 +74,28 @@ if shown != ['100', '101', '102', '102', '103'] or closed != ['100', '101', '103
     sys.exit(1)
 print('ok   helper: a notification closed before lipstick answered is closed')
 
+# haptics: Silica's events asked of the feedback service, no others
+subprocess.check_call(['g++', '-std=c++17', '-fPIC', '/r/native/test/fake-ngf.cpp', '-o', '/tmp/w/fake-ngf', *qt])
+ngf = subprocess.Popen(['/tmp/w/fake-ngf'], stdout=subprocess.PIPE, text=True)
+ngf.stdout.readline()
+h = subprocess.Popen(['/tmp/w/helper'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     env=dict(os.environ, SFE_KBD='0', QT_QPA_PLATFORM='offscreen', ASAN_OPTIONS='detect_leaks=0'))
+time.sleep(1)
+asked = ['pulldown_highlight', 'ringtone', 'pulldown_lock', '', 'feedback_press_weak', 'close_app']
+tell(*({'op': 'buzz', 'event': e} for e in asked), {'op': 'buzz'}, {'op': 'buzz', 'event': 7})
+time.sleep(1)
+h.stdin.close()
+h.wait(timeout=20)
+ngf.kill()
+got = ngf.stdout.read().split('\n')[:-1]
+if got != [f'play {e} sa{{sv}}' for e in asked if e not in ('ringtone', '')]:
+    print(f'FAIL helper: haptics {got}')
+    sys.exit(1)
+print('ok   helper: haptics reach the feedback service, only the four')
+
 random.seed(7)
 JUNK = [None, 0, -1, 1, 2**31, 2**63, 1e308, -1e308, True, '', 'x' * 100000, '\u0000\ud800', [], {}, [[1] * 1000], {'a': {'b': {}}}]
-OPS = ['focus', 'blur', 'xfer-new', 'xfer-progress', 'xfer-start', 'xfer-done', 'xfer-', 'mpris', 'mpris-play', 'loc-start', 'loc-stop', 'loc-', 'notify', 'notify-close', 'notifyx', 'share', 'cover', 'bogus']
+OPS = ['focus', 'blur', 'xfer-new', 'xfer-progress', 'xfer-start', 'xfer-done', 'xfer-', 'mpris', 'mpris-play', 'loc-start', 'loc-stop', 'loc-', 'notify', 'notify-close', 'notifyx', 'share', 'buzz', 'cover', 'bogus']
 KEYS = ['kind', 'im', 'fc', 'pred', 'rs', 'ac', 'text', 'cur', 'anc', 'dl', 'name', 'path', 'mime', 'size', 'xfer', 'p', 'status', 'reason', 'id', 'title', 'body', 'replaces', 'silent', 'icon', 'url', 'high', 'cmd', 'actions', 'n']
 
 def line():

@@ -1605,6 +1605,17 @@ harbour-myoni: installed = strict, removed = normal; one Myoni to build and test
       new place until it had drawn again. Now the view keeps its size, in a frame (a plain
       View) that is as big as the strip: what shows and what takes taps. On the PC: every
       frame looked at (tools/cornertest.mjs), taps beside the strip tried with a real pointer.
+    - Third round (operator 2027-01-01): folding, Back fades with the other buttons and all go
+      down with the glass; no low rounded corners while the keyboard is up (corners.js);
+      a page is told of fullscreen by a resize event when none comes by itself (under the
+      floating bar it has the whole window already; some players centre only then), and the
+      look for bars at the bottom leaves fullscreen pages alone.
+    - Haptics (operator 2027-01-01), where Silica has them and nowhere else: onto an item of
+      the tab view's pull-down menu (pulldown_highlight), its fully open point
+      (pulldown_lock), each time a hold selects more text (feedback_press_weak), a cover
+      closed with its x (close_app). sfoshelper asks ngfd on the system bus ("Play", as
+      libngf-qt); Base.permission allows it already; the user's vibration settings hold.
+      Silica has none for buttons, switches, list menus or going back.
   - Issue #3 (Xperia 1 IV, Adreno 730), from the reporter's log of 0.5.3, two faults:
     - No picture: ANGLE hides BGRA on Qualcomm (bgraTexImageFormatsBroken), Chromium asks for
       it all the same for the tiles the GPU draws. Same on the PC with

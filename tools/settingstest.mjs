@@ -49,6 +49,9 @@ const server = http.createServer((req, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   if (req.url === '/forum')
     return res.end(forum);
+  if (req.url === '/player')   // a player that centres its picture only as the window is resized
+    return res.end(`<!doctype html><title>Player</title><meta name=viewport content="width=device-width"><body style="margin:0"><div id=box style="position:relative;height:200px;background:#000"><div id=pic style="position:absolute;top:0;width:100%;height:200px;background:#08c"></div></div><div style="height:3000px"></div>
+      <script>onresize = () => { pic.style.top = (document.fullscreenElement ? (innerHeight - 200) / 2 : 0) + 'px'; };</script>`);
   if (req.url === '/shell')
     return res.end(`<title>Shell</title><body style="margin:0;overflow:hidden"><div style="height:100vh;overflow:auto">${'<p>line</p>'.repeat(200)}</div>`);
   res.end(`<!doctype html><title>Page ${req.url.slice(1)}</title><meta name=viewport content="width=device-width"><body style="margin:0;font:20px sans-serif"><p>text</p><div style="height:3000px"></div>`);
@@ -70,7 +73,7 @@ const start = async (dir, url, env = {}, port = PORT) => {
     const t = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((x) => x.type === 'page' && x.url === u));
     const c = connect(t.webSocketDebuggerUrl);
     await c.ready;
-    return (x) => evalIn(c, x);
+    return Object.assign((x) => evalIn(c, x), { tapped: (expression) => c.send('Runtime.evaluate', { expression, userGesture: true, awaitPromise: true }) });
   };
   const go = async (u) => {
     await bar(`api.send('nav', { a: 'go', url: '${u}' }); true`);
@@ -183,6 +186,14 @@ try {
   await sleep(500);
   const gapUnder = await f(`innerHeight - document.getElementById('c').getBoundingClientRect().bottom`);
   check('a topic opened from the list: its counter above the toolbar before any scrolling', gapUnder >= barH - 1, `${Math.round(gapUnder)} px above the edge, toolbar ${barH}`);
+  await m.go(`${A}/player`);
+  const pl = await m.page(`${A}/player`);
+  await pl.tapped(`history.pushState({}, '', '#full'); box.requestFullscreen()`);
+  const mid = await waitFor(() => pl(`pic.getBoundingClientRect().top > 100 && pic.getBoundingClientRect().top + ' of ' + innerHeight`), 2000);
+  await sleep(800);
+  await pl.tapped('document.exitFullscreen()');
+  const after = await waitFor(() => m.bar(`document.body.classList.contains('float')`), 2000) && await waitFor(() => pl('pic.getBoundingClientRect().top < 1'), 2000);
+  check('fullscreen: a player told of it by a resize centres its picture, and the toolbar floats again after', !!mid && !!after, `${mid}, after ${after}`);
   await m.go(`${A}/shell`);
   check('an app-like page is still docked', !!(await waitFor(() => m.bar(`!document.body.classList.contains('float')`), 3000)));
   await stop();

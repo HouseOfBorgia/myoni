@@ -4,7 +4,8 @@
 // round-cornered and lipstick puts the window off its corners between two
 // black edges, where square ones look cut off. Four small pictures, black
 // outside the arc, over the views: the page's own drawing isn't clipped
-// (that would cost a pass over the whole window each frame).
+// (that would cost a pass over the whole window each frame). With the
+// keyboard up the window ends above it, off the screen's corners: no low ones.
 'use strict';
 
 const { ImageView, nativeImage } = require('electron');
@@ -31,6 +32,7 @@ class Corners {
     this.win = win;
     this.r = 0;
     this.views = [];
+    this.tall = new Map();   // window width -> its height without the keyboard, the most seen
   }
 
   // the window's size, the radius in px (0: none now)
@@ -48,8 +50,11 @@ class Corners {
       this.views.forEach((v, i) => v.setImage(corner(r, !!(i & 1), i > 1)));
       this.r = r;
     }
+    const tall = Math.max(H, this.tall.get(W) || 0);
+    this.tall.set(W, tall);
+    const low = H >= tall * 0.85;
     this.views.forEach((v, i) => {
-      v.setVisible(r > 0);
+      v.setVisible(r > 0 && (i < 2 || low));
       if (r)
         v.setBounds({ x: i & 1 ? W - r : 0, y: i > 1 ? H - r : 0, width: r, height: r });
     });

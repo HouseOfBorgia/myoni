@@ -1343,6 +1343,7 @@ function tileFor(t) {
       return;
     }
     if (e.target.closest('.cx')) {
+      buzz('close_app');
       closeTile(tile);
       return;
     }
@@ -1526,7 +1527,8 @@ function pulleyItems() {
   $('pulley').hidden = !pulley.length;
   $('pulley').style.setProperty('--n', pulley.length);
 }
-const pull = { id: null, y0: 0, on: false, hi: null };
+const pull = { id: null, y0: 0, on: false, hi: null, open: false };
+const buzz = (event) => api.send('do', { a: 'buzz', event });
 function pullTo(d) {
   const u = unitPx(), item = 70 * u, bottom = 24 * u, top = 80 * u, pS = 6 * u;
   const M = top + pulley.length * item + bottom;
@@ -1535,7 +1537,14 @@ function pullTo(d) {
   cin.style.transform = shown ? `translateY(${shown}px)` : '';
   // each lit from fully in view until pulled past it
   const i = Math.floor((shown - bottom) / item) - 1;
-  pull.hi = pulley[i] || null;
+  const hi = pulley[i] || null, open = d >= M;
+  // as Silica's: onto an item, and at the fully open point
+  if (hi && hi !== pull.hi)
+    buzz('pulldown_highlight');
+  else if (open && !pull.open)
+    buzz('pulldown_lock');
+  pull.hi = hi;
+  pull.open = open;
   for (const p of pulley)
     p.el.classList.toggle('hi', p === pull.hi);
   if (pull.hi) {
@@ -1547,6 +1556,8 @@ function pullTo(d) {
   }
 }
 function pullBack() {
+  pull.hi = null;
+  pull.open = false;
   const cin = $('cardsin'), bar = $('pbar');
   cin.classList.add('back');
   cin.style.transform = '';

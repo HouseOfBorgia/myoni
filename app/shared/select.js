@@ -442,6 +442,7 @@ function holdStage(n) {
   }
   if (hold.at && selectStage(n)) {
     hold.stage = n;
+    ipcRenderer.send('page:buzz');   // (as Silica's text: each time more is selected)
     handlesFor(hold.field);
   } else if (n === 1) {
     holdStop();
